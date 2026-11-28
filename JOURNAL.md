@@ -3,6 +3,24 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-11-28 · RESTAURATION-1 — DEPLOYED and MERGED; rider app PUBLISHED
+
+**Founder.** On the batch 9 report he answered the card « Keep rewinds as a disaster tool started by your tap alone? » with « Yes, my tap alone » (22:25 UTC), then wrote « and go you can all merge them » (22:27 UTC); he approved each deploy in the `production` environment and wrote « all done » (23:05 UTC).
+
+**His ruling beside the canon.** The master reference §9.1 says « Ops never edits the ledger. No human ever "just fixes" money. » A rewind brings a whole book back to an earlier moment by hand. By his ruling it stays as built: a disaster tool only, started by his own approval alone, with the workflow run and the service log as its record. No second approver is added.
+
+**Deployed from the branch at `24a53a7`.**
+- logistics-deploy 44 (id 46196844083) green: every key armed as on the previous deploy, and « PROVENANCE OK — live logistics Worker is 24a53a77227e1dc60038d67b083815b0686f9c09 speaking canon 3.28.0. » The intake key swap still reads « pas encore terminé », as before.
+- custody-deploy 33 (id 46196846077) green, the delivery key left as it is, and « PROVENANCE OK — live custody Worker is 24a53a77227e1dc60038d67b083815b0686f9c09 speaking canon 3.28.0. »
+
+**Merge.** PR #15 merged as `4fa19bf` (merge commit, the branch shas kept). On main: ci 248 green on its first attempt · expo-preview 174 green, the rider app published from main's newest commit.
+
+**Not checked.** The live services were not called from here. No rewind has been run; each is started only on the founder's own word naming it.
+
+**Still open.** As named in the slice entry below.
+
+---
+
 ## 2026-11-28 · RESTAURATION-1 — a stored book can be brought back to an earlier moment, behind a key that lives for one run · lane S · on the branch, NOT merged, NOT deployed
 
 **Founder.** The batch 9 plan he approved: « Every ledger gets a way to restore it to an earlier moment, using Cloudflare's own 30-day restore, behind your key. We practise it once on a copy. » « once you done with this batch, release all of them and automatically start working on the next batch » (2026-11-28 10:25 UTC). On the card « Allow rewinding the Boutik+ paid-order book and the Séra rider book? » he chose « Séra riders yes, Boutik+ orders no » (19:08 UTC): the rider book stays reachable, as built.
