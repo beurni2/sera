@@ -3,6 +3,50 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-11-28 · RESTAURATION-1 — a stored book can be brought back to an earlier moment, behind a key that lives for one run · lane S · on the branch, NOT merged, NOT deployed
+
+**Founder.** The batch 9 plan he approved: « Every ledger gets a way to restore it to an earlier moment, using Cloudflare's own 30-day restore, behind your key. We practise it once on a copy. » « once you done with this batch, release all of them and automatically start working on the next batch » (2026-11-28 10:25 UTC). On the card « Allow rewinding the Boutik+ paid-order book and the Séra rider book? » he chose « Séra riders yes, Boutik+ orders no » (19:08 UTC): the rider book stays reachable, as built.
+
+**Lane.** Lane S, slice S19, one local commit `b30e2a4` on `7db4737`, integrated unchanged (same tree) as `31a6c32` on main's merge commit.
+
+**Spec.**
+- Execution Contract §7.4: « point-in-time recovery · … · Durable Object recovery · … A backup never restored in a drill does not count. » §8 item 6: « Restore has been tested in a drill. » §5: « Each runbook: trigger · owner · step-by-step recovery · version. »
+- Sera-Build-Spec SE-I04 and Ten Laws #3: one current custodian, one custody per package.
+
+**What changed.**
+- *The books.* Every stored book (custody, package claim, logistics) answers three restore requests itself (look, rewind, restart), first in its fetch, only on its own side. Each Worker answers 404 to every request whose path holds that side's prefix, as sent or with each segment decoded once, before any key or route.
+- *The doors.* Each Worker gets `POST /ops/restauration`, behind `RESTAURATION_CLE`, a key made for one run and always taken off; no second key; an unset key keeps it shut. The custody door reaches the custody book only: no door reaches the package claims, because rewinding them alone could let a second order open custody over the same package. The logistics door reaches the rider book. Every field is checked before any book is touched; the log line never names the object.
+- *The workflow.* `restauration.yml`: main only, the release guard first, the founder's approval, the name masked and never written in an expression, the cancel point printed before a rewind, a Re-run of a rewind refused, a key that cannot be put stops with a named error, and the key always taken off at the end.
+- *The runbook.* `docs/runbooks/RESTAURATION.md`: a rewind is for a disaster that damaged a whole book, never one record. It says what a custody or rider-book rewind brings back (an earlier custodian, used codes valid again, revoked rider codes live again) and what to do after; the order when a rollback and a rewind are both needed; the practice run lives in the platform repository.
+
+**Evidence.**
+- Lane: every new test red first for the right reason, then green; mutations, each anchor matched once, restored byte-identical; the « not reached » checks pin each book's look count, and the guard-removed mutation turns them red.
+- Coordinator: diffs read line by line; logistics workflow and e2e 134 of 134, custody e2e 77 of 77 re-run; full board on the first accepted head in a fresh clone: every gate green (custody 416, logistics 602, rider app 586, dispatch console 97).
+
+**Verifier.** One fresh-context pass, handled once, never re-verified: 0 blocker, 4 should-fix, 6 nits. Fixed here: Cloudflare refuses key changes while a rolled-back version is live, so the runbook's order is roll back, release the fix from main, then rewind; a Re-run of a rewind is refused; a refused restore reads « nothing was set »; a 401 at the end of the wait names both causes; and the nits.
+
+**Not checked.** Cloudflare was not called from here: whether a key delete is refused while a rolled-back version is live is proven only on a real run.
+
+**Still open.** Other open items are held in the private batch record until their fixes deploy.
+
+---
+
+## 2026-11-28 · CLE-SUIVANTE-1 + ECHANGE-CLES-INTAKE-1 — DEPLOYED and MERGED; rider app PUBLISHED
+
+**Founder.** « once you done with this batch, release all of them and automatically start working on the next batch » (2026-11-28 10:25 UTC); he approved each deploy in the `production` environment and wrote « i have approved everything » (19:14 UTC).
+
+**Deployed from the branch at `7db4737`.**
+- logistics-deploy 43 (id 46137297106) green: every key armed as on the previous deploy, no next key set, and « PROVENANCE OK — live logistics Worker is 7db473799fb4bdd8bd820e7c1a3ee73e2211d085 speaking canon 3.28.0. » The intake key swap reads « pas encore terminé »: the two producer keys are not in the repository yet, so the shared key stays.
+- custody-deploy 32 (id 46138130647) green, after logistics: the delivery key left as it is, and « PROVENANCE OK — live custody Worker is 7db473799fb4bdd8bd820e7c1a3ee73e2211d085 speaking canon 3.28.0. »
+
+**Merge.** PR #14 merged as `725f596` (merge commit, the branch shas kept). On main: ci 246 green · expo-preview 173 (id 46180718032) green, the rider-app preview update published from main's newest commit, both on their first attempt.
+
+**Not checked.** The live services were not called from here.
+
+**Still open.** The intake key swap finishes when the founder puts the two producer keys in place, in his guide's order. Other items as named in the slice entry below.
+
+---
+
 ## 2026-11-28 · CLE-SUIVANTE-1 + ECHANGE-CLES-INTAKE-1 — every key the two services check can change with no gap; the deploy finishes the intake key swap and the health check says when it is done · lane S · on the branch, NOT merged, NOT deployed
 
 **Founder.** « you can start the next batch » (2026-11-28 06:17 UTC), batch 8 of the plan he approved: « During a change, the old and new keys both work for a short window, so nothing stops. » and « Your three-step key swap for Séra's intake doors, with my step-by-step guide. Séra's health check then shows when the swap is done. »
