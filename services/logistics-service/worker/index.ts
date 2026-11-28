@@ -1,5 +1,6 @@
 import { CORRELATION_HEADER, correlationIdFrom, createLogger } from '@sera/observability';
 import { LOGISTICS_BOOK_NAME, LogisticsDO, nomErreur } from './logistics-do.js';
+import { cheminRestauration, porteRestauration } from './restauration.js';
 
 export { LogisticsDO };
 
@@ -91,6 +92,14 @@ export interface Env {
   readonly SERA_INTAKE_BOUTIK_SECRET_NEXT?: string;
   readonly SERA_RIDER_VERIFY_SECRET_NEXT?: string;
   readonly SERA_COURSE_LIVREE_SECRET_NEXT?: string;
+  /**
+   * RESTAURATION — the key to `POST /ops/restauration`, put on this Worker by
+   * the restauration workflow for ONE run and always taken off at its end;
+   * unset, the door refuses everything with the one 401. It has no `_NEXT`
+   * twin, unlike the keys above: it is never rotated, so a twin could only
+   * ever be a standing door someone forgot to take off.
+   */
+  readonly RESTAURATION_CLE?: string;
 }
 
 const BEARER_PREFIX = 'Bearer ';
@@ -202,7 +211,7 @@ const ROUTES: ReadonlySet<string> = new Set([
   '/intake/funding', '/intake/ramassage/verify', '/intake/readiness', '/intake/retour/verify', '/intake/task-ready',
   '/ops/a-preparer', '/ops/alertes', '/ops/alertes/ack', '/ops/assign', '/ops/assignment/take-back', '/ops/board',
   '/ops/colis/perdu', '/ops/expire-due', '/ops/flotte', '/ops/flotte/cout', '/ops/flotte/hypotheses', '/ops/flotte/moto',
-  '/ops/flotte/moto/confier', '/ops/flotte/moto/entree', '/ops/order/retirer', '/ops/remise/debloquer', '/ops/reprogrammer',
+  '/ops/flotte/moto/confier', '/ops/flotte/moto/entree', '/ops/order/retirer', '/ops/remise/debloquer', '/ops/reprogrammer', '/ops/restauration',
   '/ops/retour/decider', '/ops/rider-code/mint', '/ops/rider-code/reveal', '/ops/rider-code/revoke', '/ops/rider-codes',
   '/ops/riders', '/ops/riders/certify', '/ops/riders/remove', '/ops/shift/exception', '/ops/shift/exceptions', '/ops/sos',
   '/ops/sos/ack', '/ops/stockage', '/ops/task',
@@ -213,6 +222,9 @@ const ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 const routeDe = (pathname: string): string => (ROUTES.has(pathname) ? pathname : 'unmatched');
+/** The restauration door's class and act — machine words from fixed lists, never the object's name. */
+const acteJournal = (r: { classe?: string; action?: string }): { classe: string; action: string } | Record<string, never> =>
+  r.classe !== undefined && r.action !== undefined ? { classe: r.classe, action: r.action } : {};
 const METHODES = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 /** A refused key, a refused act, a body too big, a ceiling reached: worth a look, not a fault. */
 const STATUTS_AVERTIS = new Set([401, 403, 413, 429]);
@@ -223,9 +235,11 @@ export default {
     const debut = Date.now();
     const route = routeDe(new URL(request.url).pathname);
     const method = METHODES.has(request.method) ? request.method : 'OTHER';
+    // The restauration door's class and act, once its body has passed.
+    const resolu: { classe?: string; action?: string } = {};
     let res: Response;
     try {
-      res = await repondre(request, env);
+      res = await repondre(request, env, resolu);
     } catch (e) {
       // Said once, then thrown on unchanged: the caller gets the runtime's own answer.
       createLogger({ service: SERVICE_NAME, correlationId: correlationIdFrom(request).slice(0, CORRELATION_ID_MAX) }).error('request', {
@@ -233,6 +247,7 @@ export default {
         method,
         status: 500,
         durationMs: Date.now() - debut,
+        ...acteJournal(resolu),
         error: nomErreur(e),
       });
       throw e;
@@ -244,6 +259,7 @@ export default {
       method,
       status: res.status,
       durationMs: Date.now() - debut,
+      ...acteJournal(resolu),
     });
     return res;
   },
@@ -251,8 +267,16 @@ export default {
 
 // The Worker's routes, unchanged; kept at their former indentation so the
 // move into this function is the only change to them.
-async function repondre(request: Request, env: Env): Promise<Response> {
+async function repondre(request: Request, env: Env, resolu: { classe?: string; action?: string }): Promise<Response> {
     const url = new URL(request.url);
+
+    // RESTAURATION — the object side is reached through the door below and
+    // nothing else. No door here strips its prefix today; one added later
+    // must still not open a way in, so a path holding the object's prefix
+    // anywhere is closed before any key, preflight or route.
+    if (cheminRestauration(url.pathname)) {
+      return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
+    }
     const stub = () => env.LOGISTICS.get(env.LOGISTICS.idFromName(LOGISTICS_BOOK_NAME));
 
     if (request.method === 'OPTIONS') {
@@ -277,6 +301,13 @@ async function repondre(request: Request, env: Env): Promise<Response> {
         request,
         env,
       );
+    }
+
+    if (url.pathname === '/ops/restauration') {
+      // ONE key and no next value: see `RESTAURATION_CLE`.
+      if (!(await authorized(request, env.RESTAURATION_CLE, undefined))) return withCors(unauthorized(), request, env);
+      if (request.method !== 'POST') return withCors(Response.json({ ok: false, reason: 'not_found' }, { status: 404 }), request, env);
+      return withCors(await porteRestauration(request, env, resolu), request, env);
     }
 
     if (url.pathname === '/authority/dispatch' || url.pathname.startsWith('/ops/')) {

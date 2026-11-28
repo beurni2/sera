@@ -5,6 +5,7 @@ import { CustodySpine, type ChainIds } from '../src/custody-spine.js';
 import { ACTIVE_PICKUP_VERIFICATION_POLICY, type VerificationInput } from '../src/pickup-verification-policy.js';
 import type { DoorInspectionInput } from '../src/door-flow.js';
 import { OPS_AGING_POLICY_V1, type OpsObservation } from '../src/ops-monitor.js';
+import { PREFIXE_RESTAURATION, repondreRestauration } from './restauration.js';
 
 /**
  * ═══ CustodyDO — ONE OBJECT PER ORDER, and the ledger is its memory ═══
@@ -1294,6 +1295,7 @@ export class CustodyDO {
   }
 
   async fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname.startsWith(PREFIXE_RESTAURATION)) return repondreRestauration(this.state, request);
     await this.ensureLoaded();
     let response: Response;
     try {

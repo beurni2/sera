@@ -80,6 +80,8 @@
  * through the door »), and it is stated here rather than papered over.
  */
 
+import { PREFIXE_RESTAURATION, repondreRestauration } from './restauration.js';
+
 const CLAIM_KEY = 'custody:package-claim:v1';
 const MAX_ID = 256;
 
@@ -117,6 +119,7 @@ export class PackageClaimDO {
 
   async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
+    if (pathname.startsWith(PREFIXE_RESTAURATION)) return repondreRestauration(this.state, request);
 
     /**
      * THE NAME ANCHOR — the round-5/round-6 lesson from `CustodyDO`, applied

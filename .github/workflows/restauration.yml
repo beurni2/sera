@@ -1,0 +1,328 @@
+name: restauration
+
+# RESTAURATION — bring ONE stored object of a live Séra service back to an
+# earlier moment, with Cloudflare's own 30-day point-in-time restore.
+#
+# Three acts, one object per run:
+#   · regarder   — read the object's bookmark now (and, with « instant », the
+#                  bookmark of that moment). Changes nothing. Always the first
+#                  run, on a real service.
+#   · restaurer  — ask Cloudflare to bring the object back to « marque » on its
+#                  next start, print the bookmark that undoes it, restart the
+#                  object, and read its new bookmark.
+#   · redemarrer — restart the object only.
+#
+# The door is POST /ops/restauration on the chosen Worker. Its key is made for
+# THIS run only: put on that one Worker, used, and always taken off at the end
+# — the run goes red if taking it off fails. No other key is written, and the
+# run writes nothing else.
+#
+# The object's name is read from the run's own event record and hidden at
+# once; it is never written as an expression here (an `env:` value is printed
+# in the step header before a mask can apply). It travels only in files under
+# the runner's temp folder, readable by this job alone, and the key the same.
+#
+# Only from main, behind the release guard, and only once the founder approves
+# the run (`production`). The plain-words page is docs/runbooks/RESTAURATION.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      worker:
+        description: "Which live service holds the object"
+        required: true
+        type: choice
+        options:
+          - custody-service
+          - logistics-service
+      classe:
+        description: "Which kind of object: CUSTODY (one order's custody file, on custody-service) or LOGISTICS (the logistics book, on logistics-service)"
+        required: true
+        type: choice
+        options:
+          - CUSTODY
+          - LOGISTICS
+      nom:
+        description: "The object's exact name, pasted as it is — never trimmed. CUSTODY: the order id. LOGISTICS: logistique. Hidden from the log."
+        required: true
+        type: string
+      action:
+        description: "regarder (read, changes nothing) · restaurer (rewind to the bookmark below, then restart) · redemarrer (restart only)"
+        required: true
+        type: choice
+        options:
+          - regarder
+          - restaurer
+          - redemarrer
+      instant:
+        description: "regarder only, optional: a moment in the last 30 days, in UTC, like 2026-11-20T10:00:00Z"
+        required: false
+        type: string
+      marque:
+        description: "restaurer only: the bookmark to go back to (from a regarder run, or the undo line of a restore)"
+        required: false
+        type: string
+
+# `actions: read` and `pull-requests: read` are for the guard alone: it asks
+# GitHub whether ci is green on this commit and which pull requests are open.
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: restauration
+  cancel-in-progress: false
+
+jobs:
+  restauration:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Nothing is read or rewound until the founder approves this run.
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # Only a commit ci has passed — and whose newest finished ci run is
+      # green — can touch a live book. The reasons are in the script's header.
+      - name: Only a commit green in ci can touch a live book
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-guard.sh
+      # Every line of the name is hidden before anything else is said; then the
+      # request is checked, so a wrong one stops before any key exists.
+      - name: Read the request from the run's own record, hide the name, check it
+        id: entree
+        run: |
+          set -euo pipefail
+          node - <<'JS'
+          const fs = require('fs');
+          const path = require('path');
+          function main() {
+            const e = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).inputs || {};
+            const nom = typeof e.nom === 'string' ? e.nom : '';
+            // The runner reads %25 back as %; CR and LF never reach a mask line (split on, then refused below).
+            for (const ligne of nom.split(/\r\n|\r|\n/)) if (ligne !== '') process.stdout.write('::add-mask::' + ligne.replace(/%/g, '%25') + '\n');
+            const refuse = (pourquoi) => {
+              process.stdout.write('::error title=Restauration refused::' + pourquoi + '\n');
+              process.exitCode = 1;
+            };
+            // The classes each Worker's door opens (the package claims are opened by none).
+            const PORTES = {"custody-service":["CUSTODY"],"logistics-service":["LOGISTICS"]};
+            const worker = e.worker;
+            const classe = e.classe;
+            const action = e.action;
+            const instant = e.instant || '';
+            const marque = e.marque || '';
+            if (!Object.prototype.hasOwnProperty.call(PORTES, worker)) return refuse('unknown service.');
+            if (!PORTES[worker].includes(classe)) return refuse('this kind of object is not opened by ' + worker + '.');
+            if (nom === '') return refuse('the name is empty.');
+            if (/[\r\n]/.test(nom)) return refuse('a name never holds a line break.');
+            if (nom.length > 200) return refuse('the name is longer than 200 characters.');
+            if (!['regarder', 'restaurer', 'redemarrer'].includes(action)) return refuse('unknown act.');
+            // GitHub's Re-run replays these same inputs: a restore run again would rewind again to the same old bookmark.
+            if (action === 'restaurer' && process.env.GITHUB_RUN_ATTEMPT !== '1') return refuse('this run is a Re-run: start a new run; Re-run would rewind again.');
+            if (instant !== '' && action !== 'regarder') return refuse('a moment is given only with regarder.');
+            if (instant !== '' && !(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(instant) && Number.isFinite(Date.parse(instant)))) return refuse('the moment must be in UTC, like 2026-11-20T10:00:00Z.');
+            if (action === 'restaurer' && !/^[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}$/.test(marque)) return refuse('restaurer needs a bookmark from a regarder run or an undo line.');
+            if (action !== 'restaurer' && marque !== '') return refuse('a bookmark is given only with restaurer.');
+            const dossier = path.join(process.env.RUNNER_TEMP, 'restauration');
+            fs.mkdirSync(dossier, { recursive: true, mode: 0o700 });
+            const ecrire = (fichier, corps) => fs.writeFileSync(path.join(dossier, fichier), JSON.stringify(corps), { mode: 0o600 });
+            const acte = { classe, nom, action };
+            if (instant !== '') acte.instant = instant;
+            if (marque !== '') acte.marque = marque;
+            ecrire('acte.json', acte);
+            ecrire('regarder.json', { classe, nom, action: 'regarder' });
+            if (action === 'restaurer') ecrire('redemarrer.json', { classe, nom, action: 'redemarrer' });
+            process.stdout.write('request checked: ' + action + ' on one ' + classe + ' object of ' + worker + '\n');
+          }
+          main();
+          JS
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (what the moving v4 resolves to)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      # The deploy tool comes from the lock file (wrangler 4.130.0); the
+      # platform-contracts grant is the scoped one ci.yml explains (a temp
+      # gitconfig only this step reads, deleted after; nothing written when
+      # the secret is unset).
+      - name: Install (frozen lockfile) with a scoped platform-contracts grant, discarded after
+        env:
+          GIT_CONFIG_GLOBAL: ${{ runner.temp }}/platform-contracts.gitconfig
+          PLATFORM_CONTRACTS_READ_TOKEN: ${{ secrets.PLATFORM_CONTRACTS_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${PLATFORM_CONTRACTS_READ_TOKEN}" ]; then
+            B="https://x-access-token:${PLATFORM_CONTRACTS_READ_TOKEN}@github.com/beurni2/platform-contracts"
+            git config --global url."$B".insteadOf "https://github.com/beurni2/platform-contracts"
+            git config --global --add url."$B".insteadOf "git@github.com:beurni2/platform-contracts"
+            git config --global --add url."$B".insteadOf "ssh://git@github.com/beurni2/platform-contracts"
+          fi
+          trap 'rm -f "$GIT_CONFIG_GLOBAL"' EXIT
+          pnpm install --frozen-lockfile
+      # The key is made here, hidden at birth, written to a file only this job
+      # reads, and put on the one chosen Worker.
+      - name: Put a key for this run only on the chosen service
+        id: cle
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WORKER: ${{ inputs.worker }}
+        run: |
+          set -euo pipefail
+          case "$WORKER" in
+            custody-service|logistics-service) ;;
+            *) echo "::error::unknown service"; exit 1 ;;
+          esac
+          umask 077
+          KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$KEY"
+          printf 'Authorization: Bearer %s\n' "$KEY" > "$RUNNER_TEMP/restauration/entete"
+          cd "services/$WORKER"
+          printf '%s' "$KEY" | pnpm exec wrangler secret put RESTAURATION_CLE || { echo "::error title=The key could not be put::the key could not be put on $WORKER, so nothing was read or changed. If a rollback is live, release the fix from main first, then start a new run."; exit 1; }
+      - name: Wait until the door opens to this run's key (at most 90 s)
+        id: attente
+        env:
+          WORKER: ${{ inputs.worker }}
+          BASE_CUSTODY: ${{ vars.CUSTODY_BASE }}
+          BASE_LOGISTICS: ${{ vars.LOGISTICS_BASE }}
+        run: |
+          set -uo pipefail
+          case "$WORKER" in
+            custody-service) BASE="$BASE_CUSTODY" ;;
+            logistics-service) BASE="$BASE_LOGISTICS" ;;
+            *) echo "::error::unknown service"; exit 1 ;;
+          esac
+          [ -n "$BASE" ] || { echo "::error::the base URL variable of $WORKER is empty: set it, then run again."; exit 1; }
+          D="$RUNNER_TEMP/restauration"
+          DEADLINE=$(( $(date +%s) + 90 ))
+          while :; do
+            CODE=$(curl -sS -m 20 -o "$D/reponse" -w '%{http_code}' -X POST -H @"$D/entete" -H 'Content-Type: application/json' --data-binary @"$D/regarder.json" "${BASE%/}/ops/restauration" 2>/dev/null) || CODE=000
+            if [ "$CODE" != "401" ] && [ "$CODE" != "000" ]; then break; fi
+            if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+              echo "::error::after 90 s the door still does not open to this run's key (last answer: HTTP $CODE). Either the key never reached the service, or the live service is a release from before the door, which answers 401 on every /ops/ path: then release it from main first. Nothing was read or rewound."
+              exit 1
+            fi
+            sleep 5
+          done
+          [ "$CODE" = "200" ] || { echo "::error::the door answered HTTP $CODE to a look. Nothing was rewound."; exit 1; }
+          echo "the door opens to this run's key"
+      - name: The act
+        id: acte
+        env:
+          WORKER: ${{ inputs.worker }}
+          ACTION: ${{ inputs.action }}
+          BASE_CUSTODY: ${{ vars.CUSTODY_BASE }}
+          BASE_LOGISTICS: ${{ vars.LOGISTICS_BASE }}
+        run: |
+          set -uo pipefail
+          case "$WORKER" in
+            custody-service) BASE="$BASE_CUSTODY" ;;
+            logistics-service) BASE="$BASE_LOGISTICS" ;;
+            *) echo "::error::unknown service"; exit 1 ;;
+          esac
+          D="$RUNNER_TEMP/restauration"
+          envoyer() {
+            local CODE
+            CODE=$(curl -sS -m 30 -o "$D/reponse" -w '%{http_code}' -X POST -H @"$D/entete" -H 'Content-Type: application/json' --data-binary @"$D/$1" "${BASE%/}/ops/restauration" 2>/dev/null) || CODE=000
+            printf '%s' "$CODE"
+          }
+          # Only a bookmark-shaped value, or a machine word, is ever printed from an answer.
+          champ() {
+            node -e '
+              let b = {}; try { b = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); } catch {}
+              const v = b[process.argv[2]];
+              if (typeof v === "string" && /^([0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{32}|[a-zA-Z_]{1,40})$/.test(v)) process.stdout.write(v);
+            ' "$D/reponse" "$1"
+          }
+          refus() { echo "::error::$1 (HTTP $2 $(champ raison) $(champ champ))"; exit 1; }
+          case "$ACTION" in
+            regarder)
+              CODE=$(envoyer acte.json)
+              [ "$CODE" = "200" ] || refus "the look was refused" "$CODE"
+              echo "maintenant (the bookmark now): $(champ maintenant)"
+              A="$(champ aInstant)"
+              [ -z "$A" ] || echo "aInstant (the bookmark of the moment asked): $A"
+              ;;
+            restaurer)
+              # The answer to the wait step's look, still in the file: the book just before this run asks.
+              AVANT="$(champ maintenant)"
+              [ -n "$AVANT" ] || { echo "::error::the look gave no bookmark of the book now, so the restore was not asked."; exit 1; }
+              echo "maintenant (the bookmark just before this restore): $AVANT"
+              CODE=$(envoyer acte.json)
+              case "$CODE" in
+                200) ;;
+                4??) refus "the restore was refused — nothing was rewound" "$CODE" ;;
+                *)
+                  # This raison comes only from the restore call itself throwing (worker/restauration.ts): nothing was scheduled.
+                  [ "$CODE" = "501" ] && [ "$(champ raison)" = "restauration_indisponible" ] && refus "Cloudflare refused the restore — nothing was rewound" "$CODE"
+                  echo "::error title=Rewind may be scheduled::the answer to the restore was lost (HTTP $CODE), so the rewind may be scheduled. To cancel it, run again with action restaurer and marque $AVANT: that too is a rewind, and it forgets what the book wrote since that bookmark."
+                  exit 1
+                  ;;
+              esac
+              RETOUR="$(champ retour)"
+              if [ -z "$RETOUR" ]; then
+                echo "::error title=Rewind scheduled with no undo bookmark::the rewind is scheduled but no undo bookmark came back, so the book was not restarted. To cancel it, run again with action restaurer and marque $AVANT: that too is a rewind, and it forgets what the book wrote since that bookmark."
+                exit 1
+              fi
+              echo "retour (the bookmark just before this restore): $RETOUR"
+              echo "::notice title=How to undo this restore::to undo, run this again with action restaurer and marque $RETOUR"
+              CODE=$(envoyer redemarrer.json)
+              if [ "$CODE" != "202" ]; then
+                echo "::error title=Restore armed but not restarted::the rewind waits for the book's next start (HTTP $CODE), and taking this run's key off at its end makes a new version of the service, which can be that start. To make it happen now, run again with action redemarrer. To cancel it, run again with action restaurer and marque $RETOUR: that too is a rewind, and it forgets what the book wrote since that bookmark."
+                exit 1
+              fi
+              DEADLINE=$(( $(date +%s) + 60 ))
+              while :; do
+                CODE=$(envoyer regarder.json)
+                [ "$CODE" = "200" ] && break
+                [ "$(date +%s)" -lt "$DEADLINE" ] || refus "the object did not answer a look after its restart" "$CODE"
+                sleep 5
+              done
+              echo "maintenant (the bookmark after the restore): $(champ maintenant)"
+              ;;
+            redemarrer)
+              CODE=$(envoyer acte.json)
+              [ "$CODE" = "202" ] || refus "the restart was refused" "$CODE"
+              echo "restarted"
+              ;;
+            *) echo "::error::unknown act"; exit 1 ;;
+          esac
+      # ALWAYS, whatever happened above: the key comes off the Worker. If it
+      # cannot be taken off, or is still listed after, the run goes red.
+      - name: Take the key off the service — always, and loudly if it cannot
+        id: retrait
+        if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WORKER: ${{ inputs.worker }}
+          CLE_ETAPE: ${{ steps.cle.outcome }}
+        run: |
+          set -uo pipefail
+          rm -rf "$RUNNER_TEMP/restauration"
+          # The run stopped before the key step (a refused request, or the guard):
+          # no key was put, and the deploy tool may not even be installed.
+          if [ "$CLE_ETAPE" = "skipped" ]; then
+            echo "no key was put in this run, nothing to take off"
+            exit 0
+          fi
+          case "$WORKER" in
+            custody-service|logistics-service) ;;
+            *) echo "::error::unknown service"; exit 1 ;;
+          esac
+          cd "services/$WORKER"
+          HAND="Remove RESTAURATION_CLE by hand: Cloudflare dashboard, Workers, $WORKER, Settings, Variables and Secrets."
+          # The bare name as a whole word, not the list's JSON layout: whatever the
+          # layout, a listed key is taken off, and a key still there is never missed.
+          LISTED="$(pnpm exec wrangler secret list 2>/dev/null)" || { echo "::error title=Key not checked::could not read the keys of $WORKER. $HAND"; exit 1; }
+          if grep -qw 'RESTAURATION_CLE' <<<"$LISTED"; then
+            printf 'y\n' | pnpm exec wrangler secret delete RESTAURATION_CLE || { echo "::error title=Key still on the service::taking RESTAURATION_CLE off $WORKER failed. $HAND"; exit 1; }
+            LISTED="$(pnpm exec wrangler secret list 2>/dev/null)" || { echo "::error title=Key not checked::could not read the keys of $WORKER again. $HAND"; exit 1; }
+            if grep -qw 'RESTAURATION_CLE' <<<"$LISTED"; then
+              echo "::error title=Key still on the service::RESTAURATION_CLE is still listed on $WORKER. $HAND"
+              exit 1
+            fi
+            echo "RESTAURATION_CLE: taken off $WORKER"
+          else
+            echo "RESTAURATION_CLE: not on $WORKER, nothing to take off"
+          fi
