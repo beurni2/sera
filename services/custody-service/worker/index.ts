@@ -1,6 +1,7 @@
 import { CORRELATION_HEADER, correlationIdFrom, createLogger } from '@sera/observability';
 import { CustodyDO, idJournal, nomErreur } from './custody-do.js';
 import { PackageClaimDO } from './package-claim-do.js';
+import { cheminRestauration, porteRestauration } from './restauration.js';
 
 export { CustodyDO, PackageClaimDO };
 
@@ -92,6 +93,14 @@ export interface Env {
   readonly SERA_CUSTODY_OPS_SECRET_NEXT?: string;
   readonly SERA_PRODUCE_SECRET_NEXT?: string;
   readonly SHOP_ARM_SECRET_NEXT?: string;
+  /**
+   * RESTAURATION — the key to `POST /ops/restauration`, put on this Worker by
+   * the restauration workflow for ONE run and always taken off at its end;
+   * unset, the door refuses everything with the one 401. It has no `_NEXT`
+   * twin, unlike every other checked key here: it is never rotated, so a twin
+   * could only ever be a standing door someone forgot to take off.
+   */
+  readonly RESTAURATION_CLE?: string;
 }
 
 const BEARER_PREFIX = 'Bearer ';
@@ -252,6 +261,7 @@ const cheminsDe = (routes: ReadonlySet<string>): string[] => [...routes].map((r)
 /** Every path a door opens. A line names one of these, never the path as it came in. */
 const ROUTES: ReadonlySet<string> = new Set([
   '/health',
+  '/ops/restauration',
   ...ROUTES_OBJET.map((r) => `/ops${r}`),
   ...cheminsDe(RIDER_ROUTES).map((r) => `/rider${r}`),
   ...cheminsDe(PRODUCE_ROUTES).map((r) => `/produce${r}`),
@@ -259,6 +269,9 @@ const ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 const routeDe = (pathname: string): string => (ROUTES.has(pathname) ? pathname : 'unmatched');
+/** The restauration door's class and act — machine words from fixed lists, never the object's name. */
+const acteJournal = (r: { classe?: string; action?: string }): { classe: string; action: string } | Record<string, never> =>
+  r.classe !== undefined && r.action !== undefined ? { classe: r.classe, action: r.action } : {};
 const METHODES = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 /** A refused key, a refused act, a body too big, a ceiling reached: worth a look, not a fault. */
 const STATUTS_AVERTIS = new Set([401, 403, 413, 429]);
@@ -333,8 +346,9 @@ export default {
     const debut = Date.now();
     const route = routeDe(new URL(request.url).pathname);
     const method = METHODES.has(request.method) ? request.method : 'OTHER';
-    // The order the door resolved, filled in by the router once and never read again from the request.
-    const resolu: { orderId?: string } = {};
+    // The order the door resolved, filled in by the router once and never read again from the request;
+    // the restauration door's class and act, once its body has passed.
+    const resolu: { orderId?: string; classe?: string; action?: string } = {};
     let res: Response;
     try {
       res = await repondre(request, env, resolu);
@@ -346,6 +360,7 @@ export default {
         status: 500,
         durationMs: Date.now() - debut,
         ...idJournal(resolu.orderId),
+        ...acteJournal(resolu),
         error: nomErreur(e),
       });
       throw e;
@@ -358,6 +373,7 @@ export default {
       status: res.status,
       durationMs: Date.now() - debut,
       ...idJournal(resolu.orderId),
+      ...acteJournal(resolu),
     });
     return res;
   },
@@ -365,8 +381,15 @@ export default {
 
 // The Worker's routes, unchanged; kept at their former indentation so the
 // move into this function is the only change to them.
-async function repondre(request: Request, env: Env, resolu: { orderId?: string }): Promise<Response> {
+async function repondre(request: Request, env: Env, resolu: { orderId?: string; classe?: string; action?: string }): Promise<Response> {
     const url = new URL(request.url);
+
+    // RESTAURATION — the object side is reached through the door below and
+    // nothing else: `/ops/*` strips its prefix and forwards the rest, so a
+    // path holding the object's prefix anywhere is closed before any key.
+    if (cheminRestauration(url.pathname)) {
+      return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
+    }
 
     if (request.method === 'GET' && url.pathname === '/health') {
       // Unauthenticated liveness for the post-deploy provenance probe — no
@@ -377,6 +400,13 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string }
         release: __SERA_RELEASE__,
         canon: __SERA_CANON__,
       });
+    }
+
+    if (url.pathname === '/ops/restauration') {
+      // ONE key and no next value: see `RESTAURATION_CLE`.
+      if (!(await authorized(request, env.RESTAURATION_CLE, undefined))) return unauthorized();
+      if (request.method !== 'POST') return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
+      return porteRestauration(request, env, resolu);
     }
 
     /**

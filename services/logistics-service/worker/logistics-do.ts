@@ -30,6 +30,7 @@ import {
   type ReadyQueueSnapshot,
 } from '../src/ready-queue.js';
 import { RescheduleBook, type RescheduleBookSnapshot } from '../src/reschedule.js';
+import { PREFIXE_RESTAURATION, repondreRestauration } from './restauration.js';
 import { colisRegle, lireColis, memeColis, voyageurs, type ColisMembership, type Reglement } from '../src/colis.js';
 import {
   PRIVACY_NOTICE_VERSION,
@@ -1780,6 +1781,7 @@ export class LogisticsDO {
   }
 
   async fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname.startsWith(PREFIXE_RESTAURATION)) return repondreRestauration(this.state, request);
     await this.ensureLoaded();
     let response: Response;
     try {
