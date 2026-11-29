@@ -3,6 +3,42 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-11-29 · LIGNES-VRAIES-1 + MESSAGES-PARTAGES-1 — the board lines drive the running code, and every message Séra sends or reads is checked against its shared shape · lane S · on the branch, NOT merged, NOT deployed
+
+**Founder.** The batch 10 plan he approved (2026-11-28 23:18 UTC, « you can start the next batch »): « The messages between apps get one shared shape in the canon, checked at both ends. » « Tests cross from one repository to another on the real messages. Stand-ins that imitate a message nobody sends are replaced. » « Board lines check the running code, not a copy of the rule, and Séra's payment check catches every spelling. » On the shapes he chose « Yes, as a bare number » (the supplier's reference number rides the readiness message and delivery.validated.v1, and no other message) and « Shape them as they are » (the door messages get strict versioned shapes with today's exact fields; nothing on the wire changes) (23:57 UTC).
+
+**Lane.** Lane S, three slices, integrated on the designated branch: `98a36af` (LIGNES-VRAIES-1), `76bb2cb` (canon pin 3.30.0, coordinator), `6cab93a` (MESSAGES-PARTAGES-1), `0f3be14` (LIGNES-VRAIES-1, the verifiers' findings).
+
+**Spec.**
+- Execution Contract §3: « Producer/consumer conformance tests run in CI. Before replacing a mock with the live sibling, both the live producer and the mock MUST pass the same conformance suite. A green run against an obedient mock is not evidence the integration works. »
+- Sera-Build-Spec SE-I01 and Ten Laws #3: pickup verification, then the seal, then custody; one active lease per task and per rider; the four secrets are never substituted.
+- CLAUDE.md §6bis: « A port that exists is not a port that is called … verify the anchor actually matched before drawing any conclusion. » §9.7: « Tests that pass without asserting the invariant they claim to protect. »
+
+**What changed.**
+- *Board lines.* The custody-after-verification-and-seal line replays a pickup through the built custody spine and asks its ledger, with a new seal negative. The one-assignment-authority line replays lease commands through the built lease rule, with a new rider negative; it claims one active lease per task and per rider, and nothing more. Both load the built code inside a try and read every replay result inside a try: a missing build or a throw exits 2, never the 1 a refusal gives.
+- *The payment tripwire.* It finds a rider-asserted payment write in more spellings over the whole file (negatives v1 to v7), and its header names what it misses, what it reports on purpose, and its known false positives.
+- *The canon.* Contracts, certification, kernel-types and ui-tokens move to platform-contracts `c911164` (3.30.0); the two canon docs that changed are copied (drift-check OK, 12 docs).
+- *Shared shapes.* Custody reads Shop+'s three door messages (drop-code arm, door reference, door signal) in their canon shape at the router; a refused body gets the door's existing 400 `malformed`, plus the field by name. The transit, eligibility and refused-course wires check each stored message before it leaves; a refused row stays pending, its attempts go up, one error line names `shape_refused`, and the existing retry runs. Logistics reads the funding, readiness and both code-check asks in their canon shape after every check the door already made, and checks both code-check answers before the write. The object sent is the one composed, never the parsed copy. Nothing on the wire changes.
+- *Stand-ins.* The four stand-ins draw the real messages (funding, readiness, the door-paid emitter, the eligibility consumer); their certifications score 8 of 8.
+- *A pinned refusal.* A new custody e2e file drives the real Worker: a blank or spaces-only seal at first use is answered `malformed`, and the ledger does not move.
+
+**Evidence.**
+- Lanes: every new test red first for the right reason, then green; each flusher's check deleted one at a time turns only its own planted-row test red (a forged stored row, the Worker stopped and rebooted on the same storage); composer renames hold the two code-check answers; all restored byte-identical by sha.
+- Coordinator: diffs read line by line; custody messages-partages 16 of 16, logistics messages-partages 9 of 9, the blank-seal file 2 of 2 re-run; readiness canon check removed (anchor once) turns exactly its test red; the lease line exits 2 with the built rule moved away and 1 again restored. Full board on a fresh clone at `0f3be14`: every gate green (custody 434, logistics 622, rider app 586, dispatch console 97).
+
+**Verifier.** One fresh-context pass per slice, handled once, never re-verified. LIGNES-VRAIES-1: 0 blocker, 2 should-fix, 6 notes; fixed in `0f3be14` (a harness crash now exits 2; the tripwire claims only what it catches; the blank-seal refusal is pinned; the residual spellings are named). MESSAGES-PARTAGES-1: 0 blocker, 0 should-fix, 3 notes; two comments reworded in `0f3be14`, and the repin's ui-tokens move is recorded above.
+
+**Not checked.** No live service was called from here.
+
+**Still open (follow-ons, not this batch).**
+- Ten older gates that import built code statically can read a crash on the refusal path as a refusal; they are named in the private batch record.
+- The self-assign half of SE-I01 is held by the single grant path and sits on no board line.
+- The playwright board line runs by package name without `--fail-if-no-match`.
+- The dispatch console's demo still sends `redelivery: 0`.
+- Other open items are held in the private batch record until their fixes deploy.
+
+---
+
 ## 2026-11-28 · RESTAURATION-1 — DEPLOYED and MERGED; rider app PUBLISHED
 
 **Founder.** On the batch 9 report he answered the card « Keep rewinds as a disaster tool started by your tap alone? » with « Yes, my tap alone » (22:25 UTC), then wrote « and go you can all merge them » (22:27 UTC); he approved each deploy in the `production` environment and wrote « all done » (23:05 UTC).
