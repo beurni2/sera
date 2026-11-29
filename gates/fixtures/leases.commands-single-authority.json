@@ -1,0 +1,11 @@
+{
+  "clock": "2026-07-10T12:00:00.000Z",
+  "commands": [
+    { "kind": "acquire", "command_id": "cmd-1", "taskId": "task_1", "riderId": "r_9" },
+    { "kind": "expire_due", "command_id": "cmd-2", "nowIso": "2026-07-10T12:06:00.000Z" },
+    { "kind": "acquire", "command_id": "cmd-3", "taskId": "task_1", "riderId": "r_1", "grantedAt": "2026-07-10T12:06:00.000Z" },
+    { "kind": "acquire", "command_id": "cmd-4", "taskId": "task_2", "riderId": "r_2", "grantedAt": "2026-07-10T12:06:00.000Z" },
+    { "kind": "acquire", "command_id": "cmd-5", "taskId": "task_3", "riderId": "r_3", "grantedAt": "2026-07-10T12:06:00.000Z" },
+    { "kind": "release", "command_id": "cmd-6", "taskId": "task_3", "cause": "declined" }
+  ]
+}

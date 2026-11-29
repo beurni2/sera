@@ -165,26 +165,50 @@ capture actor-provenance-negative fail node scripts/gates/actor-provenance.mjs g
 log "gate: actor-provenance — NEGATIVE FIXTURE (prefix-trick actor shop:commerce-core-evil, must REFUSE CLOSED + alert)"
 capture actor-provenance-prefix-trick-negative fail node scripts/gates/actor-provenance.mjs gates/fixtures/negative/signal.prefix-trick-actor.json
 
-log "gate: no-rider-asserted-payment — repo source (must pass)"
+log "gate: no-rider-asserted-payment — TRIPWIRE, repo source: no known spelling of a hand-written door state (must pass)"
 capture no-rider-asserted-positive pass node scripts/gates/no-rider-asserted-payment.mjs
 
 log "gate: no-rider-asserted-payment — NEGATIVE FIXTURE (planted rider-marks-paid module, must be caught)"
 capture no-rider-asserted-negative fail node scripts/gates/no-rider-asserted-payment.mjs gates/fixtures/negative/rider-asserted-payment
 
+log "gate: no-rider-asserted-payment — NEGATIVE FIXTURE v1 (door state written through an object spread, must be caught)"
+capture no-rider-asserted-negative-v1 fail node scripts/gates/no-rider-asserted-payment.mjs gates/fixtures/negative/rider-asserted-payment-v1
+
+log "gate: no-rider-asserted-payment — NEGATIVE FIXTURE v2 (door state written through Object.assign, must be caught)"
+capture no-rider-asserted-negative-v2 fail node scripts/gates/no-rider-asserted-payment.mjs gates/fixtures/negative/rider-asserted-payment-v2
+
+log "gate: no-rider-asserted-payment — NEGATIVE FIXTURE v4 (door state written through a double-quoted bracket, must be caught)"
+capture no-rider-asserted-negative-v4 fail node scripts/gates/no-rider-asserted-payment.mjs gates/fixtures/negative/rider-asserted-payment-v4
+
+log "gate: no-rider-asserted-payment — NEGATIVE FIXTURE v5 (door state write split over two lines, must be caught)"
+capture no-rider-asserted-negative-v5 fail node scripts/gates/no-rider-asserted-payment.mjs gates/fixtures/negative/rider-asserted-payment-v5
+
+log "gate: no-rider-asserted-payment — NEGATIVE FIXTURE v6 (door state written as a bracketed key inside an object, must be caught)"
+capture no-rider-asserted-negative-v6 fail node scripts/gates/no-rider-asserted-payment.mjs gates/fixtures/negative/rider-asserted-payment-v6
+
+log "gate: no-rider-asserted-payment — NEGATIVE FIXTURE v7 (door state written as a bare name typed boolean, must be caught)"
+capture no-rider-asserted-negative-v7 fail node scripts/gates/no-rider-asserted-payment.mjs gates/fixtures/negative/rider-asserted-payment-v7
+
 log "mock certification — commerce-core eligibility consumer 8/8 via the pinned suite (must pass)"
 capture certify-mocks pass node scripts/certify-mocks.mjs
 
-log "gate: one-assignment-authority — single-authority lease set (must pass)"
-capture one-assignment-authority-positive pass node scripts/gates/one-assignment-authority.mjs gates/fixtures/leases.single-authority.json
+log "gate: one-assignment-authority — at most one active lease per task and per rider, on the REAL decideLease (must pass; self-assignment is held by the single LogisticsDO grant path, not by this line)"
+capture one-assignment-authority-positive pass node scripts/gates/one-assignment-authority.mjs gates/fixtures/leases.commands-single-authority.json
 
-log "gate: one-assignment-authority — NEGATIVE FIXTURE (two ACTIVE leases on one task, must fail)"
-capture one-assignment-authority-negative fail node scripts/gates/one-assignment-authority.mjs gates/fixtures/negative/leases.double-assignment.json
+log "gate: one-assignment-authority — NEGATIVE FIXTURE (a second rider on a leased task, on the REAL decideLease, must be refused task_already_leased)"
+capture one-assignment-authority-negative fail node scripts/gates/one-assignment-authority.mjs gates/fixtures/negative/leases.commands-double-assignment.json
 
-log "gate: custody-after-verification-and-seal — accepted verification + matching seal (must pass)"
-capture custody-transition-positive pass node scripts/gates/custody-transition.mjs gates/fixtures/custody.verified-and-sealed.json
+log "gate: one-assignment-authority — NEGATIVE FIXTURE (a leased rider on a second task, on the REAL decideLease, must be refused rider_already_leased)"
+capture one-assignment-authority-rider-negative fail node scripts/gates/one-assignment-authority.mjs gates/fixtures/negative/leases.rider-double-assignment.json
 
-log "gate: custody-after-verification-and-seal — NEGATIVE FIXTURE (no accepted verification, must REFUSE CLOSED)"
-capture custody-transition-negative fail node scripts/gates/custody-transition.mjs gates/fixtures/negative/custody.without-verification.json
+log "gate: custody-after-verification-and-seal — accepted verification + seal, on the REAL built CustodySpine (must pass)"
+capture custody-transition-positive pass node scripts/gates/custody-transition.mjs gates/fixtures/custody.pickup-verified-and-sealed.json
+
+log "gate: custody-after-verification-and-seal — NEGATIVE FIXTURE (no accepted verification, on the REAL built CustodySpine, must REFUSE CLOSED)"
+capture custody-transition-negative fail node scripts/gates/custody-transition.mjs gates/fixtures/negative/custody.pickup-without-verification.json
+
+log "gate: custody-after-verification-and-seal — NEGATIVE FIXTURE (a seal armed for the order, none presented, on the REAL built CustodySpine, must REFUSE CLOSED; at first use the spine registers whatever id it is handed, and the route's refusal of a blank one is pinned by services/custody-service/test/sceau-vide.e2e.test.ts)"
+capture custody-transition-no-seal-negative fail node scripts/gates/custody-transition.mjs gates/fixtures/negative/custody.without-seal.json
 
 log "gate: evidence-never-releases — repo source (must pass)"
 capture no-evidence-release-positive pass node scripts/gates/no-evidence-release.mjs

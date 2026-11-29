@@ -172,12 +172,13 @@ describe('intake — the happy admission and its refusals', () => {
 });
 
 describe('§3 misbehavior — Shop+ funding mock vs intake', () => {
-  it('① DUPLICATES: the funding mock EMITS 3 copies of the same command_id; intake absorbs duplicate task_ready the same way', () => {
+  it('① DUPLICATES: the funding mock EMITS 3 copies of the same funding message; intake absorbs duplicate task_ready the same way', () => {
     const { funding, queue } = healthyMocks({ eventCopies: 3 });
-    // The mock itself misbehaves: three deliveries, ONE command redelivered.
+    // The mock itself misbehaves: three deliveries, ONE message redelivered.
     const plan = funding.fundingEventPlan();
     expect(plan).toHaveLength(3);
-    expect(new Set(plan.map((p) => p.event.envelope.command_id)).size).toBe(1);
+    expect(new Set(plan.map((p) => JSON.stringify(p.message))).size).toBe(1);
+    expect(plan[0]!.message).toEqual({ orderId: ORDER, status: 'funded', paymentMode: 'FULL_PREPAY', asOf: T });
     // And the intake absorbs duplicate deliveries on command_id.
     expect(queue.onTaskReady(taskReadyEvent(), T)).toMatchObject({ admitted: true, duplicate: false });
     expect(queue.onTaskReady(taskReadyEvent(), T)).toMatchObject({ admitted: true, duplicate: true });
@@ -191,7 +192,7 @@ describe('§3 misbehavior — Shop+ funding mock vs intake', () => {
     funding.initiateCheckout('order-B', 'FULL_PREPAY', 'corr-B');
     funding.confirmFunding('order-A', 'collect-A', T);
     funding.confirmFunding('order-B', 'collect-B', T);
-    expect(funding.fundingEventPlan().map((p) => p.event.payload['order_id'])).toEqual(['order-B', 'order-A']);
+    expect(funding.fundingEventPlan().map((p) => p.message.orderId)).toEqual(['order-B', 'order-A']);
   });
 
   it('③ DELAYED: the funding event plan carries the configured delay visibly', () => {
@@ -259,11 +260,13 @@ describe('§3 misbehavior — Shop+ funding mock vs intake', () => {
     });
   });
 
-  it('⑧ SCHEMA-GENERATED: every funding event validates against the pinned PlatformEventSchema envelope', async () => {
+  it('⑧ SCHEMA-GENERATED: every funding message validates against the pinned FundingMessageV1Schema', async () => {
     const { funding } = healthyMocks();
-    const { PlatformEventSchema } = await import('@platform/contracts');
-    for (const planned of funding.fundingEventPlan()) {
-      expect(PlatformEventSchema.safeParse(planned.event).success).toBe(true);
+    const { FundingMessageV1Schema } = await import('@platform/contracts');
+    const plan = funding.fundingEventPlan();
+    expect(plan.length).toBeGreaterThan(0);
+    for (const planned of plan) {
+      expect(FundingMessageV1Schema.safeParse(planned.message).success).toBe(true);
     }
   });
 });
@@ -273,7 +276,8 @@ describe('§3 misbehavior — Boutik+ readiness mock vs intake', () => {
     const { readiness } = healthyMocks({}, { eventCopies: 3 });
     const plan = readiness.readinessEventPlan();
     expect(plan).toHaveLength(3);
-    expect(new Set(plan.map((p) => p.event.envelope.command_id)).size).toBe(1); // same command redelivered
+    expect(new Set(plan.map((p) => JSON.stringify(p.message))).size).toBe(1); // the same message redelivered
+    expect(plan[0]!.message).toEqual({ orderId: ORDER, ready: true, asOf: T });
   });
 
   it('② OUT-OF-ORDER: reverseOrder provably reorders the readiness plan across two orders', () => {
@@ -282,7 +286,7 @@ describe('§3 misbehavior — Boutik+ readiness mock vs intake', () => {
       readiness.recordOrderKnown(order, corr);
       readiness.confirmReadiness({ ...canonicalReadiness(), orderId: order, readinessChallenge: `ch-${order}` }, T);
     }
-    expect(readiness.readinessEventPlan().map((p) => p.event.payload['order_id'])).toEqual(['order-B', 'order-A']);
+    expect(readiness.readinessEventPlan().map((p) => p.message.orderId)).toEqual(['order-B', 'order-A']);
   });
 
   it('③ DELAYED: the readiness plan carries the configured delay visibly', () => {
@@ -331,11 +335,13 @@ describe('§3 misbehavior — Boutik+ readiness mock vs intake', () => {
     });
   });
 
-  it('⑧ SCHEMA-GENERATED: readiness input goes through the pinned strict PackageReadinessConfirmation; events through PlatformEventSchema', async () => {
+  it('⑧ SCHEMA-GENERATED: readiness input goes through the pinned strict PackageReadinessConfirmation; messages through ReadinessMessageV1Schema', async () => {
     const { readiness } = healthyMocks();
-    const { PlatformEventSchema } = await import('@platform/contracts');
-    for (const planned of readiness.readinessEventPlan()) {
-      expect(PlatformEventSchema.safeParse(planned.event).success).toBe(true);
+    const { ReadinessMessageV1Schema } = await import('@platform/contracts');
+    const plan = readiness.readinessEventPlan();
+    expect(plan.length).toBeGreaterThan(0);
+    for (const planned of plan) {
+      expect(ReadinessMessageV1Schema.safeParse(planned.message).success).toBe(true);
     }
   });
 });

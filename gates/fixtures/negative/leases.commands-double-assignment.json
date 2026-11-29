@@ -1,0 +1,8 @@
+{
+  "clock": "2026-07-10T12:00:00.000Z",
+  "commands": [
+    { "kind": "acquire", "command_id": "cmd-1", "taskId": "task_1", "riderId": "r_1" },
+    { "kind": "acquire", "command_id": "cmd-2", "taskId": "task_2", "riderId": "r_2" },
+    { "kind": "acquire", "command_id": "cmd-3", "taskId": "task_1", "riderId": "r_7" }
+  ]
+}

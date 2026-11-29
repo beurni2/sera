@@ -16,9 +16,9 @@
     "test:e2e": "pnpm build && pnpm build:wired && playwright test"
   },
   "dependencies": {
-    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#9c0c8d85891b6ad6521006e7397c8287f9a3241b&path:packages/contracts",
+    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#c91116412648e51f51d5a21af934bd0748e49828&path:packages/contracts",
     "@platform/i18n": "git+https://github.com/beurni2/platform-contracts.git#34c15698550d7f8a35addfbd741416a658d0e76d&path:packages/i18n",
-    "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#9c0c8d85891b6ad6521006e7397c8287f9a3241b&path:packages/ui-tokens",
+    "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#c91116412648e51f51d5a21af934bd0748e49828&path:packages/ui-tokens",
     "@sera/logistics-service": "workspace:*",
     "@sera/custody-service": "workspace:*"
   },

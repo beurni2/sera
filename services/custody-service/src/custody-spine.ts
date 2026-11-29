@@ -342,11 +342,20 @@ export class CustodySpine {
      * survives intact: an EMPTY list is honest, a made-up `ev-<uuid>` is not,
      * and nothing anywhere invents a ref.
      *
-     * The CI gate `custody-after-verification-and-seal`
-     * (`scripts/gates/custody-transition.mjs`) asserts verification-accepted +
-     * seal-registered and has never asserted photos — it stays green, and it
-     * stays the thing that fails if anyone tries to begin custody without a
-     * verification or without a seal.
+     * WHAT FAILS TODAY if custody begins without a verification or a seal
+     * (measured 2026-11-28 by disabling each refusal here). The CI gate
+     * `custody-after-verification-and-seal` (`scripts/gates/custody-transition.mjs`)
+     * drives THIS spine with no seal photo and exits 2 on either fail-open.
+     * Without an accepted verification, these tests go red too:
+     * custody-spine.test.ts, custody-begin.e2e.test.ts,
+     * porte-custody.e2e.test.ts, wo27-hardening.test.ts, and logistics'
+     * prise-en-charge.e2e.test.ts. Without the seal armed for this order, or
+     * with a spent one: custody-spine.test.ts, custody-begin.e2e.test.ts, and
+     * logistics' prise-qui-tourne-mal.e2e.test.ts. What this spine does NOT
+     * refuse: at first use (no seal armed) it registers whatever id it is
+     * handed, an empty one included. The rider's route refuses a blank seal
+     * before the spine (custody-do.ts, `isBoundedStr`); sceau-vide.e2e.test.ts
+     * pins that refusal on the real Worker.
      */
 
     let seal = this.secrets.consume('custody_seal', this.chain.order_id, args.custodySealId, args.at);

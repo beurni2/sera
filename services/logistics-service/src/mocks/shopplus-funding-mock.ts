@@ -1,4 +1,4 @@
-import { PlatformEventSchema, type PlatformEvent } from '@platform/contracts';
+import { FundingMessageV1Schema, type FundingMessageV1 } from '@platform/contracts';
 import type { FundingCheck } from '../ready-queue.js';
 
 /**
@@ -11,8 +11,10 @@ import type { FundingCheck } from '../ready-queue.js';
  *   ⑤ timeouts (timeoutFirstNConfirms, recoverable on retry) · ⑥ partial
  *   failure (loseEvent: funded provider-side, event lost) · ⑦ rejects
  *   invalid transitions (funding an uninitiated order; re-confirm with a
- *   different collectRef) · ⑧ schema-generated (every event built THROUGH
- *   the pinned PlatformEventSchema).
+ *   different collectRef) · ⑧ schema-generated (every message built
+ *   THROUGH the pinned FundingMessageV1Schema — MESSAGES-PARTAGES-1: the
+ *   exact message Shop+ posts to `/intake/funding`, no event wrapper).
+ *   Funded orders only, as Shop+ sends them.
  * Formal certification against the shared conformance suite happens at E1
  * assembly (JOURNAL'd).
  */
@@ -40,8 +42,8 @@ export type ConfirmFundingResponse =
   | { outcome: 'timeout' }
   | { outcome: 'rejected_invalid'; reason: 'order_never_initiated' | 'collect_ref_conflict' | 'order_cancelled' };
 
-export interface PlannedFundingEvent {
-  event: PlatformEvent;
+export interface PlannedFundingMessage {
+  message: FundingMessageV1;
   deliverAtMs: number;
 }
 
@@ -102,31 +104,20 @@ export class MockShopPlusFunding {
     return { status, paymentMode: record.paymentMode, asOf: record.fundedAt ?? 'live', stale: false };
   }
 
-  /** Event delivery plan — duplicates, reorder, delay, and loss per config. */
-  fundingEventPlan(): PlannedFundingEvent[] {
-    const plan: PlannedFundingEvent[] = [];
+  /** Message delivery plan — duplicates, reorder, delay, and loss per config. */
+  fundingEventPlan(): PlannedFundingMessage[] {
+    const plan: PlannedFundingMessage[] = [];
     const copies = Math.max(1, this.config.eventCopies ?? 1);
     const delay = this.config.deliveryDelayMs ?? 0;
     for (const record of this.orders.values()) {
       if (record.status !== 'funded' || this.config.loseEvent) continue;
       for (let copy = 0; copy < copies; copy += 1) {
         plan.push({
-          event: PlatformEventSchema.parse({
-            name: 'payment.checkout_leg_confirmed.v1',
-            envelope: {
-              command_id: `fund-${record.collectRef}`,
-              correlation_id: record.correlationId,
-              aggregateVersion: 1,
-              actor: 'shop-plus:commerce-core-sandbox',
-              serverTime: record.fundedAt ?? 'live',
-              version: '1',
-            },
-            payload: {
-              order_id: record.orderId,
-              collectRef: record.collectRef,
-              paymentMode: record.paymentMode,
-              status: 'held',
-            },
+          message: FundingMessageV1Schema.parse({
+            orderId: record.orderId,
+            status: 'funded',
+            paymentMode: record.paymentMode,
+            asOf: record.fundedAt,
           }),
           deliverAtMs: delay + copy,
         });

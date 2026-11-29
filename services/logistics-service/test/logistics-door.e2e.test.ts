@@ -194,12 +194,20 @@ describe('intake — FAIL-CLOSED projections until real facts arrive (SE1.1 thro
 
   // PORTE-DISPATCH (2026-08-13): the door mode now admits; CASH_ON_DOOR below
   // is an UNKNOWN mode and pins the fail-closed refusal at this door.
+  // MESSAGES-PARTAGES-1 (canon 3.30.0): the funding door reads the canon
+  // FundingMessageV1, which names neither an unknown mode nor `stale` — so
+  // both are refused AT THE FUNDING DOOR, by name, and nothing is stored: the
+  // task then stays refused because no fact was ever heard. The gate's own
+  // `payment_mode_not_available_e1` stays pinned in-process
+  // (intake-misbehavior.test.ts).
   it('an UNKNOWN payment mode, cancelled, and producer-marked-stale refuse closed with their own reasons', async () => {
-    await fundOrder(mf, 'order-cod', { paymentMode: 'CASH_ON_DOOR' });
+    const codFact = await fundOrder(mf, 'order-cod', { paymentMode: 'CASH_ON_DOOR' });
+    expect(codFact.status).toBe(400);
+    expect(codFact.json).toEqual({ ok: false, reason: 'malformed', field: 'paymentMode' });
     await readyOrder(mf, 'order-cod');
     const cod = await call(mf, 'POST', '/intake/task-ready', intakeAuth, readyEvent('cmd-cod', 'task-cod', 'order-cod'));
     expect(cod.status).toBe(422);
-    expect(cod.json).toMatchObject({ reason: 'payment_mode_not_available_e1' });
+    expect(cod.json).toMatchObject({ admitted: false, reason: 'funding_projection_stale' });
 
     await fundOrder(mf, 'order-cancelled', { status: 'cancelled' });
     const cancelled = await call(
@@ -208,12 +216,14 @@ describe('intake — FAIL-CLOSED projections until real facts arrive (SE1.1 thro
     expect(cancelled.status).toBe(422);
     expect(cancelled.json).toMatchObject({ reason: 'order_cancelled' });
 
-    await fundOrder(mf, 'order-stale', { stale: true });
+    const staleFact = await fundOrder(mf, 'order-stale', { stale: true });
+    expect(staleFact.status).toBe(400);
+    expect(staleFact.json).toEqual({ ok: false, reason: 'malformed', field: 'stale' });
     const stale = await call(
       mf, 'POST', '/intake/task-ready', intakeAuth, readyEvent('cmd-stale', 'task-stale', 'order-stale'),
     );
     expect(stale.status).toBe(422);
-    expect(stale.json).toMatchObject({ reason: 'funding_projection_stale' });
+    expect(stale.json).toMatchObject({ admitted: false, reason: 'funding_projection_stale' });
   });
 
   it('a malformed fact is 400 malformed — never a stored guess', async () => {
