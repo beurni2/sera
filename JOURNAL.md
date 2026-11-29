@@ -3,6 +3,22 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-11-29 · LIGNES-VRAIES-1 + MESSAGES-PARTAGES-1 — DEPLOYED and MERGED; rider app PUBLISHED
+
+**Founder.** On the batch 10 report he chose « Release all four » (04:55 UTC), then approved each deploy in the `production` environment (« done », 05:14 UTC; « release all of them », 05:25 UTC).
+
+**Deployed from the branch at `33f3e58`.**
+- logistics-deploy 45 (id 46226938517) green: every key armed as on the previous deploy, and « PROVENANCE OK — live logistics Worker is 33f3e5856436a6142465157fcf7ac556a868dc09 speaking canon 3.30.0. » The intake key swap still reads « pas encore terminé », as before.
+- custody-deploy 34 (id 46228681486) green, the delivery key left as it is, and « PROVENANCE OK — live custody Worker is 33f3e5856436a6142465157fcf7ac556a868dc09 speaking canon 3.30.0. »
+
+**Merge.** PR #16 merged as `d736da1` (merge commit, the branch shas kept). On main: ci 250 green on its first attempt · expo-preview 175 green, the rider app published from main's newest commit.
+
+**Not checked.** The live services were not called from here.
+
+**Still open.** As named in the slice entry below.
+
+---
+
 ## 2026-11-29 · LIGNES-VRAIES-1 + MESSAGES-PARTAGES-1 — the board lines drive the running code, and every message Séra sends or reads is checked against its shared shape · lane S · on the branch, NOT merged, NOT deployed
 
 **Founder.** The batch 10 plan he approved (2026-11-28 23:18 UTC, « you can start the next batch »): « The messages between apps get one shared shape in the canon, checked at both ends. » « Tests cross from one repository to another on the real messages. Stand-ins that imitate a message nobody sends are replaced. » « Board lines check the running code, not a copy of the rule, and Séra's payment check catches every spelling. » On the shapes he chose « Yes, as a bare number » (the supplier's reference number rides the readiness message and delivery.validated.v1, and no other message) and « Shape them as they are » (the door messages get strict versioned shapes with today's exact fields; nothing on the wire changes) (23:57 UTC).
