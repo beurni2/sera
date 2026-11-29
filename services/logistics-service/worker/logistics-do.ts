@@ -639,7 +639,8 @@ function malformed(field?: string): Response {
 }
 
 /** MESSAGES-PARTAGES-1 — the field a message that is not its canon shape is
- *  refused on: the key the shape does not name, else the first field it faults. */
+ *  refused on: the field of the first problem the shape reports, which is
+ *  always a field that is actually wrong. */
 function champRefuse(issues: readonly { readonly code: string; readonly path: readonly PropertyKey[]; readonly keys?: readonly string[] }[]): string | undefined {
   const premier = issues[0]!;
   const champ = premier.code === 'unrecognized_keys' ? premier.keys?.[0] : premier.path[0];

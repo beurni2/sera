@@ -246,9 +246,14 @@ const PRODUCE_SHOP_ROUTES: ReadonlySet<string> = new Set(['POST /secrets/arm', '
 
 /**
  * MESSAGES-PARTAGES-1 (canon 3.30.0) — the message Shop+ sends on each of its
- * three routes, in its one strict canon shape. Read here, after every check
- * the door already made, so each of its refusals keeps its answer; the object
- * still applies its own bounds to the same verbatim body.
+ * three routes, in its one strict canon shape. Read here, after the router's
+ * own checks (the route, the key, the JSON, the order id, the armable kind),
+ * so each of those keeps its answer. It runs before the object is reached, so
+ * a body no app sends (one with an unknown field) is now refused by name
+ * before the object's own refusals (`order_not_open`, `command_log_tampered`,
+ * `order_id_does_not_name_this_object`); a canon body still reaches each of
+ * those with its old answer. The object still applies its own bounds to the
+ * same verbatim body.
  */
 const SHOP_DOOR_MESSAGES = {
   '/secrets/arm': DropCodeArmMessageV1Schema,
@@ -256,8 +261,9 @@ const SHOP_DOOR_MESSAGES = {
   '/door-signal': DoorSignalMessageV1Schema,
 } as const;
 
-/** The field a refused message is refused on: the key the shape does not
- *  name, else the first field it faults. A body that is not an object has none. */
+/** The field a refused message is refused on: the field of the first problem
+ *  the shape reports, which is always a field that is actually wrong. A body
+ *  that is not an object has none. */
 function champRefuse(issues: readonly { readonly code: string; readonly path: readonly PropertyKey[]; readonly keys?: readonly string[] }[]): string | undefined {
   const premier = issues[0]!;
   const champ = premier.code === 'unrecognized_keys' ? premier.keys?.[0] : premier.path[0];

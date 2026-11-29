@@ -8,7 +8,9 @@
 // Exit 1 = an unlawful pickup REFUSED CLOSED for the rule it breaks: custody
 //          still with the seller, no seal entry, no custody event.
 // Exit 2 = fail-open (custody began on an unlawful pickup), a lawful pickup
-//          refused, a refusal for another reason, a crash, or unusable input.
+//          refused, a refusal for another reason, a crash (the built spine
+//          missing or not loadable, a throw while replaying the pickup, or
+//          while reading the spine and its ledger after it), or unusable input.
 //
 // « Lawful » is read from the fixture's own inputs, never from the spine:
 // verifyPickup called with the armed code and every check answered yes, and a
@@ -23,10 +25,20 @@
 // WHAT THIS LINE DOES NOT PROVE. With no seal armed for the order (FIRST-USE
 // BINDING), the spine registers whatever id it is handed, an empty one
 // included. The rider's route refuses a blank seal before the spine
-// (custody-do.ts, `isBoundedStr`); no test pins that refusal yet. The seal
+// (custody-do.ts, `isBoundedStr`); services/custody-service/test/
+// sceau-vide.e2e.test.ts pins that refusal on the real Worker. The seal
 // negative here is a seal armed for the order and none presented.
 import { readFileSync } from 'node:fs';
-import { CustodySpine } from '../../services/custody-service/dist/custody-spine.js';
+
+// Loaded here, not by a static import: a missing build would exit 1, which a
+// negative line reads as « refused closed ».
+let CustodySpine;
+try {
+  ({ CustodySpine } = await import('../../services/custody-service/dist/custody-spine.js'));
+} catch (e) {
+  console.error(`harness crashed: cannot load the built CustodySpine (run pnpm build): ${e.message}`);
+  process.exit(2);
+}
 
 const path = process.argv[2];
 if (!path) { console.error('usage: custody-transition.mjs <pickup.json>'); process.exit(2); }
@@ -85,13 +97,24 @@ try {
   process.exit(2);
 }
 
-const custodian = spine.ledger.currentCustodian(CHAIN.package_id);
-const sealEntries = spine.ledger.all().filter((e) => e.kind === 'custody_seal_registered').length;
-const custodyEvents = spine.allEvents().map((e) => e.name).filter((n) => CUSTODY_EVENTS.includes(n));
-const facts = `begin=${begun.ok ? 'ok' : begun.reason} custodian=${custodian} courierHolds=${spine.courierHoldsCustody()} sealEntries=${sealEntries} custodyEvents=[${custodyEvents.join(', ')}]`;
+let custodian;
+let courierHolds;
+let sealEntries;
+let custodyEvents;
+let facts;
+try {
+  custodian = spine.ledger.currentCustodian(CHAIN.package_id);
+  courierHolds = spine.courierHoldsCustody();
+  sealEntries = spine.ledger.all().filter((e) => e.kind === 'custody_seal_registered').length;
+  custodyEvents = spine.allEvents().map((e) => e.name).filter((n) => CUSTODY_EVENTS.includes(n));
+  facts = `begin=${begun.ok ? 'ok' : begun.reason} custodian=${custodian} courierHolds=${courierHolds} sealEntries=${sealEntries} custodyEvents=[${custodyEvents.join(', ')}]`;
+} catch (e) {
+  console.error(`harness crashed reading the spine after the replay: ${e.message}`);
+  process.exit(2);
+}
 
 if (broken.length > 0) {
-  const moved = begun.ok || custodian !== `seller:${SUPPLIER}` || spine.courierHoldsCustody() || sealEntries > 0 || custodyEvents.length > 0;
+  const moved = begun.ok || custodian !== `seller:${SUPPLIER}` || courierHolds || sealEntries > 0 || custodyEvents.length > 0;
   if (moved) {
     console.error(`FAIL-OPEN: custody moved on a pickup without ${broken.join(' and ')} (SE-I05) — ${facts}`);
     process.exit(2);
@@ -107,7 +130,7 @@ if (!begun.ok) {
   console.error(`custody-transition ERROR — a lawful pickup was refused (${begun.reason}); check the fixture's answers against policy ${vp.policyVersion} — ${facts}`);
   process.exit(2);
 }
-if (custodian !== `courier:${RIDER}` || !spine.courierHoldsCustody() || sealEntries !== 1 || CUSTODY_EVENTS.some((n) => !custodyEvents.includes(n))) {
+if (custodian !== `courier:${RIDER}` || !courierHolds || sealEntries !== 1 || CUSTODY_EVENTS.some((n) => !custodyEvents.includes(n))) {
   console.error(`custody-transition ERROR — beginCustody said ok but the ledger disagrees — ${facts}`);
   process.exit(2);
 }

@@ -183,6 +183,12 @@ capture no-rider-asserted-negative-v4 fail node scripts/gates/no-rider-asserted-
 log "gate: no-rider-asserted-payment — NEGATIVE FIXTURE v5 (door state write split over two lines, must be caught)"
 capture no-rider-asserted-negative-v5 fail node scripts/gates/no-rider-asserted-payment.mjs gates/fixtures/negative/rider-asserted-payment-v5
 
+log "gate: no-rider-asserted-payment — NEGATIVE FIXTURE v6 (door state written as a bracketed key inside an object, must be caught)"
+capture no-rider-asserted-negative-v6 fail node scripts/gates/no-rider-asserted-payment.mjs gates/fixtures/negative/rider-asserted-payment-v6
+
+log "gate: no-rider-asserted-payment — NEGATIVE FIXTURE v7 (door state written as a bare name typed boolean, must be caught)"
+capture no-rider-asserted-negative-v7 fail node scripts/gates/no-rider-asserted-payment.mjs gates/fixtures/negative/rider-asserted-payment-v7
+
 log "mock certification — commerce-core eligibility consumer 8/8 via the pinned suite (must pass)"
 capture certify-mocks pass node scripts/certify-mocks.mjs
 
@@ -201,7 +207,7 @@ capture custody-transition-positive pass node scripts/gates/custody-transition.m
 log "gate: custody-after-verification-and-seal — NEGATIVE FIXTURE (no accepted verification, on the REAL built CustodySpine, must REFUSE CLOSED)"
 capture custody-transition-negative fail node scripts/gates/custody-transition.mjs gates/fixtures/negative/custody.pickup-without-verification.json
 
-log "gate: custody-after-verification-and-seal — NEGATIVE FIXTURE (a seal armed for the order, none presented, on the REAL built CustodySpine, must REFUSE CLOSED; at first use the spine registers whatever id it is handed and the route refuses a blank one)"
+log "gate: custody-after-verification-and-seal — NEGATIVE FIXTURE (a seal armed for the order, none presented, on the REAL built CustodySpine, must REFUSE CLOSED; at first use the spine registers whatever id it is handed, and the route's refusal of a blank one is pinned by services/custody-service/test/sceau-vide.e2e.test.ts)"
 capture custody-transition-no-seal-negative fail node scripts/gates/custody-transition.mjs gates/fixtures/negative/custody.without-seal.json
 
 log "gate: evidence-never-releases — repo source (must pass)"

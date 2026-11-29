@@ -11,21 +11,42 @@
  * door-custody-gate (scripts/gates/door-custody-gate.mjs), which drives the
  * REAL spine and exits 2 on a fail-open, and the actor-provenance gate.
  *
- * This file only matches SPELLINGS: a hand-written write of the door state
- * (`doorPaymentConfirmed` set through `=`, `||=`, `&&=`, `??=` or `:`; dotted,
- * bracketed with any quote, or bare; across a line break), and the known
- * rider-asserted-payment names. The owning spine module is exempt.
+ * This file only matches SPELLINGS: a hand-written write of the door state,
+ * and the known rider-asserted-payment names. A write it catches:
+ * `doorPaymentConfirmed` given a value with `=`, `||=`, `&&=` or `??=`
+ * (dotted, bracketed with any quote, or bare; a bare name also when typed
+ * `: boolean` first), or with `:` as an object key (plain, quoted, or
+ * bracketed with any quote right after `{` or `,`); across a line break. The
+ * owning spine module is exempt.
  *
  * DECLARED RESIDUAL — what escapes it, on the record:
  *   · a renamed field: French (`porteReglee`, gates/fixtures/negative/
  *     rider-asserted-payment-v3, kept OFF the board on purpose) or English
  *     (`doorPaid`, the name the rider app's stand-in ledger uses in its walk);
  *   · `Object.defineProperty`, `Reflect.set`, and computed keys
- *     (`spine[key] = true`).
+ *     (`spine[key] = true`);
+ *   · the short form of a key, `({ ...s, doorPaymentConfirmed })` (catching
+ *     it would also catch `const { doorPaymentConfirmed } = s`, a read);
+ *   · `|= 1`, and a comment between the name and its `=`;
+ *   · a `!` or a cast before the `=` (`s.doorPaymentConfirmed! = true`,
+ *     `(s.doorPaymentConfirmed as boolean) = true`);
+ *   · the field as the target of an object destructuring assignment
+ *     (`({ a: s.doorPaymentConfirmed } = src)`);
+ *   · after a keyword (`let`, `const`, `private`, `readonly`), a name typed
+ *     with anything but plain `boolean` before its `=`
+ *     (`let doorPaymentConfirmed: Boolean = true`,
+ *     `let doorPaymentConfirmed: boolean | undefined = true`).
+ * FAILS CLOSED: only a type that starts with the lowercase word `boolean` is
+ * skipped as a type. After `{`, `,`, `(` or at the start of a line, a key
+ * typed anything else (`Boolean`, `true`, an object type `{ … }`) is
+ * reported, and so is any bracketed key followed by `:`, even `: boolean`.
  * KNOWN FALSE POSITIVES, none in the repo today: a destructuring rename that
- * is a read (`const { doorPaymentConfirmed: x } = s`), and a local variable
- * that happens to carry the name. Read the door state through
- * `isDoorPaymentConfirmed()`.
+ * is a read (`const { doorPaymentConfirmed: x } = s`, and the same with a
+ * bracketed key, `const { ['doorPaymentConfirmed']: x } = s`), a destructuring
+ * default that is a read (`const { doorPaymentConfirmed = false } = s`), a
+ * bracketed key in a type (`type T = { ['doorPaymentConfirmed']: boolean }`),
+ * and a local variable that happens to carry the name. Read the door state
+ * through `isDoorPaymentConfirmed()`.
  *
  * Modes:
  *   no args — repo scan of apps, services, packages, the owning module exempt.
@@ -40,11 +61,14 @@ const IDENTIFIER_PATTERNS = [
 ];
 const Q = "['\"`]";
 const DOOR_STATE_WRITE = new RegExp(
-  // `=` form: .name / [ 'name' ] / bare name, then =, ||=, &&=, ??= (never ==, ===, =>)
-  String.raw`(?:(?:\.|\[\s*(${Q}))\s*doorPaymentConfirmed\b\1\s*\]?|(?<![.\w$])doorPaymentConfirmed\b)\s*(?:\|\||&&|\?\?)?=(?![=>])` +
+  // `=` form: .name / [ 'name' ] / bare name (a bare name may be typed `: boolean` first), then =, ||=, &&=, ??= (never ==, ===, =>)
+  String.raw`(?:(?:\.|\[\s*(${Q}))\s*doorPaymentConfirmed\b\1\s*\]?|(?<![.\w$])doorPaymentConfirmed\b(?:\s*:\s*boolean\b)?)\s*(?:\|\||&&|\?\?)?=(?![=>])` +
   '|' +
   // `:` form: an object KEY (not after `.`, not inside [ ], not a ternary branch), unless typed `boolean`
-  String.raw`(?<![.\w$?\[]\s*)(${Q}?)\bdoorPaymentConfirmed\b\2\s*:(?!\s*boolean\b)`,
+  String.raw`(?<![.\w$?\[]\s*)(${Q}?)\bdoorPaymentConfirmed\b\2\s*:(?!\s*boolean\b)` +
+  '|' +
+  // `:` form, bracketed: [ 'name' ] as an object key right after `{` or `,`, whatever follows the `:`
+  String.raw`(?<=[{,]\s*)\[\s*(${Q})doorPaymentConfirmed\3\s*\]\s*:`,
   'g',
 );
 const OWNING = /services[\/\\]custody-service[\/\\](src|dist)[\/\\]custody-spine\.(ts|js|d\.ts)$/;

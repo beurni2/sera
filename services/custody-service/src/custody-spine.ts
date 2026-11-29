@@ -354,8 +354,8 @@ export class CustodySpine {
      * logistics' prise-qui-tourne-mal.e2e.test.ts. What this spine does NOT
      * refuse: at first use (no seal armed) it registers whatever id it is
      * handed, an empty one included. The rider's route refuses a blank seal
-     * before the spine (custody-do.ts, `isBoundedStr`); no test pins that
-     * refusal yet.
+     * before the spine (custody-do.ts, `isBoundedStr`); sceau-vide.e2e.test.ts
+     * pins that refusal on the real Worker.
      */
 
     let seal = this.secrets.consume('custody_seal', this.chain.order_id, args.custodySealId, args.at);
