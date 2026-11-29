@@ -1,4 +1,11 @@
-import { DeliveryTaskSchema, PlatformEventSchema } from '@platform/contracts';
+import {
+  CodeCheckAnswerV1Schema,
+  CodeCheckAskV1Schema,
+  DeliveryTaskSchema,
+  FundingMessageV1Schema,
+  PlatformEventSchema,
+  ReadinessMessageV1Schema,
+} from '@platform/contracts';
 import { createLogger, type Logger } from '@sera/observability';
 import {
   archiveLeaseTasks,
@@ -627,8 +634,24 @@ function unauthorized(): Response {
   return Response.json({ error: 'unauthorized' }, { status: 401 });
 }
 
-function malformed(): Response {
-  return Response.json({ ok: false, reason: 'malformed' }, { status: 400 });
+function malformed(field?: string): Response {
+  return Response.json(field === undefined ? { ok: false, reason: 'malformed' } : { ok: false, reason: 'malformed', field }, { status: 400 });
+}
+
+/** MESSAGES-PARTAGES-1 — the field a message that is not its canon shape is
+ *  refused on: the key the shape does not name, else the first field it faults. */
+function champRefuse(issues: readonly { readonly code: string; readonly path: readonly PropertyKey[]; readonly keys?: readonly string[] }[]): string | undefined {
+  const premier = issues[0]!;
+  const champ = premier.code === 'unrecognized_keys' ? premier.keys?.[0] : premier.path[0];
+  return champ === undefined ? undefined : String(champ);
+}
+
+/** An answer this Worker composed that is not its canon shape: thrown into the
+ *  object's own catch (500, `request_failed`), named so the line says why. */
+function formeRefusee(): Error {
+  const e = new Error('shape_refused');
+  e.name = 'shape_refused';
+  return e;
 }
 
 const ACTIVE_ASSIGNMENT_STATUSES = ['active_unacknowledged', 'ack_pending_offline', 'acknowledged'];
@@ -1891,6 +1914,9 @@ export class LogisticsDO {
        */
       const colis = lireColis(body['package'], orderId);
       if (colis === 'malformed') return Response.json({ ok: false, reason: 'package_malformed' }, { status: 400 });
+      // MESSAGES-PARTAGES-1 — Shop+'s message in its canon shape, after every check this door already made.
+      const fonds = FundingMessageV1Schema.safeParse(body);
+      if (!fonds.success) return malformed(champRefuse(fonds.error.issues));
       // Before anything is read or written: a refused fact changes nothing, its package included.
       if (dateEnAvance(body['asOf'] as string)) return Response.json({ ok: false, reason: 'as_of_in_future' }, { status: 422 });
       const fermee = await this.archiveDe(orderId);
@@ -1940,6 +1966,9 @@ export class LogisticsDO {
       ) {
         return malformed();
       }
+      // MESSAGES-PARTAGES-1 — Boutik+'s message in its canon shape, after every check this door already made.
+      const pret = ReadinessMessageV1Schema.safeParse(body);
+      if (!pret.success) return malformed(champRefuse(pret.error.issues));
       if (dateEnAvance(body['asOf'] as string)) return Response.json({ ok: false, reason: 'as_of_in_future' }, { status: 422 });
       const orderId = body['orderId'] as string;
       const incoming: ReadinessFact = {
@@ -3077,6 +3106,9 @@ export class LogisticsDO {
       if (body === null || !isStr(body['command_id']) || !isStr(body['orderId']) || !isStr(body['code'])) {
         return malformed();
       }
+      // MESSAGES-PARTAGES-1 — Boutik+'s ask in its canon shape.
+      const demande = CodeCheckAskV1Schema.safeParse(body);
+      if (!demande.success) return malformed(champRefuse(demande.error.issues));
       const orderId = (body['orderId'] as string).trim();
       // COLIS-FOURNISSEUR-1 — any article of a package names its one course:
       // one code at the stall for the whole bag.
@@ -3087,6 +3119,10 @@ export class LogisticsDO {
         attendu !== undefined && donne !== '' && donne === normaliseCodeRamassage(attendu)
           ? 'confirme'
           : 'non_confirme';
+      // MESSAGES-PARTAGES-1 — the answer is checked against its canon shape
+      // before anything is written; the composed answer itself is what is sent.
+      const reponse = { ok: true, verdict } as const;
+      if (!CodeCheckAnswerV1Schema.safeParse(reponse).success) throw formeRefusee();
       /**
        * VRAI-ROUTE — the CONFIRMED handshake is a fact the rider's own screen
        * turns on (« En route » appears only after the supplier confirmed the
@@ -3099,7 +3135,7 @@ export class LogisticsDO {
           this.ramassage[active.assignmentId] = { ...rec, confirmeAt: now };
         }
       }
-      return Response.json({ ok: true, verdict });
+      return Response.json(reponse);
     }
 
     /**
@@ -3115,6 +3151,9 @@ export class LogisticsDO {
       if (body === null || !isStr(body['command_id']) || !isStr(body['orderId']) || !isStr(body['code'])) {
         return malformed();
       }
+      // MESSAGES-PARTAGES-1 — the same canon read as the ramassage door.
+      const demande = CodeCheckAskV1Schema.safeParse(body);
+      if (!demande.success) return malformed(champRefuse(demande.error.issues));
       const orderId = (body['orderId'] as string).trim();
       const active = this.courseDe(orderId);
       const retour = active === undefined ? undefined : this.retours[active.assignmentId];
@@ -3123,11 +3162,14 @@ export class LogisticsDO {
         retour !== undefined && donne !== '' && donne === normaliseCodeRamassage(retour.codeRetour)
           ? 'confirme'
           : 'non_confirme';
+      // MESSAGES-PARTAGES-1 — the same answer check as the ramassage door, before the write.
+      const reponse = { ok: true, verdict } as const;
+      if (!CodeCheckAnswerV1Schema.safeParse(reponse).success) throw formeRefusee();
       if (verdict === 'confirme' && active !== undefined && retour !== undefined && retour.confirmeAt === undefined) {
         this.retours[active.assignmentId] = { ...retour, confirmeAt: now };
         await this.state.storage.put(SNAP_RETOURS, this.retours);
       }
-      return Response.json({ ok: true, verdict });
+      return Response.json(reponse);
     }
 
     if (request.method === 'GET' && pathname === '/ops/a-preparer') {

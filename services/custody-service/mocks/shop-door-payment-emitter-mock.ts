@@ -38,7 +38,8 @@ export class ShopDoorPaymentEmitterMock implements MockAdapter {
       fee: 0,
       status,
       order_id: `order_${seed}`,
-      redelivery: 0,
+      // Canon v3.30.0: the provider's flag is a boolean, as Shop+ forwards it.
+      redelivery: false,
     });
     let events: PlatformEvent[] = [
       { name: 'payment.checkout_leg_confirmed.v1' as const, payload: payload('held') },

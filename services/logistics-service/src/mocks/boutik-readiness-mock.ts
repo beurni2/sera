@@ -1,7 +1,7 @@
 import {
   PackageReadinessConfirmationSchema,
-  PlatformEventSchema,
-  type PlatformEvent,
+  ReadinessMessageV1Schema,
+  type ReadinessMessageV1,
 } from '@platform/contracts';
 import type { ReadinessCheck } from '../ready-queue.js';
 
@@ -15,7 +15,9 @@ import type { ReadinessCheck } from '../ready-queue.js';
  *   (readiness for an unknown order; re-confirmation with a NEW challenge;
  *   NON-CANONICAL readiness payloads strict-refused) · ⑧ schema-generated
  *   (readiness input parsed with the pinned PackageReadinessConfirmation
- *   strict schema; events built THROUGH PlatformEventSchema).
+ *   strict schema; messages built THROUGH ReadinessMessageV1Schema —
+ *   MESSAGES-PARTAGES-1: the exact message Boutik+ posts to
+ *   `/intake/readiness`, no event wrapper).
  * Formal certification against the shared conformance suite at E1 assembly.
  */
 
@@ -43,8 +45,8 @@ export type ReadinessResponse =
       reason: 'not_canonical_confirmation' | 'order_unknown_to_boutik' | 'challenge_conflict';
     };
 
-export interface PlannedReadinessEvent {
-  event: PlatformEvent;
+export interface PlannedReadinessMessage {
+  message: ReadinessMessageV1;
   deliverAtMs: number;
 }
 
@@ -114,26 +116,15 @@ export class MockBoutikReadiness {
     return { ready: true, asOf: record.confirmedAt, stale: false };
   }
 
-  /** Event delivery plan — duplicates, reorder, delay per config. */
-  readinessEventPlan(): PlannedReadinessEvent[] {
-    const plan: PlannedReadinessEvent[] = [];
+  /** Message delivery plan — duplicates, reorder, delay per config. */
+  readinessEventPlan(): PlannedReadinessMessage[] {
+    const plan: PlannedReadinessMessage[] = [];
     const copies = Math.max(1, this.config.eventCopies ?? 1);
     const delay = this.config.deliveryDelayMs ?? 0;
     for (const record of this.confirmed.values()) {
       for (let copy = 0; copy < copies; copy += 1) {
         plan.push({
-          event: PlatformEventSchema.parse({
-            name: 'fulfillment.ready.v1',
-            envelope: {
-              command_id: `ready-${record.orderId}`,
-              correlation_id: record.correlationId,
-              aggregateVersion: 1,
-              actor: 'boutik-plus:fulfillment-sandbox',
-              serverTime: record.confirmedAt,
-              version: '1',
-            },
-            payload: { order_id: record.orderId, ready: true },
-          }),
+          message: ReadinessMessageV1Schema.parse({ orderId: record.orderId, ready: true, asOf: record.confirmedAt }),
           deliverAtMs: delay + copy,
         });
       }

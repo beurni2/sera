@@ -26,20 +26,21 @@ import { checkProducerActor } from '../src/actor-provenance.js';
 const AT = '2026-07-10T12:00:00.000Z';
 
 function eligibilitySequence(seed: string) {
-  // v0.5.0 E1-assembly alignment: the domain payload IS the live spine's
-  // amount-free signal (SE-I09 codified in the pinned suite) — the prior
-  // scaffold shape carried an obligation amount no Séra producer may emit.
-  const payload = () => ({
-    order_id: `order_${seed}`,
-    task_id: `task_${seed}`,
-    validation_id: `val-order_${seed}`,
+  // MESSAGES-PARTAGES-1 (canon v3.30.0): the ONE event that carries this
+  // payload is Séra's own `delivery.validated.v1`, supplier included — the
+  // canon reference adapter's world: the signal for three seeded orders.
+  const payload = (n: number) => ({
+    order_id: `order_${seed}_${n}`,
+    task_id: `task_${seed}_${n}`,
+    validation_id: `val_${seed}_${n}`,
     result: 'validated' as const,
     settlement_eligibility: true as const,
+    supplier_ref: `sup_${seed}`,
   });
   return [
-    { name: 'delivery.evidence_submitted.v1' as const, payload: payload() },
-    { name: 'delivery.validated.v1' as const, payload: payload() },
-    { name: 'settlement.supplier_payable.v1' as const, payload: payload() },
+    { name: 'delivery.validated.v1' as const, payload: payload(1) },
+    { name: 'delivery.validated.v1' as const, payload: payload(2) },
+    { name: 'delivery.validated.v1' as const, payload: payload(3) },
   ];
 }
 

@@ -1,5 +1,12 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { PackageLostEventSchema, PlatformEventSchema, type PlatformEvent } from '@platform/contracts';
+import {
+  DeliveryRefusedEventSchema,
+  DeliveryValidatedEventSchema,
+  PackageLostEventSchema,
+  PlatformEventSchema,
+  TransitMessageV1Schema,
+  type PlatformEvent,
+} from '@platform/contracts';
 import { createLogger, type Logger } from '@sera/observability';
 import { CustodySpine, type ChainIds } from '../src/custody-spine.js';
 import { ACTIVE_PICKUP_VERIFICATION_POLICY, type VerificationInput } from '../src/pickup-verification-policy.js';
@@ -822,17 +829,18 @@ export function nomErreur(e: unknown): string {
   return e instanceof Error ? e.name : 'non_error';
 }
 
-/** Why a wire's try did not deliver: the far side's status (never its body), or a plain reason. */
-type Panne = { readonly status: number } | { readonly reason: 'no_answer' | 'not_configured' };
+/** Why a wire's try did not deliver: the far side's status (never its body), or a plain reason.
+ *  `shape_refused` — the stored message is no longer its canon shape, so it was not sent. */
+type Panne = { readonly status: number } | { readonly reason: 'no_answer' | 'not_configured' | 'shape_refused' };
 
 function panneDe(res: Response): Panne {
   return { status: res.status };
 }
 
-/** A refused key and a wire never configured wait on a person: error. Every other miss retries: warn. */
+/** A refused key, a wire never configured and a message that is not its shape wait on a person: error. Every other miss retries: warn. */
 function niveauPanne(p: Panne): 'warn' | 'error' {
   if ('status' in p) return p.status === 401 || p.status === 403 ? 'error' : 'warn';
-  return p.reason === 'not_configured' ? 'error' : 'warn';
+  return p.reason === 'not_configured' || p.reason === 'shape_refused' ? 'error' : 'warn';
 }
 
 export class CustodyDO {
@@ -1515,18 +1523,24 @@ export class CustodyDO {
     }
     let delivered = false;
     let panne: Panne = { reason: 'no_answer' };
-    try {
-      // The host is a placeholder — a service binding routes by BINDING, and
-      // Shop+'s Worker reads only the path.
-      const res = await shop.fetch(new Request('https://shop/fulfillment/progress', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
-        body: JSON.stringify(outbox.event),
-      }));
-      delivered = res.ok;
-      panne = panneDe(res);
-    } catch {
-      delivered = false;
+    // MESSAGES-PARTAGES-1 — checked against its canon shape before it leaves;
+    // the stored event itself is what is sent.
+    if (!DeliveryValidatedEventSchema.safeParse(outbox.event).success) {
+      panne = { reason: 'shape_refused' };
+    } else {
+      try {
+        // The host is a placeholder — a service binding routes by BINDING, and
+        // Shop+'s Worker reads only the path.
+        const res = await shop.fetch(new Request('https://shop/fulfillment/progress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+          body: JSON.stringify(outbox.event),
+        }));
+        delivered = res.ok;
+        panne = panneDe(res);
+      } catch {
+        delivered = false;
+      }
     }
     const attempts = outbox.attempts + 1;
     if (delivered) {
@@ -1563,16 +1577,21 @@ export class CustodyDO {
     }
     let delivered = false;
     let panne: Panne = { reason: 'no_answer' };
-    try {
-      const res = await shop.fetch(new Request('https://shop/fulfillment/progress', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
-        body: JSON.stringify(outbox.event),
-      }));
-      delivered = res.ok;
-      panne = panneDe(res);
-    } catch {
-      delivered = false;
+    // MESSAGES-PARTAGES-1 — the same send check as the eligibility wire.
+    if (!DeliveryRefusedEventSchema.safeParse(outbox.event).success) {
+      panne = { reason: 'shape_refused' };
+    } else {
+      try {
+        const res = await shop.fetch(new Request('https://shop/fulfillment/progress', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+          body: JSON.stringify(outbox.event),
+        }));
+        delivered = res.ok;
+        panne = panneDe(res);
+      } catch {
+        delivered = false;
+      }
     }
     const attempts = outbox.attempts + 1;
     if (delivered) {
@@ -1654,16 +1673,21 @@ export class CustodyDO {
       }
       let delivered = false;
       let panne: Panne = { reason: 'no_answer' };
-      try {
-        const res = await shop.fetch(new Request('https://shop/fulfillment/transit', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
-          body: JSON.stringify(row.body),
-        }));
-        delivered = res.ok;
-        panne = panneDe(res);
-      } catch {
-        delivered = false;
+      // MESSAGES-PARTAGES-1 — the same send check as the eligibility wire, per stage.
+      if (!TransitMessageV1Schema.safeParse(row.body).success) {
+        panne = { reason: 'shape_refused' };
+      } else {
+        try {
+          const res = await shop.fetch(new Request('https://shop/fulfillment/transit', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
+            body: JSON.stringify(row.body),
+          }));
+          delivered = res.ok;
+          panne = panneDe(res);
+        } catch {
+          delivered = false;
+        }
       }
       const attempts = row.attempts + 1;
       outbox[stage] = { ...row, status: delivered ? 'delivered' : 'pending', attempts };

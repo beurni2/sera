@@ -1,3 +1,4 @@
+import { DoorReferenceMessageV1Schema, DoorSignalMessageV1Schema, DropCodeArmMessageV1Schema } from '@platform/contracts';
 import { CORRELATION_HEADER, correlationIdFrom, createLogger } from '@sera/observability';
 import { CustodyDO, idJournal, nomErreur } from './custody-do.js';
 import { PackageClaimDO } from './package-claim-do.js';
@@ -242,6 +243,26 @@ const PRODUCE_ROUTES: ReadonlySet<string> = new Set([
 // collection reference to each article's file before the charge. It carries
 // no money and pays nothing; the provider's confirmation still must name it.
 const PRODUCE_SHOP_ROUTES: ReadonlySet<string> = new Set(['POST /secrets/arm', 'POST /door-signal', 'POST /door-reference']);
+
+/**
+ * MESSAGES-PARTAGES-1 (canon 3.30.0) — the message Shop+ sends on each of its
+ * three routes, in its one strict canon shape. Read here, after every check
+ * the door already made, so each of its refusals keeps its answer; the object
+ * still applies its own bounds to the same verbatim body.
+ */
+const SHOP_DOOR_MESSAGES = {
+  '/secrets/arm': DropCodeArmMessageV1Schema,
+  '/door-reference': DoorReferenceMessageV1Schema,
+  '/door-signal': DoorSignalMessageV1Schema,
+} as const;
+
+/** The field a refused message is refused on: the key the shape does not
+ *  name, else the first field it faults. A body that is not an object has none. */
+function champRefuse(issues: readonly { readonly code: string; readonly path: readonly PropertyKey[]; readonly keys?: readonly string[] }[]): string | undefined {
+  const premier = issues[0]!;
+  const champ = premier.code === 'unrecognized_keys' ? premier.keys?.[0] : premier.path[0];
+  return champ === undefined ? undefined : String(champ);
+}
 
 /* ═══ THE SERVICE'S LOG — one line per request, never a person's data ═══ */
 
@@ -546,6 +567,15 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
         : ['pickup_verification_code', 'seller_return_acceptance', 'rider_return_confirmation'];
       if (!armable.includes(kind)) {
         return Response.json({ ok: false, reason: 'kind_not_armable_at_this_door' }, { status: 403 });
+      }
+    }
+
+    if (produceShopPath) {
+      const route = url.pathname.replace(/^\/produce-shop/, '') as keyof typeof SHOP_DOOR_MESSAGES;
+      const lu = SHOP_DOOR_MESSAGES[route].safeParse(parsed);
+      if (!lu.success) {
+        const field = champRefuse(lu.error.issues);
+        return Response.json(field === undefined ? { ok: false, reason: 'malformed' } : { ok: false, reason: 'malformed', field }, { status: 400 });
       }
     }
 
