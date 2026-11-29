@@ -1,0 +1,16 @@
+{
+  "verifyPickup": {
+    "call": true,
+    "presentedCode": "pvc-1",
+    "policyVersion": "pickup-verification-policy.v2",
+    "checkResults": {
+      "produit_conforme": false,
+      "quantite_complete": true,
+      "emballage_intact": true
+    }
+  },
+  "armedSealId": null,
+  "beginCustody": {
+    "custodySealId": "seal_009"
+  }
+}
