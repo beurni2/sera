@@ -1,4 +1,4 @@
-import type { OutboxEntry, FlushOutcome } from '../offline/outbox';
+import type { OutboxEntry, FlushOutcome, OutboxSender } from '../offline/outbox';
 import { SOS_RAISE_KIND, type SosRaiseIntent } from '../offline/sos';
 
 /**
@@ -40,7 +40,86 @@ type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 const SOS_TIMEOUT_MS = 15_000;
 
 /**
- * Build the outbox sender for SOS entries.
+ * Why an alert is still on the phone after a try — the sheet says a different
+ * sentence for each, and only `reseau` may say « when the network returns »:
+ *   · `reseau`  — no answer came back (no network, or the request timed out);
+ *   · `refusee` — Séra answered, but did not take it;
+ *   · `plein`   — Séra's door for alerts with no name is full (`complet`).
+ */
+export type SosRefus = 'reseau' | 'refusee' | 'plein';
+
+type Envoi =
+  | { readonly kind: 'arrivee'; readonly duplicate: boolean }
+  | { readonly kind: 'code_mort' }
+  | { readonly kind: SosRefus };
+
+/** One POST, bounded, read for what Séra actually said. */
+async function poster(
+  url: string,
+  headers: Record<string, string>,
+  body: Record<string, unknown>,
+  fetchFn: FetchFn,
+  timeoutMs: number,
+): Promise<Envoi> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchFn(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      signal: controller.signal,
+      body: JSON.stringify(body),
+    });
+    const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    if (res.status === 401) return { kind: 'code_mort' };
+    if (res.status === 429 && answer?.['reason'] === 'complet') return { kind: 'plein' };
+    if (!res.ok || answer?.['ok'] !== true) return { kind: 'refusee' };
+    // The server already had this alert: the raise is delivered, not
+    // duplicated. Settling is correct — retrying forever would be the lie.
+    return { kind: 'arrivee', duplicate: answer['duplicate'] === true };
+  } catch {
+    // Timed out or the socket died: still pending, still queued, still
+    // shown in the backlog. Never « sent ».
+    return { kind: 'reseau' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The rider door: Bearer = the rider's own code. */
+function envoyerNomme(root: string, code: string, entry: OutboxEntry, fetchFn: FetchFn, timeoutMs: number): Promise<Envoi> {
+  const intent = entry.payload as SosRaiseIntent;
+  return poster(`${root}/rider/sos`, { Authorization: `Bearer ${code}` }, {
+    // The outbox's PERSISTED id — minted once at the gesture, never
+    // recomputed, so a retry finds the incident it already opened.
+    command_id: entry.commandId,
+    // `riderId` is sent as context only; the server takes the identity
+    // from the CODE and ignores this, exactly as the custody door does.
+    riderId: intent.riderId,
+    hours: intent.hours,
+    onShift: intent.onShift,
+    activeCourseId: intent.activeCourseId,
+    raisedAt: intent.raisedAt,
+  }, fetchFn, timeoutMs);
+}
+
+/** The door for a phone with no code: no key, the phone's own id, and no
+ *  claim about a rider, a shift or a course — nothing proves them. */
+function envoyerSansNom(root: string, phoneId: string, entry: OutboxEntry, fetchFn: FetchFn, timeoutMs: number): Promise<Envoi> {
+  const intent = entry.payload as SosRaiseIntent;
+  return poster(`${root}/sos/inconnu`, {}, {
+    command_id: entry.commandId,
+    phoneId,
+    hours: intent.hours,
+    raisedAt: intent.raisedAt,
+  }, fetchFn, timeoutMs);
+}
+
+const outcomeOf = (envoi: Envoi): FlushOutcome =>
+  envoi.kind !== 'arrivee' ? 'collision-refused' : envoi.duplicate ? 'idempotentReplay' : 'applied';
+
+/**
+ * Build the outbox sender for SOS entries on the rider door.
  *
  * ⚠ IT ONLY CLAIMS SUCCESS ON A REAL 200. Anything else keeps the entry
  * PENDING (`collision-refused` is the outbox's keep-and-surface outcome), so
@@ -59,45 +138,54 @@ export function httpSosSender(
 ): (entry: OutboxEntry) => Promise<FlushOutcome> {
   const root = base.replace(/\/+$/, '');
   return async (entry: OutboxEntry): Promise<FlushOutcome> => {
-    if (entry.kind !== SOS_RAISE_KIND) {
-      // Not ours. Keep it pending rather than reporting a success we did not
-      // perform — the outbox never silently drops what it did not deliver.
-      return 'collision-refused';
+    // Not ours. Keep it pending rather than reporting a success we did not
+    // perform — the outbox never silently drops what it did not deliver.
+    if (entry.kind !== SOS_RAISE_KIND) return 'collision-refused';
+    return outcomeOf(await envoyerNomme(root, code, entry, fetchFn, timeoutMs));
+  };
+}
+
+export interface SosSenderParts {
+  readonly base: string;
+  /** The rider's code while he is signed in; null when the app has none. */
+  readonly code: string | null;
+  /** The phone's own id (`offline/phoneId.ts`). */
+  readonly phoneId: () => Promise<string>;
+  /** The rider door answered 401: this code is dead, sign him out. */
+  readonly onUnauthorized: (code: string) => void;
+  /** An alert is still on the phone after this try, and why. */
+  readonly onRefus: (commandId: string, why: SosRefus) => void;
+  readonly fetchFn?: FetchFn;
+  readonly timeoutMs?: number;
+}
+
+/**
+ * The app's SOS sender (founder ruling, 2026-11-30: « It leaves the phone with
+ * no name »). Signed in, the alert goes through the rider door as before. With
+ * no code in memory — a fresh phone, an app restart, or a code the rider door
+ * just refused (401, which signs him out) — the SAME entry, with the SAME
+ * `command_id`, goes to Séra's door for alerts with no name under the phone's
+ * own id. Either way it settles only on Séra's 200.
+ */
+export function resolveSosSender(parts: SosSenderParts): OutboxSender {
+  const root = parts.base.replace(/\/+$/, '');
+  const fetchFn = parts.fetchFn ?? globalThis.fetch;
+  const timeoutMs = parts.timeoutMs ?? SOS_TIMEOUT_MS;
+  return async (entry: OutboxEntry): Promise<FlushOutcome> => {
+    if (entry.kind !== SOS_RAISE_KIND) return 'collision-refused';
+    let envoi: Envoi | null = null;
+    if (parts.code !== null) {
+      envoi = await envoyerNomme(root, parts.code, entry, fetchFn, timeoutMs);
+      if (envoi.kind === 'code_mort') {
+        parts.onUnauthorized(parts.code);
+        envoi = null;
+      }
     }
-    const intent = entry.payload as SosRaiseIntent;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetchFn(`${root}/rider/sos`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${code}` },
-        signal: controller.signal,
-        body: JSON.stringify({
-          // The outbox's PERSISTED id — minted once at the gesture, never
-          // recomputed, so a retry finds the incident it already opened.
-          command_id: entry.commandId,
-          // `riderId` is sent as context only; the server takes the identity
-          // from the CODE and ignores this, exactly as the custody door does.
-          riderId: intent.riderId,
-          hours: intent.hours,
-          onShift: intent.onShift,
-          activeCourseId: intent.activeCourseId,
-          raisedAt: intent.raisedAt,
-        }),
-      });
-      if (!res.ok) return 'collision-refused';
-      const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-      if (body?.['ok'] !== true) return 'collision-refused';
-      // The server already had this alert: the raise is delivered, not
-      // duplicated. Settling is correct — retrying forever would be the lie.
-      return body['duplicate'] === true ? 'idempotentReplay' : 'applied';
-    } catch {
-      // Timed out or the socket died: still pending, still queued, still
-      // shown in the backlog. Never « sent ».
-      return 'collision-refused';
-    } finally {
-      clearTimeout(timer);
+    if (envoi === null) {
+      envoi = await envoyerSansNom(root, await parts.phoneId(), entry, fetchFn, timeoutMs);
     }
+    if (envoi.kind !== 'arrivee') parts.onRefus(entry.commandId, envoi.kind === 'code_mort' ? 'refusee' : envoi.kind);
+    return outcomeOf(envoi);
   };
 }
 

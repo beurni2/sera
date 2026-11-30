@@ -22,6 +22,8 @@ export { LogisticsDO };
  *     Boutik+'s offer-service for its supplier — founder, 2026-08-09).
  *   · RIDER door (personal codes): /rider/* — resolved INSIDE the DO where
  *     the code hashes live; one uniform 401 for every rejection.
+ *   · SOS door with no key: POST /sos/inconnu — an alert from a phone with
+ *     no code (founder ruling, 2026-11-30). It reaches the SOS book only.
  *
  * Secrets are wrangler SECRETS, never [vars] (this repo is PUBLIC). The auth
  * primitive mirrors @boutik/service-auth exactly (HMAC-keyed constant-time
@@ -218,6 +220,7 @@ const ROUTES: ReadonlySet<string> = new Set([
   '/produce/alerte', '/produce/course-livree', '/produce/course-retournee', '/produce/reprogrammation', '/produce/retour-ouvert',
   '/rider/ack-privacy', '/rider/assignment/ack', '/rider/assignment/decline', '/rider/moi', '/rider/repere-audio',
   '/rider/shift/end', '/rider/shift/start', '/rider/sos',
+  '/sos/inconnu',
   '/verify/rider-code',
 ]);
 
@@ -361,6 +364,13 @@ async function repondre(request: Request, env: Env, resolu: { classe?: string; a
       if (!(await intakeAuthorized(request, env, url.pathname))) {
         return withCors(unauthorized(), request, env);
       }
+      return withCors(await stub().fetch(request), request, env);
+    }
+
+    // A rider in danger must not have to sign in first: this one path needs no
+    // key, and the object answers it from the SOS book alone.
+    if (url.pathname === '/sos/inconnu') {
+      if (request.method !== 'POST') return withCors(Response.json({ ok: false, reason: 'not_found' }, { status: 404 }), request, env);
       return withCors(await stub().fetch(request), request, env);
     }
 

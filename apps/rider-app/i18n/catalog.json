@@ -882,6 +882,12 @@
     "screenClass": "instruction"
   },
   {
+    "key": "sos.confirm_hint_wired",
+    "fr": "Pour vous, pas pour le colis. L'alerte part chez Séra. Appelez aussi Séra si vous pouvez.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
     "key": "sos.hold",
     "fr": "Maintenir pour déclencher",
     "register": "neutral",
@@ -1106,6 +1112,24 @@
   {
     "key": "sos.not_wired_hint",
     "fr": "Elle part dès que le réseau revient. Si c'est urgent, appelez Séra.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "sos.pas_notee_hint",
+    "fr": "Séra ne l'a pas encore reçue. Appelez Séra si vous pouvez.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "sos.plein",
+    "fr": "Séra n'a pas pu noter l'alerte.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.plein_hint",
+    "fr": "Appelez Séra maintenant.",
     "register": "neutral",
     "screenClass": "instruction"
   },
