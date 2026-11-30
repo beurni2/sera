@@ -19,7 +19,6 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Roll back
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           VERSION: ${{ inputs.version }}
         run: |
           pnpm exec wrangler rollback ${VERSION:+"$VERSION"} --message "rollback"

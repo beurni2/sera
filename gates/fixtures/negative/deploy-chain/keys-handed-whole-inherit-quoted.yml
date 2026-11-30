@@ -1,0 +1,10 @@
+name: fixture
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  call:
+    uses: beurni2/fixture/.github/workflows/called.yml@11d5960a326750d5838078e36cf38b85af677262
+    secrets: "inherit"

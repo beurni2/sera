@@ -1,0 +1,14 @@
+name: fixture
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+    work:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Work
+              env:
+                  SERVICE_KEY: ${{ secrets.SERVICE_KEY }}
+              run: echo working
