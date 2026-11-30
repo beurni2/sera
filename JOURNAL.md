@@ -3,6 +3,22 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-11-30 · SOS-VRAI-1 + BOITE-CLES-1 — DEPLOYED and MERGED; rider app PUBLISHED
+
+**Founder.** On the batch 11 report he wrote « Go » (2026-11-30 18:26 UTC): push, open the pull requests, wait for green, then merge and release in the reported order. Every deploy waited for his approval in the `production` environment.
+
+**Deployed from the branch at `70429b4`.**
+- logistics-deploy 48 (id 46485856585) never started: GitHub refused it before any step, « Branch "claude/project-thread-jqj97g" is not allowed to deploy to production due to environment protection rules ». The founder added the batch branch to the environment's branch list (main kept) and wrote « done » (18:51 UTC).
+- logistics-deploy 49 (id 46488901971) green: the guard passed (« release allowed — 70429b4… is the head of an open pull request into main, and ci passed on it »), every key step ran, and « PROVENANCE OK — live logistics Worker is 70429b4a12c8fd350a8ab32382e1e7e0bbde6b63 speaking canon 3.30.0. » The intake key swap still reads « TERMINÉ ». The only warning is GitHub's Node 20 notice.
+
+**Merge.** PR #17 merged as `e915a32` (merge commit, the branch shas kept). On main: ci 254 green on its first attempt · expo-preview 178 green, inside « publication », with the locked publishing tool: « Published! » on the preview branch.
+
+**Not checked.** The live service was not called from here.
+
+**Still open.** As named in the slice entry below.
+
+---
+
 ## 2026-11-30 · SOS-VRAI-1 + BOITE-CLES-1 — the SOS sheet says only what is true; an SOS raised signed out reaches Séra as an alert with no name; every key a workflow reads lives in its environment · lane S22 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** Batch 11 « go » (2026-11-30 16:13 UTC), on the plan shown to him. His cards the same minute: « Send it, coursier inconnu » (« It leaves the phone with no name. One open alert per phone, at most 20 unnamed open at once; past that the sheet says to call Séra. »), « Yes, add it » (the Expo tool locked to one version as a devDependency) and « Only after your go » (this work stays on this machine until he answers the report).
