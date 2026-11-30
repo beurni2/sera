@@ -25,6 +25,16 @@ Format per entry:
 
 ---
 
+## 2026-11-30 · ECHANGE-CLES-INTAKE-1 — the intake key swap is FINISHED
+
+**Founder.** He put the two producer keys in place in his guide's order (Shop+ and Boutik+ each hold their own in their `production` environment), approved each release, and removed Séra's shared key (« done », 16:08 and 16:11 UTC).
+
+**Runs (all on main, all green).** logistics-deploy 46 (`46450479197`, main `d736da1`, 15:28 UTC): both producer keys uploaded, the shared key still on, provenance OK. Shop+ storefront-deploy 138 (`46451268437`, main `c72f206`, 15:57 UTC): its key uploaded, smokes OK. Boutik+ offer-deploy 59 (`46456438092`, main `6dde481`, 15:59 UTC): its key uploaded. logistics-deploy 47 (`46458459583`, main `d736da1`, 16:10 UTC): the shared key removed from the Worker, provenance OK, the swap reads « TERMINÉ ».
+
+**Open.** Each app's next release runs the new check that Séra accepts its key (batch 11, CLE-SERA-SONDE-1 in Shop+ and Boutik+).
+
+---
+
 ## 2026-11-29 · LIGNES-VRAIES-1 + MESSAGES-PARTAGES-1 — DEPLOYED and MERGED; rider app PUBLISHED
 
 **Founder.** On the batch 10 report he chose « Release all four » (04:55 UTC), then approved each deploy in the `production` environment (« done », 05:14 UTC; « release all of them », 05:25 UTC).
