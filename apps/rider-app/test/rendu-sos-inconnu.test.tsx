@@ -379,4 +379,51 @@ describe('signed out: the alert leaves under the phone’s own id', () => {
     expect(sosCalls(w).map((c) => c.path)).toEqual(['/sos/inconnu']);
     expect(board.incidents.size).toBe(1);
   }, 20_000);
+
+  it('pressed offline, the sheet left open: when the network returns and Séra takes it, the sheet says Séra has it — no longer that it waits', async () => {
+    const board: UnnamedBoard = { incidents: new Map() };
+    const w = wire([porteSansNom(board)]);
+    const s = await mountRider();
+    await act(async () => reseau.__couper());
+    await s.settle();
+    await s.press('SOS');
+    await holdSos(s);
+    expect(s.shows(QUEUED), JSON.stringify(s.texts())).toBe(true);
+
+    await act(async () => reseau.__retablir());
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(sosCalls(w)).toHaveLength(1);
+    expect(board.incidents.size).toBe(1);
+    expect(s.shows(RECEIVED), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows(QUEUED), 'the sheet still says it waits for the network').toBe(false);
+    expect(s.shows(QUEUED_HINT)).toBe(false);
+    await s.press('Fermer');
+    expect(s.shows(RECEIVED), 'the sheet did not close').toBe(false);
+    expect(s.canPress('Entrer')).toBe(true);
+  }, 20_000);
+
+  it('pressed offline, the sheet left open: when the network returns to a full door, the sheet says to call Séra now — never that it waits for the network', async () => {
+    const board = full();
+    const w = wire([porteSansNom(board)]);
+    const s = await mountRider();
+    await act(async () => reseau.__couper());
+    await s.settle();
+    await s.press('SOS');
+    await holdSos(s);
+    expect(s.shows(QUEUED), JSON.stringify(s.texts())).toBe(true);
+
+    await act(async () => reseau.__retablir());
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(sosCalls(w)).toHaveLength(1);
+    expect(board.incidents.size, 'a full door wrote it').toBe(20);
+    expect(s.shows(FULL), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows(CALL_NOW)).toBe(true);
+    expect(s.shows(QUEUED), 'the sheet still says it waits for the network').toBe(false);
+    expect(s.shows(NETWORK_WAIT), 'the network works; it is not the cause').toBe(false);
+    const id = sosCalls(w)[0]!.body?.['command_id'] as string;
+    expect(disk.__files()['sera-outbox.json'], 'the refused alert left the phone').toContain(id);
+    await s.press('Fermer');
+    expect(s.shows(FULL), 'the sheet did not close').toBe(false);
+    expect(s.canPress('Entrer')).toBe(true);
+  }, 20_000);
 });

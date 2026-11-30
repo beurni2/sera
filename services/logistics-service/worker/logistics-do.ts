@@ -3898,10 +3898,12 @@ export class LogisticsDO {
         if (!outcome.ok) return malformed();
         // The rider is told it ARRIVED — which is now a true statement — and
         // nothing more. Whether anyone has answered is `state`, not a promise.
+        // A replayed command_id may name an alert raised with no name: its
+        // phone id stays in the book, never in an answer.
         return Response.json({
           ok: true,
           duplicate: outcome.duplicate,
-          incident: outcome.incident,
+          incident: opsView(outcome.incident),
           event: SOS_EVENT_CREATED,
         });
       }
