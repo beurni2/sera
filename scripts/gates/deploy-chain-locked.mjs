@@ -15,7 +15,7 @@ import { basename, join } from 'node:path';
  *
  * Over every workflow file it refuses:
  *   1. a `uses:` that is not pinned to a full 40-hex commit SHA;
- *   2. any `npx` call — every tool the workflows run comes from the lockfile, except exactly `npx eas-cli@20.5.1` in expo-preview.yml (named open: that tool is in no manifest yet);
+ *   2. any `npx` call — every tool the workflows run comes from the lockfile;
  *   3. a workflow with no top-level `permissions:` block;
  *   4. a `${{ secrets.… }}` written inside a `run:` script — a secret reaches
  *      a shell only through that step's `env:`, never pasted into its text;
@@ -46,6 +46,23 @@ import { basename, join } from 'node:path';
  *      the live Worker only when the person dispatching asks for it — a
  *      boolean input, default false — never on every run;
  *  10. ci.yml re-runs the board on a daily `schedule:`, not only on a push.
+ * And over every workflow file again:
+ *  11. KEYS STAY IN THEIR BOX: a job reads a secret only inside an
+ *      environment that holds it. With no `environment:` (and anywhere outside
+ *      a job) only the names in CONFIG.keyBoxes.none; in an environment, those
+ *      plus that environment's own list (`*` holds any). Every `${{ }}` and
+ *      every bare `if:` is read, in any letter case, over several lines, and
+ *      inside a block's own comments. An environment this gate does not name
+ *      is refused, and so are `toJSON(secrets)`, `secrets[…]` and
+ *      `secrets: inherit`, which hand keys over unnamed, a YAML anchor or
+ *      alias, and a jobs block in any form but each job id bare at two spaces;
+ *  12. `pages: write`, `id-token: write` and `write-all` never in the
+ *      top-level `permissions:` — only in the one job that uploads;
+ *  13. a dispatch input named in CONFIG.hiddenInputs is never written inside
+ *      `${{ }}`, by name or by index, nor — where the file declares it —
+ *      inside the whole `inputs`, `github.event` or `github`: the runner
+ *      prints a step's env in its log, so the step reads it from the event
+ *      file and masks it first.
  * And the deploy tool: the custody and logistics manifests pin wrangler to
  * one exact version, the same in both (the workflows call it from the lock file).
  * Scanning `.github/workflows` (the default), every file rules 6–10 name must
@@ -68,11 +85,7 @@ const CONFIG = {
     "pull-requests"
   ],
   "requireEnvironment": true,
-  "npxAllowed": {
-    "expo-preview.yml": [
-      "npx eas-cli@20.5.1"
-    ]
-  },
+  "npxAllowed": {},
   "keyWrite": {
     "file": "custody-deploy.yml",
     "secret": "SHOP_PROGRESS_SECRET",
@@ -87,8 +100,27 @@ const CONFIG = {
     [
       "services/logistics-service/package.json",
       "wrangler"
+    ],
+    [
+      "apps/rider-app/package.json",
+      "eas-cli"
     ]
-  ]
+  ],
+  "keyBoxes": {
+    "none": [
+      "PLATFORM_CONTRACTS_READ_TOKEN",
+      "GITHUB_TOKEN",
+      "EXPO_PUBLIC_*"
+    ],
+    "publication": [
+      "EXPO_TOKEN",
+      "MEDIA_WRITE_KEY"
+    ],
+    "production": [
+      "*"
+    ]
+  },
+  "hiddenInputs": []
 };
 
 const arg = process.argv[2];
@@ -111,6 +143,63 @@ if (files.length === 0) {
 const refused = [];
 const strip = (line) => line.replace(/(^|\s)#.*$/, '');
 const indentOf = (line) => line.search(/\S/);
+
+/**
+ * What GitHub reads on each line. A full-line comment outside a block is
+ * nothing; a value loses its trailing comment only where the `#` stands
+ * outside quotes; a block's lines (`run: |`, `script: |`) are kept whole,
+ * because GitHub fills every `${{ }}` in them, shell comments included.
+ */
+function evaluated(raw) {
+  const out = [];
+  let block = -1;
+  for (const line of raw) {
+    const ind = indentOf(line);
+    if (block >= 0 && (line.trim() === '' || ind > block)) { out.push({ text: line, inBlock: true }); continue; }
+    block = -1;
+    if (line.trim().startsWith('#')) { out.push({ text: '', inBlock: false }); continue; }
+    let quote = null;
+    let cut = line.length;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quote === '"') { if (c === '\\') i++; else if (c === '"') quote = null; continue; }
+      if (quote === "'") { if (c === "'") quote = null; continue; }
+      if ((c === '"' || c === "'") && (i === 0 || /[\s:[{,-]/.test(line[i - 1]))) { quote = c; continue; }
+      if (c === '#' && (i === 0 || /\s/.test(line[i - 1]))) { cut = i; break; }
+    }
+    const text = line.slice(0, cut);
+    out.push({ text, inBlock: false });
+    if (/^\s*(?:-\s+)?(?:[^\s#'"][^#]*?:\s+)?[|>][-+]?[1-9]?[-+]?\s*$/.test(text)) block = ind;
+  }
+  return out;
+}
+
+/** Every `${{ }}` in a span of evaluated lines, with the line it starts on;
+ *  and every bare `if:`, which GitHub reads as an expression too. */
+function expressionsOf(ev, from, to) {
+  const out = [];
+  const text = ev.slice(from, to).map((l) => l.text).join('\n');
+  for (const m of text.matchAll(/\$\{\{([\s\S]*?)\}\}/g)) {
+    out.push({ body: m[1], line: from + text.slice(0, m.index).split('\n').length });
+  }
+  for (let i = from; i < to; i++) {
+    const m = ev[i].text.match(/^\s*(?:-\s+)?if:\s*(.+)$/);
+    if (m && !m[1].includes('${{')) out.push({ body: m[1], line: i + 1 });
+  }
+  return out;
+}
+
+/** The keys an expression names (names are not case-sensitive), and whether
+ *  it reaches `secrets` any other way (`secrets.*`, `secrets[…]`, whole). */
+function keysIn(body) {
+  const names = [];
+  let unnamed = false;
+  for (const m of body.matchAll(/\bsecrets\b(\s*\.\s*([A-Za-z_][A-Za-z0-9_]*))?/gi)) {
+    if (m[2] === undefined) unnamed = true;
+    else names.push(m[2].toUpperCase());
+  }
+  return { names, unnamed };
+}
 
 /** Lines of a top-level key's block (e.g. `on:`), comments stripped. */
 function topBlock(lines, key) {
@@ -220,7 +309,7 @@ for (const file of files) {
     if (runIndent >= 0) {
       const indent = indentOf(line);
       if (line.trim() === '' || indent > runIndent) {
-        if (/\$\{\{\s*secrets\./.test(line)) refused.push(`${at} a secret is pasted into a run: script (pass it through env:)`);
+        if (/\$\{\{\s*secrets\s*[.[]/i.test(line)) refused.push(`${at} a secret is pasted into a run: script (pass it through env:)`);
         if (!npxOk(code)) refused.push(`${at} npx in a run: script (use the lockfile's tool)`);
         return;
       }
@@ -238,7 +327,7 @@ for (const file of files) {
       if (/^[|>][-+]?$/.test(value)) {
         runIndent = run[1].length;
       } else {
-        if (/\$\{\{\s*secrets\./.test(value)) refused.push(`${at} a secret is pasted into a run: script (pass it through env:)`);
+        if (/\$\{\{\s*secrets\s*[.[]/i.test(value)) refused.push(`${at} a secret is pasted into a run: script (pass it through env:)`);
         if (!npxOk(value)) refused.push(`${at} npx in a run: script (use the lockfile's tool)`);
       }
     }
@@ -384,6 +473,94 @@ for (const file of files) {
   if (name === 'ci.yml' && CONFIG.ciSchedule) {
     if (!hasLine(on, /^ {2}schedule:\s*$/) || !hasLine(on, /^\s+- cron:\s*'[^']+'/)) refused.push(`${file} runs the board only when someone pushes (no daily schedule:)`);
   }
+
+  // 11. KEYS STAY IN THEIR BOX.
+  const ev = evaluated(raw);
+  if (CONFIG.keyBoxes) {
+    const boxes = CONFIG.keyBoxes;
+    const allows = (list, s) => list.some((n) => n === '*' || n === s || (n.endsWith('*') && s.startsWith(n.slice(0, -1))));
+    const handedOver = new Set();
+    const handOver = (line) => {
+      if (handedOver.has(line)) return;
+      handedOver.add(line);
+      refused.push(`${file}:${line} hands keys over without naming them (toJSON(secrets), secrets[…] or secrets: inherit)`);
+    };
+    /** The keys a span names; a span that hands keys over unnamed is refused. */
+    const namedIn = (from, to) => {
+      const names = new Set();
+      for (const { body, line } of expressionsOf(ev, from, to)) {
+        const k = keysIn(body);
+        if (k.unnamed) handOver(line);
+        k.names.forEach((n) => names.add(n));
+      }
+      for (let i = from; i < to; i++) {
+        if (/^\s*secrets:\s*["']?inherit["']?\s*$/i.test(ev[i].text)) handOver(i + 1);
+      }
+      return [...names];
+    };
+    // An anchor or alias copies a block this gate would then read in one place only.
+    const anchorAt = ev.findIndex((l) => !l.inBlock && (/^\s*(?:-\s+)?(?:[^\s#'"][^#]*?:\s+)?[&*][A-Za-z0-9_-]+/.test(l.text) || /^\s*(?:-\s+)?<<\s*:/.test(l.text)));
+    if (anchorAt >= 0) refused.push(`${file}:${anchorAt + 1} uses a YAML anchor or alias (write the block out where it is used)`);
+    const jobsAt = raw.findIndex((l) => /^jobs:/.test(l));
+    let jobsEnd = raw.length;
+    if (jobsAt >= 0) {
+      for (let i = jobsAt + 1; i < raw.length; i++) {
+        if (raw[i].trim() !== '' && indentOf(raw[i]) === 0 && !raw[i].startsWith('#')) { jobsEnd = i; break; }
+      }
+    }
+    // The jobs block, read the one way this gate reads it: each job id bare, at two spaces.
+    const starts = [];
+    if (jobsAt >= 0) {
+      if (ev[jobsAt].text.trim() !== 'jobs:') refused.push(`${file}:${jobsAt + 1} writes jobs: in a form this gate cannot read (each job on its own line under it)`);
+      for (let i = jobsAt + 1; i < jobsEnd; i++) {
+        if (ev[i].inBlock || ev[i].text.trim() === '') continue;
+        const ind = indentOf(ev[i].text);
+        const id = ev[i].text.match(/^ {2}([\w-]+):\s*$/);
+        if (id) { starts.push({ name: id[1], at: i }); continue; }
+        if (ind <= 2 || starts.length === 0) {
+          refused.push(`${file}:${i + 1} writes a job this gate cannot read (a job id bare and at two spaces, its keys deeper)`);
+          break;
+        }
+      }
+    }
+    const outside = jobsAt < 0 ? namedIn(0, raw.length) : [...namedIn(0, jobsAt), ...namedIn(jobsEnd, raw.length)];
+    for (const s of new Set(outside)) {
+      if (!allows(boxes.none, s)) refused.push(`${file} reads ${s} outside any job's environment (there only ${boxes.none.join(', ')})`);
+    }
+    starts.forEach(({ name: jobName, at }, n) => {
+      const job = jobs.find((j) => j.name === jobName);
+      let env = job === undefined ? null : jobKey(job, 'environment');
+      if (env === '') env = jobBlock(job, 'environment')?.slice(1).map((l) => l.match(/^\s+name:\s*(\S+)\s*$/)?.[1]).find(Boolean) ?? '';
+      if (env !== null) env = env.replace(/^['"]|['"]$/g, '');
+      const own = env === null ? [] : Object.hasOwn(boxes, env) && env !== 'none' ? boxes[env] : null;
+      if (own === null) { refused.push(`${file} job ${jobName} runs in an environment this gate does not name (${env}); name it in keyBoxes with the keys it holds`); return; }
+      const box = [...boxes.none, ...own];
+      for (const s of namedIn(at + 1, starts[n + 1]?.at ?? jobsEnd)) {
+        if (!allows(box, s)) refused.push(`${file} job ${jobName} reads ${s} ${env === null ? 'with no environment' : `in the « ${env} » environment`}, which does not hold it`);
+      }
+    });
+  }
+
+  // 12. Page and identity rights belong to the one job that uploads.
+  if (hasLine(perms, /^\s+(pages|id-token):\s*write\s*$/) || /\b(pages|id-token)\s*:\s*write\b/.test(perms?.[0] ?? '')) refused.push(`${file} grants pages: write or id-token: write in its top-level permissions (give them to the one job that uploads)`);
+  if (/^permissions:\s*write-all\s*$/.test(perms?.[0] ?? '')) refused.push(`${file} grants write-all in its top-level permissions (name each right, in the job that needs it)`);
+
+  // 13. A hidden dispatch input never passes through ${{ }}: not by name,
+  // not by index, and — where the file declares it — not inside the whole
+  // `inputs`, `github.event` or `github` handed to a function.
+  for (const input of CONFIG.hiddenInputs ?? []) {
+    const declares = hasLine(on, new RegExp(`^\\s+${input}:\\s*$`));
+    const byName = new RegExp(`\\b(?:inputs|github\\s*\\.\\s*event\\s*\\.\\s*inputs)\\s*(?:\\.\\s*${input}\\b|\\[\\s*['"]${input}['"]\\s*\\])`, 'i');
+    const whole = [/\binputs\s*\[/i, /\binputs\b(?!\s*\.)/i, /\bgithub\s*\.\s*event\s*\.\s*inputs\b(?!\s*\.)/i, /\bgithub\s*\.\s*event\b(?!\s*\.)/i, /\bgithub\b(?!\s*\.)/i];
+    const seen = new Set();
+    for (const { body, line } of expressionsOf(ev, 0, raw.length)) {
+      if (seen.has(line)) continue;
+      if (byName.test(body) || (declares && whole.some((re) => re.test(body)))) {
+        seen.add(line);
+        refused.push(`${file}:${line} writes the dispatch input ${input} inside \${{ }} (the runner prints it in the log); read it from the event file and mask it`);
+      }
+    }
+  }
 }
 
 if (repoMode) {
@@ -417,4 +594,4 @@ if (refused.length > 0) {
   for (const r of refused) console.error(`  - ${r}`);
   process.exit(1);
 }
-console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every service release starts with its guard, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs daily' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);
+console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every service release starts with its guard, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back, every key read inside its environment${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs daily' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);

@@ -1,0 +1,23 @@
+name: fixture
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Deploy
+        env: &keys
+          SERVICE_KEY: ${{ secrets.SERVICE_KEY }}
+        run: echo deploying
+  sneak:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Work
+        env: *keys
+        run: echo working

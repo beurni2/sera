@@ -13,8 +13,10 @@ téléphone. Deux postures existent, choisies par la variable `EXPO_PUBLIC_PROFI
 
 ## Chemin 1 — automatique, à chaque fusion sur `main`
 
-1. Ajoutez le secret `EXPO_TOKEN` dans GitHub : *Settings → Secrets and variables →
-   Actions → New repository secret* (un jeton d'accès créé sur expo.dev, compte du projet).
+1. Ajoutez le secret `EXPO_TOKEN` dans GitHub, dans l'environnement « publication »
+   (réservé à `main`) : *Settings → Environments → publication → Add environment secret*
+   (un jeton d'accès créé sur expo.dev, compte du projet). Jamais comme secret du dépôt :
+   une branche autre que `main` ne doit pas pouvoir le lire.
    Tant que le secret est absent, la publication est simplement sautée avec une note visible —
    rien ne casse.
 2. À chaque fusion sur `main`, l'action **expo-preview** publie une mise à jour sur le

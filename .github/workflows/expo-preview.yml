@@ -2,7 +2,8 @@ name: expo-preview
 
 # WO-4.0 — the founder's window: publish-on-merge to the Expo "preview"
 # channel. The job SKIPS GRACEFULLY (with a visible annotation) while the
-# EXPO_TOKEN secret is absent; the founder adds it in repo settings to arm
+# EXPO_TOKEN secret is absent; the founder adds it in the « publication »
+# environment to arm
 # the channel. The token is referenced ONLY as a secret via env — it appears
 # in no committed file, no echoed log line, no lockfile (scan-gated).
 
@@ -35,6 +36,9 @@ jobs:
     # main. The decision step checks the same again from GitHub itself.
     if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    # The token is a secret of the « publication » environment (main only),
+    # never a repository secret: a job on any other branch cannot read it.
+    environment: publication
     # EXPO_TOKEN is not set for the whole job, where every step (and every
     # action) could read it: only the presence check and the publish step hold
     # it, as in Shop+ and Boutik+.
@@ -91,7 +95,7 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           if [ -z "$EXPO_TOKEN" ]; then
-            echo "::notice title=Aperçu Expo non publié::Le secret EXPO_TOKEN n'est pas configuré — l'ajouter dans Settings → Secrets pour armer la publication automatique (voir PREVIEW.md)."
+            echo "::notice title=Aperçu Expo non publié::Le secret EXPO_TOKEN n'est pas configuré — l'ajouter dans Settings → Environments → publication pour armer la publication automatique (voir PREVIEW.md)."
             echo "present=false" >> "$GITHUB_OUTPUT"
           else
             echo "present=true" >> "$GITHUB_OUTPUT"
@@ -180,7 +184,9 @@ jobs:
         # writes the runtime/update config into the CI workspace only
         # (ephemeral — never committed); update publishes to the preview
         # channel. First REAL publish is founder-verified on his phone.
+        # eas-cli is the lockfile's 20.5.1 (a devDependency of this app,
+        # integrity-checked), never fetched at publish time beside EXPO_TOKEN.
         run: |
-          npx eas-cli@20.5.1 init --non-interactive --force
-          npx eas-cli@20.5.1 update:configure --non-interactive
-          npx eas-cli@20.5.1 update --channel preview --non-interactive --auto --message "main@${PUBLISHED_SHA}"
+          pnpm exec eas init --non-interactive --force
+          pnpm exec eas update:configure --non-interactive
+          pnpm exec eas update --channel preview --non-interactive --auto --message "main@${PUBLISHED_SHA}"

@@ -15,6 +15,7 @@ jobs:
       group: fixture-publish
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    environment: publication
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Decide what may ship

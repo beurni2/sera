@@ -76,8 +76,11 @@ import {
   board as sosBoard,
   raise as sosRaise,
   raiseFromBody,
+  raiseUnnamed,
+  opsView,
   sosKey,
   SOS_PREFIX,
+  unnamedFromBody,
   type SosIncident,
   type SosStore,
 } from './sos-book.js';
@@ -2416,7 +2419,7 @@ export class LogisticsDO {
       return Response.json({
         ok: true,
         // Open first and never aged out — SE7.1, « persistent signal until ack ».
-        incidents: incidents.map((i) => ({ ...i, ackSeconds: ackSeconds(i) })),
+        incidents: incidents.map((i) => ({ ...opsView(i), ackSeconds: ackSeconds(i) })),
       });
     }
     if (request.method === 'POST' && pathname === '/ops/sos/ack') {
@@ -2434,7 +2437,7 @@ export class LogisticsDO {
       return Response.json({
         ok: true,
         duplicate: outcome.duplicate,
-        incident: outcome.incident,
+        incident: opsView(outcome.incident),
         ackSeconds: ackSeconds(outcome.incident),
         event: SOS_EVENT_ACKNOWLEDGED,
       });
@@ -3800,6 +3803,22 @@ export class LogisticsDO {
       return Response.json({ ok: true, status: 'retour_decide', decideAt: now, outcome: answer?.['outcome'] ?? null });
     }
 
+    /**
+     * ── The SOS door for a phone with no code (founder ruling, 2026-11-30) ──
+     * « It leaves the phone with no name. » A rider in danger must not have
+     * to sign in first, and the code lives only in the app's memory. No key,
+     * so it reaches the SOS book and nothing else: no rider, no course, no
+     * custody. The book applies the two limits; the phone is told only that
+     * it arrived, or `complet` when twenty alerts with no name are open.
+     */
+    if (request.method === 'POST' && pathname === '/sos/inconnu') {
+      const incident = unnamedFromBody(await request.json().catch(() => null), now);
+      if (incident === null) return malformed();
+      const outcome = await raiseUnnamed(this.sosStore, incident);
+      if (!outcome.ok) return Response.json(outcome, { status: 429 });
+      return Response.json({ ok: true, duplicate: outcome.duplicate });
+    }
+
     // ── Rider door (personal code — resolved HERE, hashes live with the book) ──
     if (pathname.startsWith('/rider/')) {
       const header = request.headers.get('Authorization') ?? '';
@@ -3879,10 +3898,12 @@ export class LogisticsDO {
         if (!outcome.ok) return malformed();
         // The rider is told it ARRIVED — which is now a true statement — and
         // nothing more. Whether anyone has answered is `state`, not a promise.
+        // A replayed command_id may name an alert raised with no name: its
+        // phone id stays in the book, never in an answer.
         return Response.json({
           ok: true,
           duplicate: outcome.duplicate,
-          incident: outcome.incident,
+          incident: opsView(outcome.incident),
           event: SOS_EVENT_CREATED,
         });
       }

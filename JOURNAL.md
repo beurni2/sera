@@ -3,6 +3,60 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-11-30 · SOS-VRAI-1 + BOITE-CLES-1 — the SOS sheet says only what is true; an SOS raised signed out reaches Séra as an alert with no name; every key a workflow reads lives in its environment · lane S22 + coordinator · on the branch, NOT merged, NOT deployed
+
+**Founder.** Batch 11 « go » (2026-11-30 16:13 UTC), on the plan shown to him. His cards the same minute: « Send it, coursier inconnu » (« It leaves the phone with no name. One open alert per phone, at most 20 unnamed open at once; past that the sheet says to call Séra. »), « Yes, add it » (the Expo tool locked to one version as a devDependency) and « Only after your go » (this work stays on this machine until he answers the report).
+
+**Spec.** docs/Sera-Building-Plan.md l.77 SE7.1: « SOS from every rider flow; ack within SLA (named); … persistent signal until ack. » and l.89 « SOS visible from every rider screen ». This journal, 2026-08-07: « A rider in danger must not have to sign in first. … Dispatch can act on « someone has this app open, something is wrong, here is coarse location » even with no rider named. » No location exists and none is claimed. sos-book.ts laws 1 to 5 and its « WHAT THIS STILL DOES NOT DO ».
+
+**What changed.**
+- *The sheet before the hold (wired builds).* « Pour vous, pas pour le colis. L'alerte part chez Séra. Appelez aussi Séra si vous pouvez. » (`sos.confirm_hint_wired`, neutral). It claims no position and no one on the way. The demo keeps its own line.
+- *The door for a phone with no code.* `POST /sos/inconnu` on the logistics Worker, no key, in the route list, POST only; it reaches the SOS book and nothing else. The incident carries `riderId: null` and `unnamed: true`, keyed by an id the phone minted for itself (`phoneId`, kept for the two rules only, never shown on the ops door). One OPEN alert per phone: a second raise while one is open is answered as a replay. Twenty OPEN alerts with no name at most: past that `429 {ok:false, reason:'complet'}` and nothing is written. An answered alert counts toward neither. The phone hears only `{ok, duplicate}`. Fields parsed with the rider door's bounds; the rider, shift and course it might claim are not read. `/ops/sos` lists these rows beside the named ones and the ops ack answers them; named rows are byte-identical (law 6 in sos-book.ts).
+- *The rider app's sender.* Signed in, the rider door as before. With no code in memory (a fresh phone, a restart, or a code the rider door just refused with 401, which signs him out), the same alert with the same `command_id` goes to the door with no name under the phone's id. It settles only on Séra's 200. The phone id is minted once from the OS random source and kept in its own file in the document folder (`sera-telephone.txt`), so it survives a kill and a reboot.
+- *The sheet after the hold.* Why an alert is still on the phone picks the sentence: only a network failure says it leaves when the network returns; a refusal says « Séra ne l'a pas encore reçue. Appelez Séra si vous pouvez. »; a full board says « Séra n'a pas pu noter l'alerte. » and « Appelez Séra maintenant. » (four new lines, all neutral).
+- *Keys in their box (BOITE-CLES-1).* The Expo token is a secret of the « publication » environment (main only). eas-cli 20.5.1 is a devDependency of the rider app, run with `pnpm exec`. `deploy-chain-locked` gains three rules (identical body in all four repositories): a key is read only inside the environment that holds it and never handed over whole, `pages` and `id-token` write are never top-level, and a hidden dispatch input never passes through `${{ }}`. PREVIEW.md says where the Expo token goes.
+
+**What did not change.** No custody, course, money or rider act; the rider door, the ops key and the ack rule; no night message (still not built, still never claimed); named alerts as stored and as read.
+
+**Evidence (lane S22, `44b1a70`, re-run by the coordinator).** Seam on the real Worker under Miniflare, through the app's own sender, outbox and phone id, every outcome read back on `/ops/sos` with the ops key: signed out gives one row with no `phoneId` key; the same phone three times, one row; 20 phones, 20 open; the 21st refused as full, the board still 20 and the alert still owed on its phone; after an ack, a new phone is accepted; a refused code signs him out and the same `command_id` lands with no name; signed in, the row has his id and the 11 historic keys, byte-identical before and after 21 raises with no name; 7 malformed bodies refused, nothing written; no key gives 404 on GET and 401 on the ops doors. 12 screen walks on the real App.tsx (only `fetch` and the native network faked): the new confirm line signed in and out, signed out reaching « Séra a reçu l'alerte. », signed in unchanged, the 401 path, the phone id on disk and after a restart, the full board with « Appelez Séra maintenant. » and Fermer, a 503, a thrown fetch, offline queueing honestly. Re-run here: seam 10/10, walks and the sign-in pins 49/49; M5 (the old sentence back on wired) red, restored byte-identical. Lane: logistics typecheck + 632/632, rider-app typecheck + 598/598, copy-lint 371 entries 0 violations; M1 to M6 red, each restored byte-identical; the gate scripts that read these files all exit 0. One existing pin (`signin-gate.test.ts:217`) moved to the new sender's call site, approved by the coordinator.
+**Evidence (coordinator, keys).** `deploy-chain-locked` passes on the workflows and both legal fixtures; every earlier fixture gives exactly its earlier messages; the nine new fixtures each fail alone, for one reason.
+**Verifier (ONE pass, fresh context, on this slice and the Boutik+ console's SOS-SANS-NOM-1 together, given the spec quotes, both commits and the DoD): 0 BLOCKER · 1 MAJOR · 1 MINOR · 4 NOTE.** Handled once, not re-inspected (`4f072e5`, merged as `f44f3b4`).
+- *Fixed (MAJOR):* pressed offline with the sheet left open, the sheet still said it waited for the network after the network came back, and never said « Appelez Séra maintenant » when the door for alerts with no name was full. The reconnect now tells the sheet how that try ended, and a wired sheet that waits moves on to what Séra did (received, not taken, or full). Two walks, red first: pressed offline then reconnected to an open door says « Séra a reçu l'alerte. »; to a full door says « Séra n'a pas pu noter l'alerte. » / « Appelez Séra maintenant. », never the network sentence, and the alert stays on the phone. Mutations: the move removed, 2 red; the drain's report removed, 2 red; restored byte-identical.
+- *Fixed (MINOR):* the rider door's SOS answer now shows an incident the way the ops door does, so a code that replays the `command_id` of an alert with no name never gets its phone id back. Seam test red first, green after.
+- *Kept:* a disk read that throws gives the phone a new id (the same as a phone whose file is gone). Two notes are with the founder.
+**Board (coordinator, at `c0547ea`).** ALL GATES GREEN, exit 0: rider-app 600, logistics 633, custody 434, dispatch-console 97; all 24 deploy-chain fixtures as expected. The Boutik+ console's SOS files, on this Séra: 13/13.
+**Verifier (ONE pass, fresh context, on the coordinator's key and release work in all five repositories, given the plan's quotes, the five diffs and the claims): 0 BLOCKER · 2 MAJOR · 7 MINOR · 6 NOTE.** Handled once, not re-inspected (`2b44e96` here). *Fixed:* the key check now reads what GitHub reads: every `${{ }}` and every bare `if:`, in any letter case, over several lines and inside a block's own comments. A key handed over in any unnamed form, a YAML anchor or alias, a jobs block in any form but each job id bare at two spaces, a top-level `write-all` and a one-line `pages` or `id-token` write are refused. Ten new fixtures, one per form: each fails alone, once, and each passed the gate as it stood before. The fixtures for a release or a rollback without an environment, and for an environment the gate does not name, now read no key, so each proves its own rule alone. The earlier gate and this one answer every existing fixture identically. *Kept:* the « publication » box names MEDIA_WRITE_KEY, which the preview publish reads to build into the app by design. The other findings concern Shop+ and Boutik+ workflows and are in their journals.
+
+**Open.** The Boutik+ console's SOS strip must ship with this (it reads these rows in the same batch). A real call button on the full-board sheet is a question for the founder (the masked-relay rule forbids a `tel:` link today). An alert raised signed out and still on the phone when a rider signs in leaves under his code. The phone id is lost on uninstall or cleared data.
+
+---
+
+## 2026-11-30 · ECHANGE-CLES-INTAKE-1 — the intake key swap is FINISHED
+
+**Founder.** He put the two producer keys in place in his guide's order (Shop+ and Boutik+ each hold their own in their `production` environment), approved each release, and removed Séra's shared key (« done », 16:08 and 16:11 UTC).
+
+**Runs (all on main, all green).** logistics-deploy 46 (`46450479197`, main `d736da1`, 15:28 UTC): both producer keys uploaded, the shared key still on, provenance OK. Shop+ storefront-deploy 138 (`46451268437`, main `c72f206`, 15:57 UTC): its key uploaded, smokes OK. Boutik+ offer-deploy 59 (`46456438092`, main `6dde481`, 15:59 UTC): its key uploaded. logistics-deploy 47 (`46458459583`, main `d736da1`, 16:10 UTC): the shared key removed from the Worker, provenance OK, the swap reads « TERMINÉ ».
+
+**Open.** Each app's next release runs the new check that Séra accepts its key (batch 11, CLE-SERA-SONDE-1 in Shop+ and Boutik+).
+
+---
+
+## 2026-11-29 · LIGNES-VRAIES-1 + MESSAGES-PARTAGES-1 — DEPLOYED and MERGED; rider app PUBLISHED
+
+**Founder.** On the batch 10 report he chose « Release all four » (04:55 UTC), then approved each deploy in the `production` environment (« done », 05:14 UTC; « release all of them », 05:25 UTC).
+
+**Deployed from the branch at `33f3e58`.**
+- logistics-deploy 45 (id 46226938517) green: every key armed as on the previous deploy, and « PROVENANCE OK — live logistics Worker is 33f3e5856436a6142465157fcf7ac556a868dc09 speaking canon 3.30.0. » The intake key swap still reads « pas encore terminé », as before.
+- custody-deploy 34 (id 46228681486) green, the delivery key left as it is, and « PROVENANCE OK — live custody Worker is 33f3e5856436a6142465157fcf7ac556a868dc09 speaking canon 3.30.0. »
+
+**Merge.** PR #16 merged as `d736da1` (merge commit, the branch shas kept). On main: ci 250 green on its first attempt · expo-preview 175 green, the rider app published from main's newest commit.
+
+**Not checked.** The live services were not called from here.
+
+**Still open.** As named in the slice entry below.
+
+---
+
 ## 2026-11-29 · LIGNES-VRAIES-1 + MESSAGES-PARTAGES-1 — the board lines drive the running code, and every message Séra sends or reads is checked against its shared shape · lane S · on the branch, NOT merged, NOT deployed
 
 **Founder.** The batch 10 plan he approved (2026-11-28 23:18 UTC, « you can start the next batch »): « The messages between apps get one shared shape in the canon, checked at both ends. » « Tests cross from one repository to another on the real messages. Stand-ins that imitate a message nobody sends are replaced. » « Board lines check the running code, not a copy of the rule, and Séra's payment check catches every spelling. » On the shapes he chose « Yes, as a bare number » (the supplier's reference number rides the readiness message and delivery.validated.v1, and no other message) and « Shape them as they are » (the door messages get strict versioned shapes with today's exact fields; nothing on the wire changes) (23:57 UTC).

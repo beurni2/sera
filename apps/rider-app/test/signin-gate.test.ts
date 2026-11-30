@@ -214,7 +214,8 @@ describe('⚠ a WIRED build shows only what a server said (blocker A3)', () => {
   it('⚠ the SOS is actually sent on a wired build (blocker A1)', () => {
     // It used to flush through `async () => 'applied'`, and outbox.flush DROPS
     // an entry reported applied — so the alert was deleted, never sent.
-    expect(app).toMatch(/httpSosSender\(base, code\)/);
+    expect(app).toMatch(/return resolveSosSender\(\{/);
+    expect(app, 'a code the rider door refuses signs him out').toMatch(/onUnauthorized: codeMort/);
     expect(app, 'the old always-applied sender').not.toMatch(/sandboxReconnectSender/);
     // …and the SOS carries the real rider, not the demo id.
     expect(app).toMatch(/const sosRiderId = WIRED \?/);
