@@ -15,6 +15,7 @@ jobs:
   publish:
     if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    environment: publication
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Decide what may ship
@@ -33,4 +34,4 @@ jobs:
         if: steps.token.outputs.present == 'true'
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx eas-cli@20.5.1 update --channel preview --non-interactive
+        run: pnpm exec eas update --channel preview --non-interactive

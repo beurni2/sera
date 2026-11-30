@@ -15,7 +15,7 @@ import { basename, join } from 'node:path';
  *
  * Over every workflow file it refuses:
  *   1. a `uses:` that is not pinned to a full 40-hex commit SHA;
- *   2. any `npx` call — every tool the workflows run comes from the lockfile, except exactly `npx eas-cli@20.5.1` in expo-preview.yml (named open: that tool is in no manifest yet);
+ *   2. any `npx` call — every tool the workflows run comes from the lockfile;
  *   3. a workflow with no top-level `permissions:` block;
  *   4. a `${{ secrets.… }}` written inside a `run:` script — a secret reaches
  *      a shell only through that step's `env:`, never pasted into its text;
@@ -46,6 +46,18 @@ import { basename, join } from 'node:path';
  *      the live Worker only when the person dispatching asks for it — a
  *      boolean input, default false — never on every run;
  *  10. ci.yml re-runs the board on a daily `schedule:`, not only on a push.
+ * And over every workflow file again:
+ *  11. KEYS STAY IN THEIR BOX: a job reads a secret only inside an
+ *      environment that holds it. With no `environment:` (and anywhere outside
+ *      a job) only the names in CONFIG.keyBoxes.none; in an environment, those
+ *      plus that environment's own list (`*` holds any). An environment this
+ *      gate does not name is refused, and so are `toJSON(secrets)`,
+ *      `secrets[…]` and `secrets: inherit`, which hand keys over unnamed;
+ *  12. `pages: write` and `id-token: write` never in the top-level
+ *      `permissions:` — only in the one job that uploads;
+ *  13. a dispatch input named in CONFIG.hiddenInputs is never written inside
+ *      `${{ }}`: the runner prints a step's env in its log, so the step reads
+ *      it from the event file and masks it first.
  * And the deploy tool: the custody and logistics manifests pin wrangler to
  * one exact version, the same in both (the workflows call it from the lock file).
  * Scanning `.github/workflows` (the default), every file rules 6–10 name must
@@ -68,11 +80,7 @@ const CONFIG = {
     "pull-requests"
   ],
   "requireEnvironment": true,
-  "npxAllowed": {
-    "expo-preview.yml": [
-      "npx eas-cli@20.5.1"
-    ]
-  },
+  "npxAllowed": {},
   "keyWrite": {
     "file": "custody-deploy.yml",
     "secret": "SHOP_PROGRESS_SECRET",
@@ -87,8 +95,27 @@ const CONFIG = {
     [
       "services/logistics-service/package.json",
       "wrangler"
+    ],
+    [
+      "apps/rider-app/package.json",
+      "eas-cli"
     ]
-  ]
+  ],
+  "keyBoxes": {
+    "none": [
+      "PLATFORM_CONTRACTS_READ_TOKEN",
+      "GITHUB_TOKEN",
+      "EXPO_PUBLIC_*"
+    ],
+    "publication": [
+      "EXPO_TOKEN",
+      "MEDIA_WRITE_KEY"
+    ],
+    "production": [
+      "*"
+    ]
+  },
+  "hiddenInputs": []
 };
 
 const arg = process.argv[2];
@@ -384,6 +411,49 @@ for (const file of files) {
   if (name === 'ci.yml' && CONFIG.ciSchedule) {
     if (!hasLine(on, /^ {2}schedule:\s*$/) || !hasLine(on, /^\s+- cron:\s*'[^']+'/)) refused.push(`${file} runs the board only when someone pushes (no daily schedule:)`);
   }
+
+  // 11. KEYS STAY IN THEIR BOX.
+  if (CONFIG.keyBoxes) {
+    const boxes = CONFIG.keyBoxes;
+    const allows = (list, s) => list.some((n) => n === '*' || n === s || (n.endsWith('*') && s.startsWith(n.slice(0, -1))));
+    const named = (lines) => [...new Set(lines.flatMap((l) => [...strip(l).matchAll(/secrets\.([A-Za-z0-9_]+)/g)].map((m) => m[1])))];
+    raw.forEach((line, i) => {
+      if (/toJSON\(\s*secrets\s*\)|secrets\s*\[|secrets:\s*inherit/.test(strip(line))) refused.push(`${file}:${i + 1} hands keys over without naming them (toJSON(secrets), secrets[…] or secrets: inherit)`);
+    });
+    const jobsAt = raw.findIndex((l) => /^jobs:/.test(l));
+    let jobsEnd = raw.length;
+    if (jobsAt >= 0) {
+      for (let i = jobsAt + 1; i < raw.length; i++) {
+        if (raw[i].trim() !== '' && indentOf(raw[i]) === 0 && !raw[i].startsWith('#')) { jobsEnd = i; break; }
+      }
+    }
+    const outside = raw.filter((_, i) => jobsAt < 0 || i < jobsAt || i >= jobsEnd);
+    for (const s of named(outside)) {
+      if (!allows(boxes.none, s)) refused.push(`${file} reads ${s} outside any job's environment (there only ${boxes.none.join(', ')})`);
+    }
+    for (const job of jobs) {
+      let env = jobKey(job, 'environment');
+      if (env === '') env = jobBlock(job, 'environment')?.slice(1).map((l) => l.match(/^\s+name:\s*(\S+)\s*$/)?.[1]).find(Boolean) ?? '';
+      if (env !== null) env = env.replace(/^['"]|['"]$/g, '');
+      const own = env === null ? [] : Object.hasOwn(boxes, env) && env !== 'none' ? boxes[env] : null;
+      if (own === null) { refused.push(`${file} job ${job.name} runs in an environment this gate does not name (${env}); name it in keyBoxes with the keys it holds`); continue; }
+      const box = [...boxes.none, ...own];
+      for (const s of named(job.lines)) {
+        if (!allows(box, s)) refused.push(`${file} job ${job.name} reads ${s} ${env === null ? 'with no environment' : `in the « ${env} » environment`}, which does not hold it`);
+      }
+    }
+  }
+
+  // 12. Page and identity rights belong to the one job that uploads.
+  if (hasLine(perms, /^\s+(pages|id-token):\s*write\s*$/)) refused.push(`${file} grants pages: write or id-token: write in its top-level permissions (give them to the one job that uploads)`);
+
+  // 13. A hidden dispatch input never passes through ${{ }}.
+  for (const input of CONFIG.hiddenInputs ?? []) {
+    const re = new RegExp(`\\$\\{\\{[^}]*\\b(inputs|github\\.event\\.inputs)\\.${input}\\b`);
+    raw.forEach((line, i) => {
+      if (re.test(strip(line))) refused.push(`${file}:${i + 1} writes the dispatch input ${input} inside \${{ }} (the runner prints it in the log); read it from the event file and mask it`);
+    });
+  }
 }
 
 if (repoMode) {
@@ -417,4 +487,4 @@ if (refused.length > 0) {
   for (const r of refused) console.error(`  - ${r}`);
   process.exit(1);
 }
-console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every service release starts with its guard, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs daily' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);
+console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every service release starts with its guard, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back, every key read inside its environment${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs daily' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);
