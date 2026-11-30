@@ -2340,6 +2340,19 @@ export default function App() {
   // just re-counts what is queued (queued = pending, never done — SE-I06 family).
   useEffect(() => {
     if (connectivity === 'online') {
+      /**
+       * The open sheet hears how THIS try ended. Pressed offline, it says the
+       * alert waits for the network; once the network is back and Séra has
+       * answered, that is no longer true. It now says what Séra did: received,
+       * or not taken and why (« Appelez Séra maintenant » when the door for
+       * alerts with no name is full). A wired sheet that still waits moves on.
+       */
+      const dire = (commandId: string, owed: boolean) => {
+        if (sosShown.current !== commandId) return;
+        setSosPourquoi(sosRefus.current.get(commandId) ?? 'reseau');
+        setSosDelivered(owed ? 'owed' : 'reached');
+        if (WIRED) setSos((s) => (s === 'queued' ? 'raised' : s));
+      };
       // Beside the drain, never behind it: a drain that fails must not hold back
       // an alert that was never saved.
       for (const entry of unsavedSos.current) {
@@ -2347,16 +2360,22 @@ export default function App() {
           if (outcome !== 'collision-refused') {
             unsavedSos.current = unsavedSos.current.filter((e) => e.commandId !== entry.commandId);
           }
+          dire(entry.commandId, outcome === 'collision-refused');
         });
       }
-      void drainOnReconnect(outboxStore, reconnectSender).then((remaining) => {
+      void drainOnReconnect(outboxStore, reconnectSender).then(async (remaining) => {
         setBacklog(remaining);
         if (remaining === 0 && unsavedSos.current.length === 0 && !keptAside.current) setPersistFailed(false);
+        // An alert the disk never held is not in the outbox: its own send above speaks for it.
+        const shown = sosShown.current;
+        if (shown !== null && !unsavedSos.current.some((e) => e.commandId === shown)) {
+          dire(shown, await stillPending(outboxStore, shown));
+        }
       });
     } else {
       refreshBacklog();
     }
-  }, [connectivity, outboxStore, reconnectSender, refreshBacklog]);
+  }, [connectivity, outboxStore, reconnectSender, refreshBacklog, WIRED]);
 
   // SOS hold timer — a deliberate HOLD fires the SOS; released or unmounted, it
   // is cleared. There are NO post-fire timers: the acknowledgment comes from the

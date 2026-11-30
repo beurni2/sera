@@ -297,6 +297,22 @@ describe('the door with no key opens nothing else and holds its bounds', () => {
     expect(open(await board(mf))).toHaveLength(20);
   }, 30_000);
 
+  it('the phone id stays off the rider door too: a code that replays an alert with no name is told it arrived, never which phone raised it', async () => {
+    const mf = spawn();
+    const code = await riderWithCode(mf, 'rider-awa');
+    expect((await post(mf, { command_id: 'cmd-r', phoneId: 'phone-r-0b6f2a52' })).status).toBe(200);
+    const res = await mf.dispatchFetch('http://logistics/rider/sos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${code}` },
+      body: JSON.stringify({ command_id: 'cmd-r', hours: 'in_hours', onShift: false, activeCourseId: null, raisedAt: '2026-11-30T17:00:00.000Z' }),
+    });
+    expect(res.status).toBe(200);
+    const answer = (await res.json()) as { duplicate: boolean; incident: Record<string, unknown> };
+    expect(answer.duplicate).toBe(true);
+    expect(Object.keys(answer.incident), 'the rider door handed back the phone id').not.toContain('phoneId');
+    expect(JSON.stringify(answer)).not.toContain('phone-r-0b6f2a52');
+  }, 30_000);
+
   it('no other act or read is reachable without a key, on this path or beside it', async () => {
     const mf = spawn();
     expect((await mf.dispatchFetch('http://logistics/sos/inconnu')).status).toBe(404);
