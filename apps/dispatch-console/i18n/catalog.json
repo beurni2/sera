@@ -991,7 +991,7 @@
   },
   {
     "key": "courses.reprise_commencee",
-    "fr": "Séra voit que le coursier a déjà le colis. La course reste avec lui. Si la cliente refuse le colis, il rentre seul chez le vendeur. Sinon, une livraison manquée revient ici, dans « Prochain passage à fixer ». Si le colis est perdu, déclarez-le dans Boutik+, Opérations, « Colis perdu en route ».",
+    "fr": "Le coursier a déjà pris le colis chez le vendeur, la course reste donc avec lui. Si la cliente refuse le colis, il le ramène au vendeur. Si la livraison est manquée, elle revient ici, dans « Prochain passage à fixer ». Si le colis est perdu, déclarez-le dans Boutik+, Opérations, « Colis perdu en route ».",
     "register": "neutral",
     "screenClass": "instruction"
   },

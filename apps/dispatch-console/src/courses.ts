@@ -398,7 +398,7 @@ export function repriseEchouee(ui: RepriseUi, assignmentId: string, raison: stri
 /** What to do after a refused take-back, or null when the sentence says enough. */
 export function repriseAideKey(raison: string): string | null {
   if (raison === 'pickup_verified_not_sealed') return 'courses.reprise_verifiee';
-  // Séra's parcel record says the rider has it: the course stays his, and the line names each road out.
+  // Séra's parcel record says the rider took it at the stall: the course stays his, and the line names each road out.
   if (raison === 'custody_begun') return 'courses.reprise_commencee';
   // Custody did not answer the door's read: nothing moved, so he tries again.
   if (raison === 'custody_unverifiable') return 'courses.echec_aide';

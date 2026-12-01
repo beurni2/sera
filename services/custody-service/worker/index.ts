@@ -150,8 +150,10 @@ const BEARER_PREFIX = 'Bearer ';
  * the rider photographs the handoff moment) and `/delivery/drop` (§63: the
  * buyer enters `buyerDropCode` LAST, on the rider's device). What stays
  * closed matters more: `/delivery/decide` is NOT here — a carrier must never
- * validate their own delivery (evidence supports, never releases) — and
- * `/secrets/arm`, `/order/open` and every read stay founder-only as before.
+ * validate their own delivery (evidence supports, never releases). Since
+ * CLE-GARDE-1 no door carries it: the object asks for the decision itself,
+ * right after the evidence act. `/secrets/arm` and `/order/open` are the
+ * producer doors' acts, and the reads are the founder's door's (OPS_ROUTES).
  */
 /**
  * VRAI-ROUTE (founder, 2026-08-10) — TWO more rider acts, each with its
@@ -186,8 +188,8 @@ const RIDER_ROUTES: ReadonlySet<string> = new Set([
   'POST /return/open',
   // RETOUR-VIVANT-1 — the §6.4 ladder's two rungs (no secret in either) and
   // the §6.5 two-key handover at the supplier (both keys hash at the DO's
-  // door). `/return/claim` is deliberately NOT here: the dispatcher's claim
-  // is the founder's door alone.
+  // door). `/return/claim` is deliberately NOT here, and since CLE-GARDE-1
+  // no door carries it (OPS_ROUTES does not name it either).
   'POST /door/refusal',
   'POST /door/expire',
   'POST /return/handover',

@@ -409,6 +409,8 @@ interface ProjectionsSnapshot {
   colis?: Record<string, ColisMembership>;
   /** COLIS-2 — the package articles the founder retired one by one. */
   retires?: Record<string, true>;
+  /** CLE-GARDE-1 — the orders the founder retired whole: no course carries them again. */
+  retiresEntiers?: Record<string, true>;
 }
 
 /** COLIS-FOURNISSEUR-1 — one course carrying a package (see SNAP_COLIS_COURSES). */
@@ -832,6 +834,9 @@ export class LogisticsDO {
   /** COLIS-2 — package articles retired alone: they stay behind like a
    *  cancelled one, and their package-mates still travel. */
   private retires: Record<string, true> = {};
+  /** CLE-GARDE-1 — orders retired whole, so custody's late « a return
+   *  opened » for one settles by name instead of waiting for a course. */
+  private retiresEntiers: Record<string, true> = {};
   /** REPROGRAMMATION-2 — when each live course's custody wires were last
    *  asked to revive (in memory: a throttle, never a fact). */
   private wiresRevivedAt: Record<string, number> = {};
@@ -1117,6 +1122,7 @@ export class LogisticsDO {
     this.readinessFacts = projections?.readiness ?? {};
     this.colisDe = projections?.colis ?? {};
     this.retires = projections?.retires ?? {};
+    this.retiresEntiers = projections?.retiresEntiers ?? {};
     this.colisCourses = (stored.get(SNAP_COLIS_COURSES) as Record<string, ColisCourse> | undefined) ?? {};
     this.briefs = (stored.get(SNAP_BRIEFS) as Record<string, CourseBrief> | undefined) ?? {};
     this.ramassage = (stored.get(SNAP_RAMASSAGE) as Record<string, { code: string; confirmeAt?: string }> | undefined) ?? {};
@@ -1161,7 +1167,7 @@ export class LogisticsDO {
       [SNAP_BOOK]: this.book.snapshot(),
       [SNAP_LEASE]: this.leaseState,
       [SNAP_WITNESS]: this.witness.snapshot(),
-      [SNAP_PROJECTIONS]: { funding: this.fundingFacts, readiness: this.readinessFacts, colis: this.colisDe, retires: this.retires },
+      [SNAP_PROJECTIONS]: { funding: this.fundingFacts, readiness: this.readinessFacts, colis: this.colisDe, retires: this.retires, retiresEntiers: this.retiresEntiers },
       [SNAP_BRIEFS]: this.briefs,
       [SNAP_RAMASSAGE]: this.ramassage,
       [SNAP_CODE_VERIFICATION]: this.codesVerification,
@@ -2946,6 +2952,7 @@ export class LogisticsDO {
         for (const orderId of aRetirer) {
           delete this.colisDe[orderId];
           delete this.retires[orderId];
+          if (quelqueChose) this.retiresEntiers[orderId] = true;
         }
       }
       if (!quelqueChose) return Response.json({ ok: true, status: 'inconnu' });
@@ -3498,7 +3505,8 @@ export class LogisticsDO {
      * An order no course carries is not settled — the return would be lost
      * with no key minted — so it answers 409 `aucune_course`: custody keeps
      * its message and sends it again until a course carries the order. A
-     * course already closed answers 200 as before: its road has ended.
+     * course already closed, or an order the desk retired (whole, or one
+     * article alone), answers 200 as before: no course will carry it.
      */
     if (request.method === 'POST' && pathname === '/produce/retour-ouvert') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -3509,6 +3517,7 @@ export class LogisticsDO {
       const active = this.courseDe(orderId);
       if (active === undefined) {
         if ((await this.archiveDe(orderId)) !== undefined) return Response.json({ ok: true, status: 'aucune_course' });
+        if (this.retiresEntiers[orderId] === true || this.retires[orderId] === true) return Response.json({ ok: true, status: 'aucune_course' });
         return Response.json({ ok: false, reason: 'aucune_course' }, { status: 409 });
       }
       const ouvert = this.retours[active.assignmentId];
@@ -3848,9 +3857,11 @@ export class LogisticsDO {
      * each with the amount he typed: Séra splits, adds and computes nothing.
      * Every article's custodian is read fresh FIRST, so a parcel that is not
      * wholly with the rider moves nothing; then each article's own file moves
-     * to its lost custodian, files its claim and tells Shop+; only once all
-     * answered does the course close `lost` and the rider go free. A retry
-     * under the same command id re-sends to every article (each replays).
+     * to its lost custodian, files its claim and tells Shop+, and is settled
+     * on the course the moment custody answers for it; only once all are
+     * settled does the course close `lost` and the rider go free. A retry
+     * under the same command id re-sends to every article not yet settled
+     * (each replays); one already settled is not told twice.
      */
     if (request.method === 'POST' && pathname === '/ops/colis/perdu') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -3912,13 +3923,14 @@ export class LogisticsDO {
        * article by article: one already delivered or handed back keeps its
        * road, and naming it is refused by its name. Every amount names an
        * article of the course, once; every article still held needs one.
-       * An article already declared lost on this course is not asked again.
+       * An article already declared lost on this course is not asked again,
+       * and a retry that still names it is not refused and not relayed twice.
        */
       const articles = this.ordresDeCourse(active);
       const reglement = this.colisCourses[active.assignmentId]?.reglement ?? {};
       const ouverts = articles.filter((id) => reglement[id] !== 'perdue');
       const nommes = [...montantDe.keys()];
-      if (montantDe.size !== montants.length || nommes.length === 0 || !nommes.every((id) => ouverts.includes(id))) {
+      if (montantDe.size !== montants.length || nommes.length === 0 || !nommes.every((id) => ouverts.includes(id) || reglement[id] === 'perdue')) {
         return Response.json({ ok: false, reason: 'montants_incomplets' }, { status: 400 });
       }
       if (custody === undefined || key === '') return Response.json({ ok: false, reason: 'custody_non_relie' }, { status: 503 });
@@ -3930,7 +3942,7 @@ export class LogisticsDO {
         const holder = this.custodyFacts[id]?.custodian ?? null;
         if (holder === 'lost:sera' || (holder?.startsWith('courier:') ?? false)) tenus.push(id);
       }
-      const pasTenus = nommes.filter((id) => !tenus.includes(id));
+      const pasTenus = nommes.filter((id) => reglement[id] !== 'perdue' && !tenus.includes(id));
       if (pasTenus.length > 0) {
         await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
         // A package names the article; a course of one order keeps its answer.
@@ -3956,6 +3968,13 @@ export class LogisticsDO {
           return Response.json({ ok: false, reason: 'custody_refused', detail: typeof answer?.['reason'] === 'string' ? answer['reason'] : 'refused' }, { status: 409 });
         }
         if (answer?.['status'] === 'declare') declare = true;
+        // Settled on the course at once: a later article's failure must not
+        // leave this one lost at custody and still owed on the board.
+        const colisEnCours = this.colisCourses[active.assignmentId];
+        if (colisEnCours !== undefined && colisEnCours.reglement[id] !== 'perdue') {
+          colisEnCours.reglement[id] = 'perdue';
+          await this.state.storage.put(SNAP_COLIS_COURSES, this.colisCourses);
+        }
       }
       // The course closed while custody answered — by the same declaration
       // arriving twice, or otherwise: nothing is written over it.
@@ -3967,7 +3986,6 @@ export class LogisticsDO {
       // still on the road keeps the course open.
       const colis = this.colisCourses[active.assignmentId];
       if (colis !== undefined) {
-        for (const id of tenus) colis.reglement[id] = 'perdue';
         if (!colisRegle(colis.orderIds, colis.reglement)) {
           await this.persist();
           return Response.json({ ok: true, status: declare ? 'declare' : 'deja_declare' });

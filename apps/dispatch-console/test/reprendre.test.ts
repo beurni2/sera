@@ -176,14 +176,14 @@ describe('« Reprendre » asks before it sends', () => {
     expect(demanderReprise(muet, p2).demande).toEqual({ assignmentId: 'as-boss', orderIds: ['ord-p1', 'ord-p2'] });
   });
 
-  it('the parcel is already with the rider (409 `custody_begun`): the row keeps the refusal, says the course stays his and where each ending goes', () => {
+  it('the rider already took the parcel at the stall (409 `custody_begun`): the row keeps the refusal, says the course stays his and where each ending goes', () => {
     const started = commencerReprise(demanderReprise(REPRISE_IDLE, p2))!;
     const commencee = repriseEchouee(started.ui, 'as-boss', 'custody_begun');
     expect(commencee).toMatchObject({ enVol: null, deja: false, echecs: { 'as-boss': 'custody_begun' } });
     expect(repriseAideKey('custody_begun')).toBe('courses.reprise_commencee');
     expect(t('courses.reprise_commencee')).toBe(
-      'Séra voit que le coursier a déjà le colis. La course reste avec lui. Si la cliente refuse le colis, il rentre seul chez le vendeur. ' +
-        'Sinon, une livraison manquée revient ici, dans « Prochain passage à fixer ». Si le colis est perdu, déclarez-le dans Boutik+, Opérations, « Colis perdu en route ».',
+      'Le coursier a déjà pris le colis chez le vendeur, la course reste donc avec lui. Si la cliente refuse le colis, il le ramène au vendeur. ' +
+        'Si la livraison est manquée, elle revient ici, dans « Prochain passage à fixer ». Si le colis est perdu, déclarez-le dans Boutik+, Opérations, « Colis perdu en route ».',
     );
   });
 

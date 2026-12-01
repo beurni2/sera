@@ -11,6 +11,7 @@ import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSessi
 import { httpCustodyActs } from '../../../apps/rider-app/src/net/custody-acts';
 import type { CommandId } from '../../../apps/rider-app/src/offline/commandId';
 import { freshCourse, logistiqueCourse } from '../../../apps/rider-app/test/doubles/logistique-course';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ ONLY THE RIDER WHO ACCEPTED, AFTER THE SUPPLIER CONFIRMED, CAN TAKE THE PARCEL ═══
@@ -504,10 +505,20 @@ describe('a course that ends before custody leaves its old code dead at custody'
     // Custody refuses re-arming a used code for ever; the row must still come to rest.
     await rangeeApresRetrait(hold, O);
     const old = held?.['codeVerification'];
+    expect(typeof old, 'the code his phone held').toBe('string');
     // His own spent code, sent again once the course is no longer his: refused by name, nothing written.
     const avant = ((await ledger(hold, O)).json['entries'] as unknown[]).length;
     const vieux = await verifier(hold, code, O, old, 'pu-vieux');
     expect(vieux, 'his spent code opens nothing once the course is taken back').toEqual({ kind: 'refused', reason: 'rider_not_assigned' });
+    // …and the ending's re-arm came to rest at custody on a code other than the
+    // used one: custody's own log holds it under its id, so that id sent with
+    // the used code (on the test harness's road to the object) is other content.
+    const sonde = await objetCustody(hold.custody!, 'POST', '/secrets/arm', {
+      orderId: O, command_id: `arm-pickup-fin-${as}`, kind: 'pickup_verification_code', secret: old,
+    });
+    expect(sonde, 'the re-arm custody answered carried a fresh code').toEqual({
+      status: 409, text: expect.any(String), json: { ok: false, reason: 'command_id_reused_with_other_content' },
+    });
     expect(((await ledger(hold, O)).json['entries'] as unknown[]).length, 'nothing written by the repeat').toBe(avant);
     expect((await ledger(hold, O)).json['currentCustodian'], 'the sealed parcel stays his on the ledger').toBe(`courier:${RIDER}`);
 

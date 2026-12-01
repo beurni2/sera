@@ -262,8 +262,8 @@ test('the take-back refused because the goods sit checked and unsealed, then bec
 });
 
 const COMMENCEE =
-  'Séra voit que le coursier a déjà le colis. La course reste avec lui. Si la cliente refuse le colis, il rentre seul chez le vendeur. ' +
-  'Sinon, une livraison manquée revient ici, dans « Prochain passage à fixer ». Si le colis est perdu, déclarez-le dans Boutik+, Opérations, « Colis perdu en route ».';
+  'Le coursier a déjà pris le colis chez le vendeur, la course reste donc avec lui. Si la cliente refuse le colis, il le ramène au vendeur. ' +
+  'Si la livraison est manquée, elle revient ici, dans « Prochain passage à fixer ». Si le colis est perdu, déclarez-le dans Boutik+, Opérations, « Colis perdu en route ».';
 
 test('« Reprendre » on a course whose parcel the rider already holds, before the board shows it: refused, the row stays, and it says the course stays his and where each ending goes', async ({ page }) => {
   const m = monde();

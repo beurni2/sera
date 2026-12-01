@@ -475,7 +475,8 @@ export type CustodyCommand =
       attribution: 'founder_attested' | 'rider_authenticated';
       /**
        * The rider who stood at the door, from logistics' answer on the rider
-       * door (X-Rider-Authenticated); absent on the founder's ops door, where
+       * door (X-Rider-Authenticated); absent on rows the founder's ops door
+       * logged while it still carried this act (until CLE-GARDE-1), where
        * `attribution: founder_attested` already says who acted, and on rows
        * logged before door acts named their rider. Part of the fingerprint,
        * as `verify_pickup.attribution` rules: two riders' acts under one id
@@ -485,9 +486,11 @@ export type CustodyCommand =
       at: string;
     }
   | {
-      /** OPS ONLY — a carrier must never validate their own delivery. The
-       *  decision is POLICY FROM EVIDENCE (GPS-only can never validate),
-       *  not an operator's free choice; this command only asks for it. */
+      /** NO DOOR — a carrier must never validate their own delivery, and
+       *  since CLE-GARDE-1 no door carries `/delivery/decide`: the object
+       *  asks itself, right after the evidence act. The decision is POLICY
+       *  FROM EVIDENCE (GPS-only can never validate), not an operator's free
+       *  choice; this command only asks for it. */
       kind: 'decide_validation';
       command_id: string;
       at: string;
@@ -620,9 +623,10 @@ export type CustodyCommand =
     }
   | {
       /**
-       * RETOUR-VIVANT-1 (§6.5) — OPS ONLY: the dispatcher DECLARES a
+       * RETOUR-VIVANT-1 (§6.5) — the dispatcher DECLARES a
        * CustodyLiabilityClaim on a Séra-caused loss; the spine strict-parses
        * the canon record and keeps it. A record, never a fund movement.
+       * Since CLE-GARDE-1 no door carries its route (`/return/claim`).
        */
       kind: 'file_claim';
       command_id: string;
@@ -632,10 +636,11 @@ export type CustodyCommand =
   | {
       /**
        * REPROGRAMMATION-2 (§6.5) — the DISPATCHER applies `return` on a
-       * rescheduled course. Reaches the object through the founder's ops
-       * door or logistics' produce door (the console's act, relayed); never
-       * the rider's. A decision on the record — the return still opens by
-       * the rider's own seal act, custody still moves on the two keys.
+       * rescheduled course. Reaches the object through logistics' produce
+       * door only (the console's act, relayed; the founder's door stopped
+       * carrying it at CLE-GARDE-1); never the rider's. A decision on the
+       * record — the return still opens by the rider's own seal act,
+       * custody still moves on the two keys.
        */
       kind: 'apply_return';
       command_id: string;
@@ -801,7 +806,8 @@ function fingerprint(cmd: CustodyCommand): string {
  * The rider id a door act records, held to `/verification`'s rule: logistics
  * lets interior control bytes through, and a name that misrenders in the
  * founder's console cannot settle who stood at the door. Refused before the
- * command is built, so nothing is logged. Absent or empty = the ops door.
+ * command is built, so nothing is logged. Absent or empty = no rider door
+ * (since CLE-GARDE-1 no live door brings a rider act without it).
  */
 function doorRiderUnusable(v: string | null): boolean {
   return v !== null && v !== '' && (v.trim() === '' || v.length > MAX_ID || hasControlChar(v));
@@ -1880,8 +1886,9 @@ export class CustodyDO {
    * IDEMPOTENT BY THE LOG: the command id is derived from the evidence act's
    * own id, so a crash between the two commits is healed on the evidence
    * REDELIVERY (the duplicate branch calls this too), and a rebuilt object
-   * replays both rows in order. `/delivery/decide` stays for ops — a second
-   * ask re-computes the same decision from the same bundle.
+   * replays both rows in order. This is the decision's one live road: since
+   * CLE-GARDE-1 no door carries `/delivery/decide`. A second ask on that
+   * route would re-compute the same decision from the same bundle.
    */
   private async autoDecideAfterEvidence(evidenceCommandId: string): Promise<void> {
     const cmd: CustodyCommand = {
@@ -2200,8 +2207,9 @@ export class CustodyDO {
     return toCourier.length === 0 ? undefined : String(toCourier[toCourier.length - 1]!.payload['to']);
   }
 
-  /** Through the rider door, an act by anyone but the road's courier. The
-   *  founder's ops door (no header) is never « not the hand ». */
+  /** Through the rider door, an act by anyone but the road's courier. An act
+   *  with no rider header is never « not the hand »; since CLE-GARDE-1 no
+   *  live door brings a rider act without one. */
   private notTheHand(doorRider: string | null): boolean {
     if (doorRider === null || doorRider === '') return false;
     const hand = this.roadHand();
@@ -2595,8 +2603,9 @@ export class CustodyDO {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
       // Same shape as `/custody/begin`: present ⇒ this is the rider's own
       // authenticated hand and the body's `riderId` is neither required nor
-      // consulted; absent ⇒ the founder's door, where the body must name whom
-      // he is attesting for.
+      // consulted; absent ⇒ the body must name the rider (the founder's door
+      // used this until CLE-GARDE-1; no live door sends it without the header
+      // now).
       const doorRider = request.headers.get('X-Rider-Authenticated');
       const riderFromDoor = doorRider !== null && doorRider !== '';
       if (
@@ -2934,8 +2943,8 @@ export class CustodyDO {
        * buyer (founder ruling 1: the code appears only after the rider's
        * arrival fact). The one-hand binding `/custody/begin` already carries
        * now guards the journey too: through the rider door, the acting hand
-       * must be the ledger's CURRENT CUSTODIAN. The founder's ops door stays
-       * an attestation, as everywhere. Checked before any NEW fact is
+       * must be the ledger's CURRENT CUSTODIAN. The founder's ops door no
+       * longer carries the journey (CLE-GARDE-1). Checked before any NEW fact is
        * written; a `deja` replay stays answerable to the assigned rider even
        * after the drop (custodian then `customer`) via the first-wins arms
        * below, which never write.
@@ -3009,9 +3018,10 @@ export class CustodyDO {
      * consumed LAST, Option-B payment-before-handoff, eligibility exactly
      * once. These routes carry commands and answers, nothing else.
      *
-     * `/delivery/decide` is OPS ONLY — it is deliberately absent from the
-     * rider allowlist: a carrier must never validate their own delivery
-     * (evidence supports, never releases; §63).
+     * `/delivery/decide` is deliberately absent from the rider allowlist: a
+     * carrier must never validate their own delivery (evidence supports,
+     * never releases; §63). Since CLE-GARDE-1 no door carries it; the
+     * decision comes from `autoDecideAfterEvidence`, right after evidence.
      */
     if (request.method === 'POST' && pathname === '/delivery/evidence') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -3470,8 +3480,9 @@ export class CustodyDO {
         // instant is THIS Worker's clock and the body's `at` is IGNORED —
         // the ONE window is computed from it and judged against it, so a
         // phone that could date its own refusal could shorten the window
-        // the buyer was promised. The founder's ops door keeps the attested
-        // instant. Replay stays byte-identical: the fingerprint excludes
+        // the buyer was promised. Without the rider header the body's `at`
+        // is kept, but since CLE-GARDE-1 no live door sends a refusal without
+        // it. Replay stays byte-identical: the fingerprint excludes
         // `at`, and the stamped command is what the log holds.
         at: refusalRider !== null && refusalRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
@@ -3606,9 +3617,10 @@ export class CustodyDO {
 
     /**
      * REPROGRAMMATION-2 — `/return/apply`: the DISPATCHER applies `return` on
-     * a rescheduled course (§6.5). Reachable through the founder's ops door
-     * and through logistics' produce door (the console's act, relayed on the
-     * founder's key); the rider allowlist never names it. The spine records
+     * a rescheduled course (§6.5). Reachable through logistics' produce door
+     * only (the console's act, relayed on logistics' own key; the founder's
+     * door stopped carrying it at CLE-GARDE-1); the rider allowlist never
+     * names it. The spine records
      * the decision; the retour-ouvert wire arms only when the RIDER opens
      * the return with the seal, exactly as before.
      */
@@ -3758,7 +3770,8 @@ export class CustodyDO {
     }
 
     /**
-     * `/return/claim` — OPS ONLY (the rider allowlist never names it): the
+     * `/return/claim` — NO DOOR since CLE-GARDE-1 (neither the rider nor the
+     * founder's allowlist names it): the
      * dispatcher declares a canon CustodyLiabilityClaim on a Séra-caused loss
      * while the return flow exists. The spine strict-parses it; a record,
      * never a fund movement (§6.5: « CustodyLiabilityClaim, not a
@@ -3872,8 +3885,8 @@ export class CustodyDO {
        * the seal, each with the rider who sent it. Kind, id, instant, rider,
        * attribution and outcome only: the command's code, seal and key
        * digests, evidence and photo refs never leave the log. `riderId` null =
-       * the founder's ops door, or a row logged before door acts named their
-       * rider.
+       * no rider's hand: an unlock, an act the founder's ops door carried
+       * until CLE-GARDE-1, or a row logged before door acts named their rider.
        */
       const DOOR_ACTS: ReadonlySet<CustodyCommand['kind']> = new Set([
         'delivery_evidence', 'confirm_drop', 'door_inspection', 'door_refusal', 'door_expire', 'open_return', 'return_handover',

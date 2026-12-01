@@ -646,4 +646,52 @@ describe('« Reprendre » follows custody\'s parcel record, and an opened return
     const ouvert = await attendreMoi(logistics, code, (a) => a !== null && typeof a['codeRetour'] === 'string', 'the return never reached the course');
     expect(ouvert).toMatchObject({ assignmentId: (granted['assignment'] as Json)['assignmentId'] });
   }, 240_000);
+
+  it('an order the desk retired after custody opened its return: logistics settles the message by name and custody\'s row comes to rest; an order logistics never knew is still kept for later', async () => {
+    const hold: Hold = {};
+    spawnLogistics(hold);
+    spawnCustody(hold);
+    const logistics = hold.logistics!;
+    const custody = hold.custody!;
+    const O = 'ord-retour-retiree-1';
+    const RIDER = 'rider-retour-retiree-1';
+
+    await intake(logistics, '/intake/funding', { orderId: O, status: 'funded', paymentMode: DOOR, asOf: T });
+    await intake(logistics, '/intake/readiness', { orderId: O, ready: true, asOf: T, supplierRef: SUPPLIER });
+    const composed = await ops(logistics, '/ops/task', { command_id: 'rr-t', orderId: O, location: LOC, window: WIN });
+    expect(composed['ok'], JSON.stringify(composed)).toBe(true);
+
+    // Custody's file reaches an opened return on the test harness's road to the object, as in the walk above.
+    const objet = async (path: string, body: Json): Promise<Json> => {
+      const r = await objetCustody(custody, 'POST', path, body);
+      expect(r.status, `${path} ${r.text}`).toBe(200);
+      return r.json;
+    };
+    await objet('/order/open', { orderId: O, taskId: composed['taskId'], packageId: `pkg-${O}`, correlationId: `corr-${O}`, supplierId: SUPPLIER, paymentMode: DOOR });
+    await objet('/secrets/arm', { orderId: O, command_id: 'rr-arm-p', kind: 'pickup_verification_code', secret: 'PICKUP-RR' });
+    await objet('/verification', { orderId: O, command_id: 'rr-v', riderId: RIDER, presentedPickupCode: 'PICKUP-RR', checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-rr', at: T });
+    await objet('/custody/begin', { orderId: O, command_id: 'rr-b', riderId: RIDER, custodySealId: 'SEAL-RR', sealPhotoRefs: [], at: T });
+    await objet('/delivery/evidence', { orderId: O, command_id: 'rr-e', at: T, bundle: { taskId: composed['taskId'], packageId: `pkg-${O}`, custodySealId: 'SEAL-RR', artifacts: [], capturedAt: T } });
+    expect((await objet('/door/inspection', {
+      orderId: O, command_id: 'rr-i', inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+      custodySealIntact: true, buyerAccepts: false, refusalColumn: 'valid', startedAt: T, completedAt: T, evidenceBundleId: 'eb-rr',
+    }))['kind']).toBe('valid_rejection');
+    expect((await objet('/return/open', { orderId: O, command_id: 'rr-ret', returnSealId: 'RS-RR', at: T }))['kind']).toBe('return_opened');
+    expect(await attendreLigne(hold, (row) => row !== undefined && (row['attempts'] as number) >= 1, 'custody never sent the return', 20_000)).toMatchObject({ status: 'pending', attempts: 1 });
+
+    // Shop+ cancels and the desk retires the order whole: no course will carry it again.
+    await intake(logistics, '/intake/funding', { orderId: O, status: 'cancelled', paymentMode: DOOR, asOf: T });
+    const retire = await ops(logistics, '/ops/order/retirer', { command_id: 'rr-retire', orderId: O });
+    expect(retire['status'], JSON.stringify(retire)).toBe('retire');
+
+    // Its message now settles by name, and custody's row comes to rest on its next send.
+    expect(await produceDoor(logistics, '/produce/retour-ouvert', LIVREE_KEY, { orderId: O, command_id: 'rr-direct', at: T })).toEqual({
+      status: 200, json: { ok: true, status: 'aucune_course' },
+    });
+    expect(await attendreLigne(hold, (row) => row?.['status'] === 'delivered', 'custody\'s row never came to rest', 150_000)).toMatchObject({ status: 'delivered', attempts: 2 });
+    // An order logistics never knew is still kept for later.
+    expect(await produceDoor(logistics, '/produce/retour-ouvert', LIVREE_KEY, { orderId: 'ord-jamais-connue-rr', command_id: 'rr-inconnue', at: T })).toEqual({
+      status: 409, json: { ok: false, reason: 'aucune_course' },
+    });
+  }, 240_000);
 });
