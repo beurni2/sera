@@ -323,7 +323,7 @@ describe('COLIS-FOURNISSEUR-1 — one course, one package, several orders, acros
 
     // ═══ B HOME on the two keys, armed on B's own file. ═══
     const confirme = await intake(logistics, '/intake/retour/verify', { command_id: 'sv-b', orderId: B, code: enRetour!['codeRetour'] });
-    expect(confirme.json).toEqual({ ok: true, verdict: 'confirme' });
+    expect(confirme.json).toEqual({ ok: true, verdict: 'confirme', orderIds: [B] });
     const cles = await attendre(() => moi(logistics, code), (x) => typeof x?.['codeRetourFournisseur'] === 'string', 'the seller key never released');
     const handover = await attendre(
       () => riderCustody(custody, '/rider/return/handover', code, { orderId: B, command_id: `h-b-${Date.now()}`, sellerKey: cles!['codeRetourFournisseur'], riderKey: cles!['codeRetour'] }),

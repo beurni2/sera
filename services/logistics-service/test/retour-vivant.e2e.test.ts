@@ -328,7 +328,7 @@ describe('RETOUR-VIVANT-1 — the road home crosses BOTH real Workers', () => {
     // forgiven, characters never): confirmed → his acceptance key is
     // released onto the rider's session.
     const vrai = await supplierTypes(logistics, INTAKE, { command_id: 'sv-2', orderId: O, code: codeRetour.toLowerCase().replace('-', ' ') });
-    expect(vrai.json).toEqual({ ok: true, verdict: 'confirme' });
+    expect(vrai.json).toEqual({ ok: true, verdict: 'confirme', orderIds: [O] });
     expect(JSON.stringify(vrai.json)).not.toMatch(/code[A-Z]/);
     const confirme = await moiAssignment(logistics, code);
     expect(typeof confirme!['retourConfirmeAt']).toBe('string');
@@ -336,7 +336,7 @@ describe('RETOUR-VIVANT-1 — the road home crosses BOTH real Workers', () => {
     expect(codeFournisseur).toMatch(CODE_SHAPE);
     expect(codeFournisseur).not.toBe(codeRetour);
     // First-wins: retyping re-hears « confirmé », the instant never moves.
-    expect((await supplierTypes(logistics, INTAKE, { command_id: 'sv-3', orderId: O, code: codeRetour })).json).toEqual({ ok: true, verdict: 'confirme' });
+    expect((await supplierTypes(logistics, INTAKE, { command_id: 'sv-3', orderId: O, code: codeRetour })).json).toEqual({ ok: true, verdict: 'confirme', orderIds: [O] });
     expect((await moiAssignment(logistics, code))!['retourConfirmeAt']).toBe(confirme!['retourConfirmeAt']);
 
     // ═══ THE HANDOVER on custody with the two keys LOGISTICS minted and

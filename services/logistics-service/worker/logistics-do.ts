@@ -5,6 +5,7 @@ import {
   FundingMessageV1Schema,
   PlatformEventSchema,
   ReadinessMessageV1Schema,
+  ReturnCheckAnswerV1Schema,
 } from '@platform/contracts';
 import { createLogger, type Logger } from '@sera/observability';
 import {
@@ -385,8 +386,15 @@ interface RetourRow {
   armes?: string[];
   codeRetour: string;
   codeFournisseur: string;
+  /**
+   * SAC-RETOUR-1 — which seller key this is: absent (0) for the bag's first,
+   * +1 each time an article joins after the supplier confirmed. Custody keeps
+   * the first answer under a command id, so each key arms under its own.
+   */
+  tourVendeur?: number;
   ouvertAt: string;
-  /** When the supplier confirmed the rider's code on his console. First-wins. */
+  /** When the supplier confirmed the rider's code on his console. First-wins
+   *  within one seller key; a later article joining clears it. */
   confirmeAt?: string;
   /** The two arms on custody: 'pending' until both answered ok. */
   armPhase: 'pending' | 'done';
@@ -1594,12 +1602,19 @@ export class LogisticsDO {
             signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
           }));
           panne = panneDe(res);
-          return res.ok;
+          if (res.ok) return true;
+          // SAC-RETOUR-1 — a key already spent on this file means its two-key
+          // handover happened (custody consumes both or neither): the article
+          // is home, and a new round's key has nothing left to open there.
+          return res.status === 409 && ((await res.json().catch(() => null)) as { reason?: unknown } | null)?.reason === 'secret_already_used';
         } catch (e) {
           panne = panneJetee(e);
           return false;
         }
       };
+      // SAC-RETOUR-1 — each seller key under its own id: custody answers a
+      // reused id with its first answer, or refuses it when the key differs.
+      const vendeur = row.tourVendeur === undefined || row.tourVendeur === 0 ? 'seller' : `seller-${row.tourVendeur}`;
       // COLIS-FOURNISSEUR-1 — the two keys go on EVERY article's own file in
       // the bag (each ledger consumes them for itself at the handover); an
       // article already armed is not asked again.
@@ -1609,7 +1624,7 @@ export class LogisticsDO {
       for (const orderId of row.orderIds ?? [row.orderId]) {
         if (armes.has(orderId)) continue;
         const rider = await arm(orderId, 'rider_return_confirmation', row.codeRetour, 'rider');
-        const seller = rider && (await arm(orderId, 'seller_return_acceptance', row.codeFournisseur, 'seller'));
+        const seller = rider && (await arm(orderId, 'seller_return_acceptance', row.codeFournisseur, vendeur));
         if (!seller) {
           enEchec = orderId;
           break;
@@ -1625,8 +1640,12 @@ export class LogisticsDO {
       const current = this.retours[assignmentId];
       // …and a row that LEFT meanwhile (its course closed and moved) stays gone.
       if (current === undefined) continue;
-      const tousArmes = (current.orderIds ?? [current.orderId]).every((id) => armes.has(id));
-      const next: RetourRow = { ...current, armes: [...armes], armRest: 'none', armAttempts: current.armAttempts + 1, armPhase: tousArmes ? 'done' : 'pending' };
+      // SAC-RETOUR-1 — an article joined after the supplier confirmed while
+      // this flush waited: what it armed carries the replaced seller key, so
+      // the new round's own list stands and every article is armed again.
+      const retenus = (current.tourVendeur ?? 0) === (row.tourVendeur ?? 0) ? armes : new Set(current.armes ?? []);
+      const tousArmes = (current.orderIds ?? [current.orderId]).every((id) => retenus.has(id));
+      const next: RetourRow = { ...current, armes: [...retenus], armRest: 'none', armAttempts: current.armAttempts + 1, armPhase: tousArmes ? 'done' : 'pending' };
       this.retours[assignmentId] = next;
       changed = true;
       if (next.armPhase !== 'done') worst = Math.max(worst, next.armAttempts);
@@ -3205,9 +3224,16 @@ export class LogisticsDO {
         retour !== undefined && donne !== '' && donne === normaliseCodeRamassage(retour.codeRetour)
           ? 'confirme'
           : 'non_confirme';
-      // MESSAGES-PARTAGES-1 — the same answer check as the ramassage door, before the write.
-      const reponse = { ok: true, verdict } as const;
-      if (!CodeCheckAnswerV1Schema.safeParse(reponse).success) throw formeRefusee();
+      // SAC-RETOUR-1 (canon 3.31.0, message 10) — « confirmé » names the bag
+      // this confirmation covers: every article in it now, those already
+      // handed back included (the reader marks per order, so naming one again
+      // changes nothing); « non confirmé » names nothing. Checked against the
+      // canon shape before the write, as the ramassage door checks its own.
+      const reponse =
+        verdict === 'confirme' && retour !== undefined
+          ? { ok: true as const, verdict, orderIds: retour.orderIds ?? [retour.orderId] }
+          : { ok: true as const, verdict };
+      if (!ReturnCheckAnswerV1Schema.safeParse(reponse).success) throw formeRefusee();
       if (verdict === 'confirme' && active !== undefined && retour !== undefined && retour.confirmeAt === undefined) {
         this.retours[active.assignmentId] = { ...retour, confirmeAt: now };
         await this.state.storage.put(SNAP_RETOURS, this.retours);
@@ -3416,7 +3442,31 @@ export class LogisticsDO {
          */
         const membres = ouvert.orderIds ?? [ouvert.orderId];
         if (membres.includes(orderId)) return Response.json({ ok: true, status: 'deja_ouvert' });
-        this.retours[active.assignmentId] = { ...ouvert, orderIds: [...membres, orderId], armPhase: 'pending' };
+        if (ouvert.confirmeAt === undefined) {
+          this.retours[active.assignmentId] = { ...ouvert, orderIds: [...membres, orderId], armPhase: 'pending' };
+        } else {
+          /**
+           * SAC-RETOUR-1 — the supplier's confirmation covered the bag as it
+           * stood (§6.5: custody moves only on HIS two-key handoff). An
+           * article joining after it waits for his next one: a fresh seller
+           * key nobody holds, armed again on every article's file (custody
+           * replaces a key not yet used; an article already handed back keeps
+           * its spent one), and the rider's session shows no seller key until
+           * the supplier confirms again. His own key does not change.
+           */
+          let codeFournisseur = mintCodeRamassage();
+          // The key his session already holds must never open the new round.
+          while (codeFournisseur === ouvert.codeFournisseur) codeFournisseur = mintCodeRamassage();
+          const { confirmeAt: _confirmationCouverte, ...sansConfirmation } = ouvert;
+          this.retours[active.assignmentId] = {
+            ...sansConfirmation,
+            orderIds: [...membres, orderId],
+            codeFournisseur,
+            tourVendeur: (ouvert.tourVendeur ?? 0) + 1,
+            armes: [],
+            armPhase: 'pending',
+          };
+        }
         this.reschedules.forgetOrder(orderId);
         await this.state.storage.put(SNAP_RETOURS, this.retours);
         if ((await this.state.storage.getAlarm()) === null) {

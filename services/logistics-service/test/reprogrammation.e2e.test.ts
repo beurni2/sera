@@ -607,7 +607,7 @@ describe('REPROGRAMMATION-2 — the dispatcher sends a rescheduled course home, 
     expect(refus?.payload).toMatchObject({ order_id: O, family: 'return', reason_code: 'honest_absence', fault_class: 'buyer', fee_retained: false });
     const ouvert = await attendre(() => moiAssignment(logistics, code), (a) => a !== null && typeof a['codeRetour'] === 'string', 'the retour-ouvert wire never reached logistics');
     const codeRetour = ouvert!['codeRetour'] as string;
-    expect(await supplierTypes(logistics, { command_id: 'rpr-sv', orderId: O, code: codeRetour })).toEqual({ ok: true, verdict: 'confirme' });
+    expect(await supplierTypes(logistics, { command_id: 'rpr-sv', orderId: O, code: codeRetour })).toEqual({ ok: true, verdict: 'confirme', orderIds: [O] });
     const confirme = await moiAssignment(logistics, code);
     const codeFournisseur = confirme!['codeRetourFournisseur'] as string;
     expect(codeFournisseur).toBeTruthy();
