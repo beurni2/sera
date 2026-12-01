@@ -113,6 +113,12 @@ async function composer(mf: Miniflare, orderId: string, prefix: string, brief = 
   return composed['taskId'] as string;
 }
 
+/** REPRENDRE-1 — a paid order stays until its road ends; these courses leave
+ *  because Shop+ cancelled them (the supplier refused), as a test course would. */
+async function annulee(mf: Miniflare, orderId: string): Promise<void> {
+  await intake(mf, '/intake/funding', { orderId, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
+}
+
 async function coursier(mf: Miniflare, riderId: string): Promise<string> {
   await ops(mf, '/ops/riders', { riderId, displayName: riderId, phoneAlias: `alias-${riderId}` });
   await ops(mf, '/ops/riders/certify', { riderId, certified: true });
@@ -150,11 +156,12 @@ describe('the founder retires a test course from the board — console port, rea
     const avant = await desk(mf).board();
     expect(avant.kind, JSON.stringify(avant)).toBe('ok');
     expect(avant.kind === 'ok' ? avant.value : []).toEqual([
-      { orderId: A, etat: 'confiee', riderName: 'rider-boss' },
+      { orderId: A, etat: 'confiee', riderName: 'rider-boss', reprise: { assignmentId } },
       { orderId: B, etat: 'attente' },
     ]);
 
     // ═══ THE ACT ═══
+    await annulee(mf, A);
     const retire = await desk(mf).retirer(A);
     expect(retire, JSON.stringify(retire)).toEqual({ kind: 'ok', value: 'retire' });
 
@@ -210,6 +217,7 @@ describe('the founder retires a test course from the board — console port, rea
     });
     expect(sosRes.status, await sosRes.text()).toBe(200);
 
+    await annulee(mf, A);
     expect(await desk(mf).retirer(A)).toEqual({ kind: 'ok', value: 'retire' });
 
     // The registry row stands…
@@ -272,6 +280,7 @@ describe('the founder retires a test course from the board — console port, rea
     await composer(mf, A, 'a', true);
     expect(board(await ops(mf, '/ops/board')).queued.map((q) => q['orderId'])).toEqual([A]);
 
+    await annulee(mf, A);
     expect(await desk(mf).retirer(A)).toEqual({ kind: 'ok', value: 'retire' });
 
     expect(board(await ops(mf, '/ops/board')).queued).toEqual([]);
@@ -310,6 +319,7 @@ describe('the founder retires a test course from the board — console port, rea
     expect(typeof carried['codeRamassage']).toBe('string');
     expect(typeof carried['codeVerification']).toBe('string');
 
+    await annulee(mf, A);
     const answer = await ops(mf, '/ops/order/retirer', { command_id: 'retirer-1', orderId: A });
     expect(answer).toEqual({
       ok: true,
@@ -376,6 +386,7 @@ describe('COLIS-2 — one article of a package leaves the board alone; a bag on 
     });
 
     // ═══ THE ACT — the row's own lever, per article ═══
+    await annulee(mf, B);
     expect(await desk(mf).retirer(B)).toEqual({ kind: 'ok', value: 'retire' });
 
     // The board: the SAME course, one article fewer.
@@ -414,6 +425,7 @@ describe('COLIS-2 — one article of a package leaves the board alone; a bag on 
     await colis(mf, [A, B, C], 'col-3');
     expect((await composerColis(mf, A, [A, B, C], 'c3'))['ok']).toBe(true);
 
+    await annulee(mf, A);
     expect(await desk(mf).retirer(A)).toEqual({ kind: 'ok', value: 'retire' });
 
     expect(board(await ops(mf, '/ops/board')).queued).toEqual([]);
@@ -455,7 +467,7 @@ describe('COLIS-2 — one article of a package leaves the board alone; a bag on 
 
     expect(await desk(mf).board()).toEqual({
       kind: 'ok',
-      value: [A, B].map((orderId) => ({ orderId, etat: 'confiee', riderName: 'rider-boss', colis: [A, B] })),
+      value: [A, B].map((orderId) => ({ orderId, etat: 'confiee', riderName: 'rider-boss', colis: [A, B], reprise: { assignmentId } })),
     });
 
     // One article of a bag in his hands: refused by name, and nothing moved.
@@ -476,6 +488,7 @@ describe('COLIS-2 — one article of a package leaves the board alone; a bag on 
     expect(malforme.status).toBe(400);
 
     // ═══ THE ACT — « Retirer le colis », from either article ═══
+    for (const orderId of [A, B]) await annulee(mf, orderId);
     expect(await desk(mf).retirer(B, true)).toEqual({ kind: 'ok', value: 'retire' });
     const apres = board(await ops(mf, '/ops/board'));
     expect(apres.assignments).toEqual([]);

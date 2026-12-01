@@ -519,7 +519,7 @@ describe('checked and not sealed: the course cannot be taken back or cleared', (
   }, LONG);
 
   for (const porte of ['take-back', 'retirer colisEntier'] as const) {
-    it(`a package with one article delivered and the other still riding: ${porte} goes through as today`, async () => {
+    it(`a package with one article delivered and the other still riding: ${porte === 'take-back' ? 'the take-back goes through as today' : '« Retirer » on the whole bag is refused, naming only the paid article still riding'}`, async () => {
       const hold = both();
       const A = `ord-colis-${porte === 'take-back' ? 'tb' : 'ret'}-a`;
       const B = `ord-colis-${porte === 'take-back' ? 'tb' : 'ret'}-b`;
@@ -555,6 +555,12 @@ describe('checked and not sealed: the course cannot be taken back or cleared', (
       const fin = porte === 'take-back'
         ? await ops(hold, '/ops/assignment/take-back', { command_id: `tb-${A}`, assignmentId, custodyNotBegun: true })
         : await ops(hold, '/ops/order/retirer', { command_id: `ret-${A}`, orderId: A, colisEntier: true });
+      // REPRENDRE-1 — the delivered article has ended its road; B, paid and still riding, keeps the bag on the board.
+      if (porte === 'retirer colisEntier') {
+        expect(fin).toEqual({ status: 409, json: { ok: false, reason: 'commande_payee_en_cours', orderIds: [B] } });
+        expect((await vue(hold, code))?.['assignmentId'], 'B still rides').toBe(assignmentId);
+        return;
+      }
       expect(fin.status, JSON.stringify(fin.json)).toBe(200);
     }, LONG);
   }

@@ -261,6 +261,12 @@ async function faits(hold: Hold, orderId: string, colis?: Json): Promise<void> {
   await intake(hold, '/intake/readiness', { orderId, ready: true, asOf: T, supplierRef: SUPPLIER });
 }
 
+/** REPRENDRE-1 — a paid order stays until its road ends; these courses leave
+ *  because Shop+ cancelled them (the supplier refused). */
+async function annulee(hold: Hold, orderId: string): Promise<void> {
+  await intake(hold, '/intake/funding', { orderId, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
+}
+
 async function commande(hold: Hold, orderId: string): Promise<string> {
   await faits(hold, orderId);
   const composed = await ops(hold, '/ops/task', { command_id: `t-${orderId}`, orderId, location: LOC, window: WIN });
@@ -389,6 +395,7 @@ describe('« Retirer » replaces the pickup code like every other ending', () =>
 
     // The replacement is held on the wire, so the rider's tap lands before custody has it.
     const tenue = hold.retenir((path, corps) => path === '/produce/secrets/arm' && corps.includes(`"arm-pickup-fin-${as}"`));
+    await annulee(hold, O);
     const retire = await ops(hold, '/ops/order/retirer', { command_id: 'ret-1', orderId: O });
     expect(retire.json, JSON.stringify(retire.json)).toMatchObject({ ok: true, status: 'retire' });
 
@@ -497,6 +504,7 @@ describe('« Retirer » replaces the pickup code like every other ending', () =>
       }
       await attendre(() => armeRepondu(hold, `arm-pickup-fin-${as}`, O)?.status, (s) => s === 200, `the ${fin} never replaced the code`);
 
+      await annulee(hold, O);
       const retire = await ops(hold, '/ops/order/retirer', { command_id: `ret-fin-${fin}`, orderId: O });
       expect(retire.json, JSON.stringify(retire.json)).toMatchObject({ ok: true, status: 'retire' });
       expect(outboxChaud(hold)[O], 'the ending already gave custody its fresh code: the row leaves with the order').toBeUndefined();
@@ -526,6 +534,7 @@ describe('« Retirer » replaces the pickup code like every other ending', () =>
     await accepteEtConfirme(hold, code, as, O, 'tenu');
 
     const tenue = hold.retenir((path, corps) => path === '/produce/secrets/arm' && corps.includes(`"arm-pickup-fin-${as}"`));
+    await annulee(hold, O);
     expect((await ops(hold, '/ops/order/retirer', { command_id: 'ret-tenu-1', orderId: O })).json).toMatchObject({ ok: true, status: 'retire' });
     await tenue.arrivee();
     expect(outboxChaud(hold)[O]).toMatchObject({ phase: 'arm', retire: true, assignmentId: as });

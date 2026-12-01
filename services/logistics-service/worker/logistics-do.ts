@@ -2532,6 +2532,13 @@ export class LogisticsDO {
        * recovery law. Re-assign after a take-back overwrites the order's row
        * with the fresh assignment's code: custody's registry replaces an
        * unconsumed pickup code on re-arm, so the dead course's code dies.
+       *
+       * REPRENDRE-1 — the chain keeps the task of its FIRST attempt (the
+       * same rule as the reschedule, and riderView's `chaine`). An order that
+       * already has a row was opened, or may have been, under that row's
+       * task; a course given again after a take-back opens with it too, so
+       * custody answers `already_open` and the new course's code is armed.
+       * A first assign has no row and opens with its own task.
        */
       if (!outcome.duplicate) {
         this.aEcrire[`${POINTEUR_AFFECTATION}${outcome.assignment.assignmentId}`] = outcome.assignment.orderId;
@@ -2568,7 +2575,7 @@ export class LogisticsDO {
             phase: 'open',
             rest: 'none',
             attempts: 0,
-            taskId: outcome.assignment.taskId,
+            taskId: this.custodyOutbox[id]?.taskId ?? outcome.assignment.taskId,
             assignmentId: outcome.assignment.assignmentId,
             paymentMode: modesAvantHop[id] ?? this.fundingFacts[id]?.paymentMode ?? 'FULL_PREPAY',
             code: this.codesVerification[outcome.assignment.assignmentId]!.code,
@@ -2743,6 +2750,20 @@ export class LogisticsDO {
      * after the alarm's arm when the fresh code is still on its way — marked
      * `retire` until then, so a re-run finds nothing and answers `inconnu`.
      *
+     * REPRENDRE-1 — A PAID ORDER STAYS UNTIL ITS ROAD ENDS (founder,
+     * 2026-12-01: « Both boards refuse « Retirer » on a paid order until it
+     * ends. Séra's board gets « Reprendre » to take a course back and give it
+     * again. Paid test orders must finish their road. »). An order Shop+ says
+     * is funded, in either payment mode, is refused 409
+     * `commande_payee_en_cours` naming it — waiting, composed, or on a live
+     * course — until custody's wire settles it: delivered, or handed back to
+     * its supplier. A single course that ended closed itself and took its
+     * facts to its record, so the door no longer finds it (`inconnu`); an
+     * article of a package counts as ended once its own settlement is on the
+     * course. Shop+'s cancellation is not « funded »: such an order leaves as
+     * before. The way to move a paid course to another rider is the
+     * take-back above, and the order composed and given again.
+     *
      * WHAT STAYS: rider registry rows, rider codes, SOS incidents, the lease
      * HISTORY (append-only, and only ACTIVE leases are ever consulted), the
      * dedupe ledgers, and every other order's everything.
@@ -2802,6 +2823,15 @@ export class LogisticsDO {
         if (course === undefined || course.status !== 'acknowledged') continue;
         const refus = await this.refusSiVerifieNonScelle(this.ordresDeCourse(course));
         if (refus !== null) return refus;
+      }
+      // A paid order leaves only once its road has ended; nothing is written before this answer.
+      const routeOuverte = (orderId: string): boolean => {
+        const course = this.courseDe(orderId);
+        return course === undefined || this.colisCourses[course.assignmentId]?.reglement[orderId] === undefined;
+      };
+      const payees = aRetirer.filter((orderId) => this.fundingFacts[orderId]?.status === 'funded' && routeOuverte(orderId));
+      if (payees.length > 0) {
+        return Response.json({ ok: false, reason: 'commande_payee_en_cours', orderIds: payees }, { status: 409 });
       }
       const removed = { tasks: 0, assignments: 0, leases: 0, briefs: 0, ramassage: 0, codesVerification: 0, custodyOutbox: 0, funding: 0, readiness: 0 };
       let quelqueChose = false;

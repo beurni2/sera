@@ -512,6 +512,9 @@ describe('REPROGRAMMATION-1 — the next passage crosses BOTH real Workers, the 
     expect(await desk(logistics).reprogrammer(O2, future, 'cmd-rpd2-fix')).toEqual({ kind: 'refused', reason: 'order_not_rescheduled' });
     expect(await desk(logistics).renvoyer(O2, 'cmd-rpd2-rv')).toEqual({ kind: 'refused', reason: 'retour_deja_ouvert' });
     expect(hold.custodyCalls.some((c) => c.path === '/produce/return/apply'), 'no relay over an open return').toBe(false);
+    // REPRENDRE-1 — a paid order going home has not ended its road: it stays until the handover.
+    expect(await desk(logistics).retirer(O2)).toEqual({ kind: 'refused', reason: 'commande_payee_en_cours' });
+    await intake(logistics, '/intake/funding', { orderId: O2, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
     expect(await desk(logistics).retirer(O2)).toEqual({ kind: 'ok', value: 'retire' });
     expect(await desk(logistics).reprogrammations()).toEqual({ kind: 'ok', value: [] });
     // An explicit budget (ci #192 on main timed out at vitest's default 5 s on
