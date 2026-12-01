@@ -24,6 +24,9 @@ export interface ReprogRow {
   readonly reasonCode: string;
   /** Custody's instant for the outcome (ISO), as the board carried it. */
   readonly recordedAt: string;
+  /** Part of this package already rides home: it may only go home, so the
+   *  row offers the lever home alone (founder ruling 2026-12-01). */
+  readonly retourSeul?: true;
 }
 
 /**
@@ -50,6 +53,7 @@ export function aReprogrammerRows(body: unknown): readonly ReprogRow[] {
       ...(riderId === '' ? {} : { riderName: riders.get(riderId) ?? riderId }),
       reasonCode: str(pick(entry, 'reasonCode')),
       recordedAt: str(pick(entry, 'recordedAt')),
+      ...(pick(entry, 'retourSeul') === true ? { retourSeul: true as const } : {}),
     });
   }
   return rows.sort((a, b) => (a.orderId < b.orderId ? -1 : 1));
@@ -260,6 +264,7 @@ const REFUS: Record<string, string> = {
   readiness_projection_stale: 'reprog.refus_pas_prete',
   not_readiness_confirmed: 'reprog.refus_pas_prete',
   payment_mode_not_available_e1: 'reprog.refus_pas_prete',
+  colis_en_retour: 'reprog.colis_retour_seul',
 };
 
 export function refusKey(reason: string): string {
@@ -334,6 +339,48 @@ const REFUS_RENVOI: Record<string, string> = {
 
 export function renvoiRefusKey(reason: string): string {
   return REFUS_RENVOI[reason] ?? 'reprog.refus_autre';
+}
+
+/** How an article of the package had already ended when the decision came. */
+export type FinArticle = 'livree' | 'en_retour' | 'retournee' | 'perdue';
+
+/** The decider's answer on a PACKAGE: the articles the decision reached, and
+ *  each article that had already ended, with how. A single course's answer
+ *  carries neither, and stays the one sentence it always was. */
+export interface RenvoiColis {
+  readonly renvoyes: readonly string[];
+  readonly termines: readonly { readonly orderId: string; readonly fin: FinArticle }[];
+}
+
+const FINS: Record<FinArticle, string> = {
+  livree: 'reprog.renvoi_article_livre',
+  en_retour: 'reprog.renvoi_article_en_retour',
+  retournee: 'reprog.renvoi_article_rendu',
+  perdue: 'reprog.renvoi_article_perdu',
+};
+
+/** Read defensively: no `renvoyes` list means a single course (null). An
+ *  ended article with an ending this desk cannot say is dropped rather than
+ *  reported as something it is not. */
+export function renvoiColisOf(body: unknown): RenvoiColis | null {
+  const renvoyes = pick(body, 'renvoyes');
+  if (!Array.isArray(renvoyes)) return null;
+  const termines: { orderId: string; fin: FinArticle }[] = [];
+  for (const entry of array(pick(body, 'termines'))) {
+    const orderId = str(pick(entry, 'orderId'));
+    const fin = str(pick(entry, 'fin'));
+    if (orderId !== '' && Object.hasOwn(FINS, fin)) termines.push({ orderId, fin: fin as FinArticle });
+  }
+  return { renvoyes: renvoyes.map(str).filter((id) => id !== ''), termines };
+}
+
+/** The report under the decision, one line per article: what went home
+ *  first, then what had already ended — every line a catalog key. */
+export function renvoiArticles(colis: RenvoiColis): readonly { readonly orderId: string; readonly key: string }[] {
+  return [
+    ...colis.renvoyes.map((orderId) => ({ orderId, key: 'reprog.renvoi_article_part' })),
+    ...colis.termines.map(({ orderId, fin }) => ({ orderId, key: FINS[fin] })),
+  ];
 }
 
 /** The window in the founder's words: the day, then the two hours, in his

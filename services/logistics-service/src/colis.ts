@@ -71,8 +71,9 @@ export function voyageurs(
   return colis.orderIds.filter((membre) => statutFinancement(membre) !== 'cancelled');
 }
 
-/** How each order of a course ended, as custody's own wires said it. */
-export type Reglement = 'livree' | 'retournee';
+/** How each order of a course ended, as custody's own wires said it — or,
+ *  for `perdue`, as the founder's declaration custody accepted. */
+export type Reglement = 'livree' | 'retournee' | 'perdue';
 
 /** The course is over when every order it carries is delivered or home. */
 export function colisRegle(orderIds: readonly string[], reglement: Readonly<Record<string, Reglement>>): boolean {

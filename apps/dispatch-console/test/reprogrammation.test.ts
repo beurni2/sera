@@ -14,12 +14,15 @@ import {
   fixationFaite,
   raisonKey,
   refusKey,
+  renvoiArticles,
+  renvoiColisOf,
   renvoiEchoue,
   renvoiFait,
   renvoiRefusKey,
   reprogView,
   saisieKey,
 } from '../src/reprogrammation';
+import { httpCourses } from '../src/courses-port';
 import { t } from '../src/i18n';
 
 /**
@@ -236,5 +239,76 @@ describe('one fix at a time, and every outcome said per course', () => {
       expect(refusKey(gate)).toBe('reprog.refus_pas_prete');
     }
     expect(t(refusKey('reponse_sans_tache'))).toBe('Séra a refusé. Relisez le tableau.');
+  });
+});
+
+describe('a package sent home: what became of each article, and a package that may only go home', () => {
+  it('the board row of a package partly going home carries the flag only when the board says exactly true', () => {
+    const rows = aReprogrammerRows({
+      board: {
+        riders: [],
+        aReprogrammer: [
+          { orderId: 'ord-v', taskId: 'task-v', reasonCode: 'honest_absence', recordedAt: '2026-12-01T09:16:00.000Z', retourSeul: true },
+          { orderId: 'ord-w', taskId: 'task-w', reasonCode: 'honest_absence', recordedAt: '2026-12-01T09:16:00.000Z', retourSeul: 'true' },
+        ],
+      },
+    });
+    expect(rows[0]).toEqual({ orderId: 'ord-v', taskId: 'task-v', reasonCode: 'honest_absence', recordedAt: '2026-12-01T09:16:00.000Z', retourSeul: true });
+    expect(rows[1]).toEqual({ orderId: 'ord-w', taskId: 'task-w', reasonCode: 'honest_absence', recordedAt: '2026-12-01T09:16:00.000Z' });
+  });
+
+  it('the passage door refusing a package partly going home says why and points to the lever home', () => {
+    expect(refusKey('colis_en_retour')).toBe('reprog.colis_retour_seul');
+    expect(t(refusKey('colis_en_retour'))).toBe('Une partie du colis rentre déjà chez le vendeur. Renvoyez aussi le reste.');
+  });
+
+  it('a single course’s answer has no article list; a package’s answer lists what went home first, then each ending in plain words; an ending the desk cannot say is dropped, never misnamed', () => {
+    expect(renvoiColisOf({ ok: true, status: 'retour_decide', decideAt: '2026-12-01T10:00:00.000Z' })).toBeNull();
+    const colis = renvoiColisOf({
+      ok: true,
+      decideAt: '2026-12-01T10:00:00.000Z',
+      renvoyes: ['ord-b', ''],
+      termines: [
+        { orderId: 'ord-a', fin: 'livree' },
+        { orderId: 'ord-c', fin: 'en_retour' },
+        { orderId: 'ord-d', fin: 'retournee' },
+        { orderId: 'ord-e', fin: 'perdue' },
+        { orderId: 'ord-f', fin: 'failed' },
+        { orderId: '', fin: 'livree' },
+      ],
+    });
+    expect(colis).toEqual({
+      renvoyes: ['ord-b'],
+      termines: [
+        { orderId: 'ord-a', fin: 'livree' },
+        { orderId: 'ord-c', fin: 'en_retour' },
+        { orderId: 'ord-d', fin: 'retournee' },
+        { orderId: 'ord-e', fin: 'perdue' },
+      ],
+    });
+    expect(renvoiArticles(colis!).map(({ orderId, key }) => `${orderId} — ${t(key)}`)).toEqual([
+      'ord-b — Part chez le vendeur.',
+      'ord-a — Déjà livré. Il reste chez le client.',
+      'ord-c — Déjà en route vers le vendeur.',
+      'ord-d — Déjà rendu au vendeur.',
+      'ord-e — Déjà déclaré perdu.',
+    ]);
+    expect(t('reprog.renvoi_fait_colis')).toBe('Retour décidé pour les articles encore chez le coursier.');
+  });
+
+  it('the port carries the package report beside custody’s instant, and a single course’s answer exactly as before', async () => {
+    const port = (body: unknown) => httpCourses('http://logistique', 'cle', async () => Response.json(body, { status: 200 }));
+    expect(await port({ ok: true, status: 'retour_decide', decideAt: '2026-12-01T10:00:00.000Z' }).renvoyer('ord-a', 'cmd-1')).toEqual({
+      kind: 'ok',
+      value: { decideAt: '2026-12-01T10:00:00.000Z' },
+    });
+    expect(
+      await port({ ok: true, status: 'retour_decide', decideAt: '2026-12-01T10:00:00.000Z', renvoyes: ['ord-b'], termines: [{ orderId: 'ord-a', fin: 'livree' }] }).renvoyer('ord-a', 'cmd-1'),
+    ).toEqual({
+      kind: 'ok',
+      value: { decideAt: '2026-12-01T10:00:00.000Z', colis: { renvoyes: ['ord-b'], termines: [{ orderId: 'ord-a', fin: 'livree' }] } },
+    });
+    // A package answer that names no instant is still no decision.
+    expect(await port({ ok: true, renvoyes: ['ord-b'], termines: [] }).renvoyer('ord-a', 'cmd-1')).toEqual({ kind: 'refused', reason: 'reponse_sans_decision' });
   });
 });

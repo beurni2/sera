@@ -564,6 +564,13 @@ export type CustodyCommand =
       attribution: 'founder_attested' | 'rider_authenticated';
       /** The acting rider, as on `delivery_evidence`. */
       riderId?: string;
+      /**
+       * Set by THIS object, never read from a caller: the founder's return was
+       * waiting on this file when the command was built (the spine's
+       * `dispatcherReturnAwaitsOpen`). Absent on every command logged before
+       * it existed, which therefore replays exactly as it was answered.
+       */
+      dispatcherDecided?: true;
       at: string;
     }
   | {
@@ -784,7 +791,9 @@ const digestSecret = (secret: string): string => createHash('sha256').update(sec
  * so replay stays exact and the ledger records one time, not two.
  */
 function fingerprint(cmd: CustodyCommand): string {
-  const { command_id: _id, at: _at, ...content } = cmd as Record<string, unknown> & { command_id: string; at: string };
+  // `dispatcherDecided` is the object's own reading of its state, not the
+  // caller's content: a redelivery after the return opened must not be a conflict.
+  const { command_id: _id, at: _at, dispatcherDecided: _decided, ...content } = cmd as Record<string, unknown> & { command_id: string; at: string };
   return canonicalJson(content);
 }
 
@@ -1197,7 +1206,7 @@ export class CustodyDO {
         // valid rejection, or an escalated buyer-fault outcome), live and on
         // replay alike; the command carries only the seal digest and the
         // instant.
-        return spine.openReturn({ returnSealId: cmd.returnSealDigest, at: cmd.at });
+        return spine.openReturn({ returnSealId: cmd.returnSealDigest, at: cmd.at, dispatcherDecided: cmd.dispatcherDecided === true });
       // RETOUR-VIVANT-1 — pure spine calls on values stored ON the command,
       // like every arm above: the ladder's two rungs, the two-key handover,
       // the dispatcher's claim.
@@ -3392,6 +3401,7 @@ export class CustodyDO {
         returnSealDigest: digestSecret(body['returnSealId'] as string),
         attribution: returnRider !== null && returnRider !== '' ? 'rider_authenticated' : 'founder_attested',
         ...(returnRider !== null && returnRider !== '' ? { riderId: returnRider } : {}),
+        ...(this.spine.dispatcherReturnAwaitsOpen() ? { dispatcherDecided: true as const } : {}),
         // Rider-attributed: THIS Worker's clock (the ladder's law, `/door/refusal`).
         at: returnRider !== null && returnRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
@@ -3616,6 +3626,12 @@ export class CustodyDO {
       if (prior.kind === 'duplicate') return this.replayOutcome(prior.outcome, cmd);
       if (prior.kind === 'conflict') {
         return Response.json({ ok: false, reason: 'command_id_reused_with_other_content' }, { status: 409 });
+      }
+      // The decision is already on this file and still waits for the rider:
+      // a fresh attempt (its first answer was lost on the way back) is told
+      // so by state, with no new row — as `/colis/perdu` answers `deja_declare`.
+      if (this.spine.dispatcherReturnAwaitsOpen()) {
+        return Response.json({ ok: true, kind: 'return_applied', status: 'deja_applique', outcome: this.spine.currentLadderOutcome() });
       }
       if (this.tooLargeToCommit(cmd)) {
         return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });

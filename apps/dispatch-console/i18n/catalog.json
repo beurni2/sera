@@ -1278,6 +1278,48 @@
     "screenClass": "status"
   },
   {
+    "key": "reprog.renvoi_fait_colis",
+    "fr": "Retour décidé pour les articles encore chez le coursier.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "reprog.renvoi_article_part",
+    "fr": "Part chez le vendeur.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "reprog.renvoi_article_livre",
+    "fr": "Déjà livré. Il reste chez le client.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "reprog.renvoi_article_en_retour",
+    "fr": "Déjà en route vers le vendeur.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "reprog.renvoi_article_rendu",
+    "fr": "Déjà rendu au vendeur.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "reprog.renvoi_article_perdu",
+    "fr": "Déjà déclaré perdu.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "reprog.colis_retour_seul",
+    "fr": "Une partie du colis rentre déjà chez le vendeur. Renvoyez aussi le reste.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
     "key": "manifeste.titre",
     "fr": "Coursiers en course",
     "register": "neutral",

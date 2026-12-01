@@ -976,11 +976,13 @@ export class CustodySpine {
    * continuity, custodian unchanged), structured reason + faultClass=buyer
    * emitted, return flow opened.
    */
-  applyBuyerFaultRefusal(args: { returnSealId: string; at: string }):
+  applyBuyerFaultRefusal(args: { returnSealId: string; at: string }, retourDecide = false):
     | { ok: true; outcome: DeliveryOutcome; events: readonly PlatformEvent[] }
     | { ok: false; reason: SpineRefusal } {
     const outcome = this.ladderOutcome;
-    if (outcome === null || outcome.family !== 'return' || outcome.faultClass !== 'buyer') {
+    // The founder's decided return keeps the fault the ladder recorded (a
+    // provider failure stays the provider's); only `openReturn` may say so.
+    if (outcome === null || outcome.family !== 'return' || (outcome.faultClass !== 'buyer' && !retourDecide)) {
       return { ok: false, reason: 'no_buyer_fault_refusal' };
     }
     if (!this.custodyWithCourier) return { ok: false, reason: 'custody_not_with_courier' };
@@ -1024,14 +1026,42 @@ export class CustodySpine {
    * outcome cannot coexist (`recordDoorInspection` refuses once either is
    * recorded), so the order of the two tests is documentary, not load-bearing.
    */
-  openReturn(args: { returnSealId: string; at: string }):
+  openReturn(args: { returnSealId: string; at: string; dispatcherDecided?: boolean }):
     | { ok: true; events: readonly PlatformEvent[]; outcome?: DeliveryOutcome }
     | { ok: false; reason: SpineRefusal } {
     if (this.validRejection !== null) return this.openValidRejectionReturn(args);
     if (this.ladderOutcome?.family === 'return' && this.ladderOutcome.faultClass === 'buyer') {
       return this.applyBuyerFaultRefusal(args);
     }
+    /**
+     * The founder sent home a course whose fault was not the buyer's (a
+     * provider failure): the rider's seal act opens it. Only on the mark the
+     * object sets on the command when it built it (never a caller's field),
+     * AND only while that decision still waits — so a command logged before
+     * this arm existed, which carries no mark, replays as it was answered.
+     */
+    if (args.dispatcherDecided === true && this.dispatcherReturnAwaitsOpen()) {
+      return this.applyBuyerFaultRefusal(args, true);
+    }
     return { ok: false, reason: 'no_valid_rejection' };
+  }
+
+  /**
+   * The dispatcher's return (§6.5) is on this file and nothing has opened it
+   * yet: the parcel still with the courier, not delivered, not declared lost.
+   * Pure — read by the object to mark the rider's seal act, and to answer a
+   * repeated decision by state.
+   */
+  dispatcherReturnAwaitsOpen(): boolean {
+    return (
+      this.dispatcherReturnFeeWaived &&
+      this.ladderOutcome?.family === 'return' &&
+      this.validRejection === null &&
+      this.returnFlow === null &&
+      this.custodyWithCourier &&
+      !this.eligibilityEmittedForOrder.has(this.chain.order_id) &&
+      !this.lostDeclared
+    );
   }
 
   /**

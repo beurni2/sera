@@ -1676,18 +1676,27 @@ export default function App() {
       porteOuverteA.current = { orderId: dwellOrderId, passage: passageCourant, at: new Date().toISOString() };
     }
   }, [porteOuverte, dwellOrderId, passageCourant]);
+  /** The dispatcher's decision sends home every article still with her —
+   *  still on the road, not handed over nor bagged on this phone — whatever
+   *  was chosen at the door before it came (founder ruling 2026-12-01). */
+  const ordresRetour =
+    retourDecide && colis !== null
+      ? colis.articles
+          .filter((a) => a.etat === 'en_cours' && !livresLocal.includes(a.orderId) && !retourLocal.includes(a.orderId))
+          .map((a) => a.orderId)
+      : ordresEchelle;
   const sendOpenReturn = useCallback(() => {
     if (riderCode === null || liveAssignment === null || scelleRetour === null) return;
     // COLIS-FOURNISSEUR-1 — a bag going home whole (the ladder ended on
     // « return », or the dispatcher decided it): every article still in it is
     // re-sealed in the one return bag, each on its own ledger.
     const attempt = attemptFor(`return-open|${liveAssignment.orderId}|${scelleRetour}`);
-    retourEnVol.current = ordresEchelle;
+    retourEnVol.current = ordresRetour;
     runAct(setReturnOpenPhase, () =>
-      surColis(ordresEchelle, attempt, (orderId, commandId) =>
+      surColis(ordresRetour, attempt, (orderId, commandId) =>
         custodyActs.openReturn({ commandId, orderId, returnSealId: scelleRetour }, riderCode), TENU.retour),
     );
-  }, [custodyActs, riderCode, liveAssignment, scelleRetour, runAct, attemptFor, surColis, ordresEchelle]);
+  }, [custodyActs, riderCode, liveAssignment, scelleRetour, runAct, attemptFor, surColis, ordresRetour]);
 
   /**
    * ═══ COLIS-FOURNISSEUR-1 — KEEP OR REFUSE ONE ARTICLE (decision c) ═══

@@ -437,7 +437,7 @@ describe('the founder declares a parcel lost on the road — both real Workers',
     const callsBefore = shop.calls.length;
 
     const answer = await perdu(logistics, { command_id: 'perdu-livre', orderId: A, montants: [{ orderId: A, amount: 4_000 }, { orderId: B, amount: 6_000 }] });
-    expect(answer).toEqual({ status: 409, json: { ok: false, reason: 'pas_chez_le_livreur' } });
+    expect(answer).toEqual({ status: 409, json: { ok: false, reason: 'pas_chez_le_livreur', orderIds: [B] } });
     // The second article is with the buyer: the first, still in the rider's
     // bag, must not have moved either.
     expect(await custodian(custody, A)).toBe(`courier:${RIDER}`);

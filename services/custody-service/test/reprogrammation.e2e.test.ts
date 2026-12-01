@@ -266,13 +266,16 @@ describe('REPROGRAMMATION-1 — the reschedule reaches logistics, and the 2e pas
     expect(applied.status, JSON.stringify(applied.json)).toBe(200);
     expect(applied.json).toMatchObject({ ok: true, kind: 'return_applied', outcome: { family: 'return', reasonCode: 'honest_absence', faultClass: 'buyer', attempt: { number: 3 } } });
     expect(await ledgerCustodian(mf, O)).toBe(`courier:${RIDER}`);
-    // Replay by id answers the same; a fresh id finds no reschedule any more.
+    // Replay by id answers the same; a fresh id (its first answer lost on the
+    // way back) is told the decision is already on file, and writes nothing.
     const replay = await call(mf, 'POST', '/produce/return/apply', PRODUCE_KEY, { orderId: O, command_id: 'ra-1' });
     expect(replay.status).toBe(200);
     expect(replay.json).toMatchObject({ ok: true, kind: 'return_applied', duplicate: true });
     const again = await call(mf, 'POST', '/produce/return/apply', PRODUCE_KEY, { orderId: O, command_id: 'ra-2' });
-    expect(again.status).toBe(409);
-    expect(again.json).toMatchObject({ ok: false, reason: 'no_reschedule_to_return' });
+    expect(again.status).toBe(200);
+    expect(again.json).toEqual({ ok: true, kind: 'return_applied', status: 'deja_applique', outcome: applied.json['outcome'] });
+    const entries = (await call(mf, 'GET', `/ops/ledger?orderId=${O}`, OPS)).json['entries'] as Record<string, unknown>[];
+    expect(entries.filter((e) => (e['payload'] as Record<string, unknown>)['result'] === 'dispatcher_return_applied'), 'one decision on the ledger').toHaveLength(1);
     // No return wire yet: the return opens only by the rider's own seal act.
     expect(world.produce.some((p) => p.path === '/produce/retour-ouvert')).toBe(false);
 
