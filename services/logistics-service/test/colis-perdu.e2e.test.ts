@@ -426,6 +426,8 @@ describe('the founder declares a parcel lost on the road — both real Workers',
     expect(armed.status).toBe(200);
     await armed.text();
     const chain = chains[B]!;
+    // On the road, then at her door: every door act comes after the arrival.
+    for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: B, command_id: `${etape}-${B}` })).status).toBe(200);
     expect((await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: B, command_id: `e-${B}`, bundle: { taskId: chain['task_id'], packageId: chain['package_id'], custodySealId: codeScelle, artifacts: [], capturedAt: T },
     })).status).toBe(200);
@@ -456,6 +458,8 @@ describe('the founder declares a parcel lost on the road — both real Workers',
     const { code } = await colisConfie(logistics, [O], RIDER, 'pr');
     const { codeScelle, chains } = await prisEnCharge(custody, logistics, [O], code);
     const chain = chains[O]!;
+    // On the road, then at her door: every door act comes after the arrival.
+    for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: O, command_id: `${etape}-${O}` })).status).toBe(200);
     expect((await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: O, command_id: `e-${O}`, bundle: { taskId: chain['task_id'], packageId: chain['package_id'], custodySealId: codeScelle, artifacts: [], capturedAt: T },
     })).status).toBe(200);

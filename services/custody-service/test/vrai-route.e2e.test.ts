@@ -358,6 +358,9 @@ describe('PORTE-SANS-PHOTO — the door has no camera, and the buyer’s code is
     expect((await call(mf, 'POST', '/rider/custody/begin', RIDER_CODE, {
       orderId: O, command_id: 'b1', custodySealId: SEAL, sealPhotoRefs: [],
     })).status).toBe(200);
+    for (const etape of ['depart', 'arrive'] as const) {
+      expect((await call(mf, 'POST', `/rider/transit/${etape}`, RIDER_CODE, { orderId: O, command_id: `${etape}-1` })).status).toBe(200);
+    }
 
     // The bundle the app now sends at the door: bound to the chain and the
     // seal, carrying NO artifact.
@@ -403,6 +406,9 @@ describe('PORTE-SANS-PHOTO — the door has no camera, and the buyer’s code is
     expect((await call(mf, 'POST', '/rider/custody/begin', RIDER_CODE, {
       orderId: O, command_id: 'b1', custodySealId: 'SEAL-SB-TYPED', sealPhotoRefs: ['p1'],
     })).status).toBe(200);
+    for (const etape of ['depart', 'arrive'] as const) {
+      expect((await call(mf, 'POST', `/rider/transit/${etape}`, RIDER_CODE, { orderId: O, command_id: `${etape}-1` })).status).toBe(200);
+    }
     const foreign = await call(mf, 'POST', '/rider/delivery/evidence', RIDER_CODE, {
       orderId: O, command_id: 'e1',
       bundle: {

@@ -1114,7 +1114,7 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
     artifacts: [{ ref: 'photo-liv-1', sha256: 'a'.repeat(64), mimeType: 'image/jpeg' }],
     capturedAt: T,
   };
-  const received: { auth: string | null; body: Json }[] = [];
+  const received: { auth: string | null; path: string; body: Json }[] = [];
 
   it('walks the whole road on the REAL Worker\'s own doors; every refusal is BY NAME; the founder\'s door cannot drop; the eligibility event reaches the certified door with the supplier on it', async () => {
     // The receiver is a SERVICE BINDING now, exactly as the deployed wrangler
@@ -1128,13 +1128,27 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
       SHOP_ARM_SECRET: SHOP_ARM_KEY,
       SERA_RIDER_VERIFY_SECRET: VERIFY_KEY,
     }, {
+      // Shop+'s transit door answers as its storefront Worker does (shop-plus
+      // services/storefront-service/worker/index.ts, `/fulfillment/transit`
+      // from l.1439): exactly {orderId, stage: en_route|arrivee, asOf (a
+      // date)} — another key is 400 `unknown_field`, any other shape 400
+      // `malformed` — and a known order is recorded (200).
       SHOP_PROGRESS: async (request: Request) => {
         const auth = request.headers.get('Authorization');
         if (auth !== `Bearer ${SHOP_SECRET}`) {
           return Response.json({ error: 'unauthorized' }, { status: 401 });
         }
+        const path = new URL(request.url).pathname;
         const body = (await request.json().catch(() => ({}))) as Json;
-        received.push({ auth, body });
+        if (path === '/fulfillment/transit') {
+          const extra = Object.keys(body).find((k) => k !== 'orderId' && k !== 'stage' && k !== 'asOf');
+          if (extra !== undefined) return Response.json({ ok: false, reason: 'unknown_field', field: extra }, { status: 400 });
+          if (typeof body['orderId'] !== 'string' || body['orderId'] === '' || (body['stage'] !== 'en_route' && body['stage'] !== 'arrivee')
+            || typeof body['asOf'] !== 'string' || Number.isNaN(Date.parse(body['asOf']))) {
+            return Response.json({ ok: false, reason: 'malformed' }, { status: 400 });
+          }
+        }
+        received.push({ auth, path, body });
         return Response.json({ ok: true, status: 'recorded' });
       },
       LOGISTICS: async (request: Request) => {
@@ -1172,6 +1186,9 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
     });
     expect(begun.status, JSON.stringify(begun.json)).toBe(200);
     expect((await call('GET', `/ops/ledger?orderId=${D_ORDER}`, opsAuth)).json['currentCustodian']).toBe(`courier:${RIDER}`);
+    // On the road, then at her door: every door act comes after the arrival.
+    expect((await call('POST', '/rider/transit/depart', auth(RIDER_CODE), { orderId: D_ORDER, command_id: 'cmd-liv-depart' })).status).toBe(200);
+    expect((await call('POST', '/rider/transit/arrive', auth(RIDER_CODE), { orderId: D_ORDER, command_id: 'cmd-liv-arrive' })).status).toBe(200);
 
     // ── ORDER OF OPERATIONS, refused by name at every early door ───────────
     const earlyDrop = await call('POST', '/rider/delivery/drop', auth(RIDER_CODE), {
@@ -1247,11 +1264,18 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
     expect(verify.json).toMatchObject({ headMatches: true });
 
     // ── THE WIRE: the alarm delivers the ONE eligibility event ─────────────
-    for (let i = 0; i < 80 && received.length === 0; i += 1) {
+    const progres = () => received.filter((r) => r.path === '/fulfillment/progress');
+    const transit = () => received.filter((r) => r.path === '/fulfillment/transit');
+    for (let i = 0; i < 80 && (progres().length === 0 || transit().length < 2); i += 1) {
       await new Promise((r) => setTimeout(r, 250));
     }
-    expect(received.length, 'the eligibility signal must reach the Shop+ door').toBeGreaterThanOrEqual(1);
-    const wire = received[0]!;
+    await new Promise((r) => setTimeout(r, 500));
+    expect(progres().length, 'the eligibility signal reaches the Shop+ door, once').toBe(1);
+    const wire = progres()[0]!;
+    // The rider's road reached Shop+'s transit door too, each stage once, in
+    // road order. Its outbox is its own: one alarm pass sends the eligibility
+    // row before the transit rows, so nothing here orders the two wires.
+    expect(transit().map((r) => r.body['stage'])).toEqual(['en_route', 'arrivee']);
     expect(wire.auth).toBe(`Bearer ${SHOP_SECRET}`);
     expect(wire.body['name']).toBe('delivery.validated.v1');
     const payload = wire.body['payload'] as Json;

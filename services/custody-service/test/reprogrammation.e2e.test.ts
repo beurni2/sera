@@ -144,6 +144,9 @@ async function atTheDoor(mf: Miniflare, orderId: string, pickup: string, seal: s
   expect((await call(mf, 'POST', '/rider/custody/begin', RIDER_CODE, {
     orderId, command_id: `b-${orderId}`, custodySealId: seal, sealPhotoRefs: [],
   })).status).toBe(200);
+  // On the road, then at her door: every door act comes after the arrival.
+  expect((await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId, command_id: `dep-${orderId}` })).status).toBe(200);
+  expect((await call(mf, 'POST', '/rider/transit/arrive', RIDER_CODE, { orderId, command_id: `arr-${orderId}` })).status).toBe(200);
   expect((await call(mf, 'POST', '/rider/delivery/evidence', RIDER_CODE, {
     orderId, command_id: `e-${orderId}`,
     bundle: { taskId: `task-${orderId}`, packageId: `pkg-${orderId}`, custodySealId: seal, artifacts: [], capturedAt: T },

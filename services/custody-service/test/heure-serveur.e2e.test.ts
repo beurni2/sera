@@ -224,6 +224,10 @@ describe('a rider act is dated by Séra’s clock, whatever time the request car
     expectServerDated('/custody/begin', seal);
     expect(seal.events.map((e) => e['name'])).toContain('custody.transferred_to_courier.v1');
 
+    // On the road, then at her door: every door act comes after the arrival.
+    expect((await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId: O, command_id: 'dep-h1' })).status).toBe(200);
+    expect((await call(mf, 'POST', '/rider/transit/arrive', RIDER_CODE, { orderId: O, command_id: 'arr-h1' })).status).toBe(200);
+
     const evidence = await riderAct(mf, O, '/delivery/evidence', {
       command_id: 'e-h1',
       bundle: { taskId: `task-${O}`, packageId: `pkg-${O}`, custodySealId: 'SEAL-H1', artifacts: [], capturedAt: T },
@@ -270,6 +274,8 @@ describe('a rider act is dated by Séra’s clock, whatever time the request car
     expect((await call(mf, 'POST', '/rider/custody/begin', RIDER_CODE, {
       orderId: O, command_id: 'b-h2', custodySealId: 'SEAL-H2', sealPhotoRefs: [],
     })).status).toBe(200);
+    expect((await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId: O, command_id: 'dep-h2' })).status).toBe(200);
+    expect((await call(mf, 'POST', '/rider/transit/arrive', RIDER_CODE, { orderId: O, command_id: 'arr-h2' })).status).toBe(200);
 
     const inspection = await riderAct(mf, O, '/door/inspection', {
       command_id: 'i-h2', inspectionCategory: 'uncategorised_conservative',

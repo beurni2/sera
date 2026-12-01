@@ -163,6 +163,11 @@ async function r1HoldsIt(mf: Miniflare, orderId: string, pickup: string, seal: s
   const b = await acts.beginCustody({ commandId: id(`b-${orderId}`), orderId, custodySealId: seal, sealPhotoRefs: [] }, R1_CODE);
   expect(b.kind, JSON.stringify(b)).toBe('recorded');
   expect(await custodian(mf, orderId)).toBe(`courier:${R1}`);
+  // On the road, then at her door: every door act comes after the arrival.
+  const dep = await acts.depart(R1_CODE, orderId, id(`dep-${orderId}`));
+  expect(dep.kind, JSON.stringify(dep)).toBe('recorded');
+  const arr = await acts.arrive(R1_CODE, orderId, id(`arr-${orderId}`));
+  expect(arr.kind, JSON.stringify(arr)).toBe('recorded');
 }
 
 const evidenceAct = (orderId: string, commandId: string, seal: string) => ({

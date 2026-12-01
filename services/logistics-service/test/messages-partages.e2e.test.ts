@@ -333,6 +333,8 @@ async function retourEnAttente(O: string, prefix: string) {
   const b = await riderCustody(custody, '/rider/custody/begin', code, { orderId: O, command_id: `${prefix}-b`, custodySealId: sc, sealPhotoRefs: [] });
   expect(b.status, JSON.stringify(b.json)).toBe(200);
   const chain = b.json['chain'] as Json;
+  // On the road, then at her door: every door act comes after the arrival.
+  for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: O, command_id: `${etape}-${O}` })).status).toBe(200);
   const e = await riderCustody(custody, '/rider/delivery/evidence', code, {
     orderId: O, command_id: `${prefix}-e`,
     bundle: { taskId: chain['task_id'], packageId: chain['package_id'], custodySealId: sc, artifacts: [], capturedAt: T },

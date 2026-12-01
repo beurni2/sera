@@ -312,6 +312,8 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     expect(armed.status).toBe(200);
     await armed.text();
     const chain = (await moi(logistics, code))['assignment'] as Json;
+    // On the road, then at her door: every door act comes after the arrival.
+    for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: O, command_id: `${etape}-${O}` })).status).toBe(200);
     const evidence = await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: O, command_id: 'm1-e',
       bundle: { taskId: (chain['chaine'] as Json)['taskId'], packageId: PKG, custodySealId: chain['codeScelle'], artifacts: [], capturedAt: T },
@@ -467,6 +469,8 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     expect(armed.status).toBe(200);
     await armed.text();
     const chain = (await moi(logistics, code))['assignment'] as Json;
+    // On the road, then at her door: every door act comes after the arrival.
+    for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: O, command_id: `${etape}-${O}` })).status).toBe(200);
     const evidence = await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: O, command_id: 'm5-e',
       bundle: { taskId: (chain['chaine'] as Json)['taskId'], packageId: PKG, custodySealId: chain['codeScelle'], artifacts: [], capturedAt: T },
@@ -519,6 +523,8 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     expect(armed.status).toBe(200);
     await armed.text();
     const chain = (await moi(logistics, code))['assignment'] as Json;
+    // On the road, then at her door: every door act comes after the arrival.
+    for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: O, command_id: `${etape}-${O}` })).status).toBe(200);
     const evidence = await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: O, command_id: 'm6-e',
       bundle: { taskId: (chain['chaine'] as Json)['taskId'], packageId: PKG, custodySealId: chain['codeScelle'], artifacts: [], capturedAt: T },

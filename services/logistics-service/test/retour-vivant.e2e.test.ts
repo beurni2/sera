@@ -260,6 +260,8 @@ async function jusquaLaPorte(custody: Miniflare, logistics: Miniflare, orderId: 
   });
   expect(armed.status).toBe(200);
   await armed.text();
+  // On the road, then at her door: every door act comes after the arrival.
+  for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: orderId, command_id: `${etape}-${orderId}` })).status).toBe(200);
   const evidence = await riderCustody(custody, '/rider/delivery/evidence', code, {
     orderId, command_id: `${prefix}-e`,
     bundle: { taskId: chain['task_id'], packageId: chain['package_id'], custodySealId: sc, artifacts: [], capturedAt: T },

@@ -601,6 +601,9 @@ describe('a shift does not end on a course still in hand', () => {
       body: JSON.stringify({ orderId: O, command_id: 'pfl-arm-drop', kind: 'buyer_drop_code', secret: drop }),
     });
     expect(armed.status, await armed.text()).toBe(200);
+    // On the road, then at her door: every door act comes after the arrival.
+    expect((await appPorts(hold).custody.depart(code, O, id(`depart-${O}`))).kind).toBe('recorded');
+    expect((await appPorts(hold).custody.arrive(code, O, id(`arrive-${O}`))).kind).toBe('recorded');
     const evidence = await hold.custody!.dispatchFetch('http://custody/rider/delivery/evidence', {
       method: 'POST', headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ orderId: O, command_id: 'pfl-e', bundle: { taskId: (a?.['chaine'] as Json)['taskId'], packageId: `pkg-${O}`, custodySealId: a?.['codeScelle'], artifacts: [], capturedAt: T } }),

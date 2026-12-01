@@ -281,6 +281,9 @@ async function colisALaPorte(tag: string): Promise<Course> {
     const b = await ports.custody.beginCustody({ commandId: id(`b-${o}`), orderId: o, custodySealId: scelle, sealPhotoRefs: [] }, code);
     expect(b, `seal ${o}`).toMatchObject({ kind: 'recorded', body: { status: 'custody_with_courier' } });
     const chain = (b as { body: Json }).body['chain'] as Json;
+    // On the road, then at her door: every door act comes after the arrival.
+    expect((await ports.custody.depart(code, o, id(`depart-${o}`))).kind).toBe('recorded');
+    expect((await ports.custody.arrive(code, o, id(`arrive-${o}`))).kind).toBe('recorded');
     const e = await ports.custody.submitDeliveryEvidence({
       commandId: id(`e-${o}`), orderId: o, custodySealId: scelle,
       taskId: chain['task_id'] as string, packageId: chain['package_id'] as string, artifacts: [], capturedAt: T,
