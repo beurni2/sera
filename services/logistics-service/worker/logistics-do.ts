@@ -2717,7 +2717,8 @@ export class LogisticsDO {
      * GARDE-ASSIGNEE-1 — « Retirer » ENDS A COURSE LIKE EVERY OTHER ENDING
      * (a decline, a passed answer window, a take-back): the pickup code a
      * phone may hold is replaced at custody by a fresh one nobody holds,
-     * through the same producer wire (`desarmer`). An arm is a registry
+     * through the same producer wire (`desarmer`); a course that had
+     * already ended keeps the code its own ending gave. An arm is a registry
      * write, never a ledger entry. The outbox row then leaves at once when
      * custody never opened the order or already holds the fresh code, and
      * after the alarm's arm when the fresh code is still on its way — marked
@@ -2816,8 +2817,10 @@ export class LogisticsDO {
             removed.codesVerification += 1;
           }
           // Before its articles are forgotten: the replacement covers every
-          // order the course carried.
-          this.desarmer(assignment);
+          // order the course carried. A course that had already ended was
+          // replaced by its own ending, under that ending's command id; a
+          // second fresh code under the same id is refused by custody for ever.
+          if (ACTIVE_ASSIGNMENT_STATUSES.includes(assignment.status)) this.desarmer(assignment);
           delete this.colisCourses[assignment.assignmentId];
         }
         if (hasFunding) delete this.fundingFacts[orderId];

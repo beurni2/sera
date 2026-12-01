@@ -213,6 +213,16 @@ async function porteCoursier(hold: Hold, path: string, code: string, body: Json)
   return { status: res.status, json: (await res.json()) as Json };
 }
 
+/** A rider door on logistics, raw, as the wire carries it: the decline has no port in the rider app. */
+async function porteLogistique(hold: Hold, path: string, code: string, body: Json): Promise<{ status: number; json: Json }> {
+  const res = await hold.logistics!.dispatchFetch(`http://logistics${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, json: (await res.json()) as Json };
+}
+
 function appPorts(hold: Hold) {
   const viaLogistics = ((url: string, init?: RequestInit) => hold.logistics!.dispatchFetch(url, init as never)) as never;
   const viaCustody = ((url: string, init?: RequestInit) => hold.custody!.dispatchFetch(url, init as never)) as never;
@@ -467,6 +477,64 @@ describe('« Retirer » replaces the pickup code like every other ending', () =>
     await attendre(() => armeRepondu(hold, `arm-pickup-fin-${as}`, O)?.status, (s) => s === 200, 'the take-back never replaced the code');
     expect((await verifier(hold, code, O, pickup, 'libre')).kind).toBe('refused');
     expect((await registre(hold, O)).custodian).toBeNull();
+  }, LONG);
+
+  for (const fin of ['take-back', 'decline'] as const) {
+    it(`« Retirer » after a ${fin} whose fresh code custody already holds: no second code is sent, the row leaves, the first code stays refused, and a re-run finds nothing`, async () => {
+      const hold = both();
+      const O = `ord-garde-fin-${fin}`;
+      const riderId = `rider-garde-fin-${fin}`;
+      const taskId = await commande(hold, O);
+      const code = await rider(hold, riderId);
+      const as = await confier(hold, taskId, riderId, `a-fin-${fin}`);
+      await pickupArme(hold, as, [O]);
+      const premier = (JSON.parse(armeRepondu(hold, `arm-pickup-${as}`, O)!.corps) as Json)['secret'] as string;
+      if (fin === 'take-back') {
+        await accepteEtConfirme(hold, code, as, O, `fin-${fin}`);
+        expect((await ops(hold, '/ops/assignment/take-back', { command_id: 'tb-fin', assignmentId: as, custodyNotBegun: true })).json['ok']).toBe(true);
+      } else {
+        expect((await porteLogistique(hold, '/rider/assignment/decline', code, { assignmentId: as })).status).toBe(200);
+      }
+      await attendre(() => armeRepondu(hold, `arm-pickup-fin-${as}`, O)?.status, (s) => s === 200, `the ${fin} never replaced the code`);
+
+      const retire = await ops(hold, '/ops/order/retirer', { command_id: `ret-fin-${fin}`, orderId: O });
+      expect(retire.json, JSON.stringify(retire.json)).toMatchObject({ ok: true, status: 'retire' });
+      expect(outboxChaud(hold)[O], 'the ending already gave custody its fresh code: the row leaves with the order').toBeUndefined();
+      const arms = hold.appels
+        .filter((a) => a.path === '/produce/secrets/arm' && (JSON.parse(a.corps) as Json)['orderId'] === O)
+        .map((a) => [(JSON.parse(a.corps) as Json)['command_id'], a.status]);
+      expect(arms, 'the first code and its one replacement, nothing refused').toEqual([[`arm-pickup-${as}`, 200], [`arm-pickup-fin-${as}`, 200]]);
+
+      if (fin === 'take-back') expect(await verifier(hold, code, O, premier, `fin-${fin}`)).toEqual(NOT_ASSIGNED);
+      const sonde = await custodyOps(hold, '/ops/verification', {
+        orderId: O, command_id: `sonde-fin-${fin}`, riderId: 'rider-garde-sonde', presentedPickupCode: premier,
+        evidenceBundleId: `ev-sonde-fin-${fin}`, dwellSec: 150, checkResults: ALL_PASS, at: T,
+      });
+      expect(sonde.json, JSON.stringify(sonde.json)).toMatchObject({ ok: false, reason: 'pickup_code_refused' });
+      expect((await ops(hold, '/ops/order/retirer', { command_id: `ret-fin-${fin}-2`, orderId: O })).json).toEqual({ ok: true, status: 'inconnu' });
+      expect((await registre(hold, O)).custodian).toBeNull();
+    }, LONG);
+  }
+
+  it('« Retirer » while the fresh code is still on its way: a re-run in that window finds nothing and names nothing removed; once custody holds the code, the row leaves', async () => {
+    const hold = both();
+    const O = 'ord-garde-retire-tenu';
+    const taskId = await commande(hold, O);
+    const code = await rider(hold, 'rider-garde-tenu');
+    const as = await confier(hold, taskId, 'rider-garde-tenu', 'a-tenu');
+    await pickupArme(hold, as, [O]);
+    await accepteEtConfirme(hold, code, as, O, 'tenu');
+
+    const tenue = hold.retenir((path, corps) => path === '/produce/secrets/arm' && corps.includes(`"arm-pickup-fin-${as}"`));
+    expect((await ops(hold, '/ops/order/retirer', { command_id: 'ret-tenu-1', orderId: O })).json).toMatchObject({ ok: true, status: 'retire' });
+    await tenue.arrivee();
+    expect(outboxChaud(hold)[O]).toMatchObject({ phase: 'arm', retire: true, assignmentId: as });
+    expect((await ops(hold, '/ops/order/retirer', { command_id: 'ret-tenu-2', orderId: O })).json, 'a re-run while the code is on its way').toEqual({ ok: true, status: 'inconnu' });
+
+    tenue.lacher();
+    const remplace = await attendre(() => armeRepondu(hold, `arm-pickup-fin-${as}`, O), (a) => a !== undefined, 'the fresh code never reached custody');
+    expect(remplace.status).toBe(200);
+    await attendre(() => outboxChaud(hold)[O], (row) => row === undefined, 'the row stayed after custody took the fresh code');
   }, LONG);
 });
 
