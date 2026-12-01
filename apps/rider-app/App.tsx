@@ -561,6 +561,9 @@ export default function App() {
   const [livresLocal, setLivresLocal] = useState<string[]>([]);
   /** Articles this session put in the return bag (the return answered) before the session says so. */
   const [retourLocal, setRetourLocal] = useState<string[]>([]);
+  /** SAC-RETOUR-1 — the supplier confirmed once on this course: a seller key
+   *  missing after that means the bag grew and waits for his next word. */
+  const [retourDejaConfirme, setRetourDejaConfirme] = useState(false);
   /** Which articles the in-flight drop / return-open carries, read when it answers. */
   const remiseEnVol = useRef<string[]>([]);
   const retourEnVol = useRef<string[]>([]);
@@ -1051,7 +1054,13 @@ export default function App() {
     setRefusProbleme(false);
     setLivresLocal([]);
     setRetourLocal([]);
+    setRetourDejaConfirme(false);
   }, [dwellOrderId]);
+  // After the reset above, so a course that arrives already confirmed keeps its flag.
+  const retourConfirmeAt = liveAssignment?.retourConfirmeAt ?? null;
+  useEffect(() => {
+    if (retourConfirmeAt !== null) setRetourDejaConfirme(true);
+  }, [retourConfirmeAt]);
 
   /**
    * ⚠ THE THREE HALVES OF RULING ③ — LOAD, REMEMBER, FORGET.
@@ -3219,6 +3228,7 @@ export default function App() {
                                 {liveAssignment.codeRetourFournisseur === null ? (
                                   <FasoCard>
                                     <FasoStatusChip tone="info" label={t('retour.attente_vendeur')} />
+                                    {retourDejaConfirme ? <FasoBody>{t('retour.reconfirmer')}</FasoBody> : null}
                                     <FasoBody>{t('retour.next')}</FasoBody>
                                   </FasoCard>
                                 ) : (

@@ -894,6 +894,126 @@
     "screenClass": "general"
   },
   {
+    "key": "courses.refus_payee",
+    "fr": "Cette commande est payée. Elle reste sur le tableau jusqu'à la fin de sa route.",
+    "register": "money",
+    "screenClass": "status"
+  },
+  {
+    "key": "courses.refus_payee_reprendre",
+    "fr": "Pour la donner à un autre coursier, touchez « Reprendre ».",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "courses.refus_payee_attente",
+    "fr": "Elle attend un coursier : confiez-la depuis Boutik+.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "courses.refus_payee_en_route",
+    "fr": "Le coursier a le colis : il doit le livrer ou le rapporter au vendeur.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "courses.reprendre",
+    "fr": "Reprendre",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "courses.reprendre_titre",
+    "fr": "Reprendre cette course ?",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "courses.reprendre_detail",
+    "fr": "La course revient dans « à préparer ». Vous pourrez la donner à un autre coursier.",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "courses.reprendre_colis",
+    "fr": "Tous les articles de ce colis reviennent ensemble.",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "courses.reprendre_question",
+    "fr": "Le coursier a-t-il déjà pris le colis chez le vendeur ?",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "courses.reprendre_non",
+    "fr": "Non, reprendre la course",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "courses.reprendre_oui",
+    "fr": "Oui, il l'a pris",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "courses.reprendre_garde",
+    "fr": "Alors la course reste à lui. Il doit livrer le colis ou le rapporter au vendeur.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "courses.reprise_en_cours",
+    "fr": "Reprise en cours",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "courses.reprise_ok",
+    "fr": "Course reprise. Elle est de retour dans « à préparer » : confiez-la à un autre coursier depuis Boutik+.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "courses.reprise_echec",
+    "fr": "La course n'a pas pu être reprise.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "courses.reprise_verifiee",
+    "fr": "Le coursier a déjà vérifié le colis chez le vendeur. Il doit d'abord le sceller.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "courses.reprise_deja",
+    "fr": "Cette course avait déjà changé. Voici le tableau à jour.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "courses.bilan_retiree",
+    "fr": "retirée",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "courses.bilan_retirees",
+    "fr": "retirées",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "courses.bilan_restent",
+    "fr": "Toujours sur le tableau :",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
     "key": "reprog.section",
     "fr": "Prochain passage à fixer",
     "register": "neutral",

@@ -38,21 +38,30 @@ import {
 } from './rider-codes';
 import { logisticsBase, resolveRiderCodes } from './rider-codes-port';
 import {
+  REPRISE_IDLE,
   RETRAIT_IDLE,
-  aEchoue,
   annuler,
   avancer,
+  bilanKey,
   commencer,
+  commencerReprise,
   coursesView,
   demandeKey,
   demandeLigne,
   demandeToutes,
   demander,
+  demanderReprise,
   enVol,
   etatKey,
+  garderCourse,
+  refusLigne,
+  repriseAideKey,
+  repriseEchouee,
+  repriseFaite,
   retirerKey,
   terminer,
   type CoursesRead,
+  type RepriseUi,
   type RetraitUi,
   REMISE_IDLE,
   annulerRemise,
@@ -478,11 +487,23 @@ style.textContent = `
      WHISPER (the underlined secondary grammar the demo levers use) and never
      wear the filled ink of a primary action. Only the confirmation, once he
      has asked for it on purpose, is loud — and it is loud in danger, not in
-     accent, so it can never be mistaken for the assign button. */
+     accent, so it can never be mistaken for the assign button.
+     REPRENDRE-1 — « Reprendre » is live work (a paid course moving to another
+     rider), so on a row that offers it, it is the one lever in filled ink;
+     « Retirer » keeps whispering beside it. A paid order that stays is told
+     calmly, in ink, never in danger. */
   .courses-desk { display: grid; gap: var(--space-sm); }
   .courses-state { margin: 0; font-size: var(--type-body); color: var(--ink); }
   .courses-hint { margin: 0; font-size: var(--type-label); color: var(--muted); }
   .courses-notice { margin: 0; font-size: var(--type-label); color: var(--danger); }
+  .courses-notice.courses-notice-calme { color: var(--ink); font-weight: ${typo.scale.bodyStrong.wght}; }
+  .courses-notice-aide, .courses-garde { margin: 0; font-size: var(--type-label); color: var(--ink); }
+  .courses-reprise-faite, .courses-reprise-deja, .courses-bilan {
+    margin: 0; color: var(--ink); background: var(--sand); border-left: var(--hair-strong) solid var(--accent-strong);
+    padding: var(--space-xs) var(--space-sm); font-size: var(--type-body);
+  }
+  .courses-bilan { display: grid; gap: var(--space-xs); }
+  .courses-bilan-ligne { margin: 0; }
   .courses-row {
     display: grid; gap: var(--space-xs); padding: var(--space-sm) 0;
     border-bottom: var(--hair) solid var(--hairline);
@@ -493,7 +514,7 @@ style.textContent = `
     font-weight: ${typo.scale.label.wght}; letter-spacing: var(--ls-label); text-transform: uppercase;
   }
   .courses-actions { display: flex; gap: var(--space-lg); flex-wrap: wrap; padding-top: var(--space-sm); }
-  button.courses-retirer, button.courses-tout, button.courses-relire, button.courses-annuler {
+  button.courses-retirer, button.courses-tout, button.courses-relire, button.courses-annuler, button.courses-reprise-oui {
     min-height: var(--touch); border: 0; background: none; color: var(--accent-strong);
     font-size: var(--type-label); font-weight: ${typo.scale.label.wght};
     letter-spacing: var(--ls-label); text-transform: uppercase; text-decoration: underline;
@@ -502,6 +523,22 @@ style.textContent = `
   button.courses-retirer:disabled, button.courses-tout:disabled, button.courses-relire:disabled {
     color: var(--muted); cursor: not-allowed; opacity: 0.6;
   }
+  button.courses-reprendre, button.courses-reprise-non {
+    min-height: var(--touch); padding: 0 var(--space-xl); border: 0; border-radius: var(--radius-btn);
+    background: var(--ink); color: var(--on-ink); font-size: var(--type-row);
+    font-weight: ${typo.scale.title.wght}; letter-spacing: var(--ls-label); text-transform: uppercase;
+    cursor: pointer; justify-self: start;
+  }
+  button.courses-reprendre:disabled { opacity: 0.6; cursor: not-allowed; }
+  .courses-reprise {
+    border: calc(var(--hair-strong) * 2) solid var(--ink); background: var(--paper);
+    padding: var(--space-lg); display: grid; gap: var(--space-xs);
+  }
+  .courses-reprise-titre {
+    margin: 0; color: var(--ink); font-size: var(--type-title);
+    font-weight: ${typo.scale.title.wght}; letter-spacing: var(--ls-label); text-transform: uppercase;
+  }
+  .courses-reprise-question { margin: var(--space-sm) 0 0 0; font-size: var(--type-row); color: var(--ink); font-weight: ${typo.scale.bodyStrong.wght}; }
   .courses-confirme {
     border: calc(var(--hair-strong) * 2) solid var(--danger); background: var(--paper);
     padding: var(--space-lg); display: grid; gap: var(--space-xs);
@@ -1414,6 +1451,13 @@ if (app) {
    * a course that refuses is named (« cette course n'a pas pu être retirée »)
    * instead of being skipped in silence. The board is RE-READ at the end — the
    * desk never claims a removal it has not seen for itself.
+   *
+   * REPRENDRE-1 (founder, 2026-12-01): a paid order stays until its road
+   * ends, and the row says so with what to do instead. Where the course can
+   * still change hands, « Reprendre » is the row's one primary act: it asks
+   * whether the rider already has the parcel, and only « Non » sends the
+   * take-back. « Tout retirer » ends with its true count and the orders that
+   * stayed.
    */
   const coursesHeading = document.createElement('h2');
   coursesHeading.textContent = t('courses.section');
@@ -1422,6 +1466,7 @@ if (app) {
 
   let coursesRead: CoursesRead = { kind: 'loading' };
   let retrait: RetraitUi = RETRAIT_IDLE;
+  let reprise: RepriseUi = REPRISE_IDLE;
 
   const coursesPort = () => resolveCourses(opsKey ?? '');
 
@@ -1452,7 +1497,7 @@ if (app) {
     renderCourses();
     for (const appel of started.appels) {
       const answer = await coursesPort().retirer(appel.orderId, appel.colisEntier);
-      retrait = avancer(retrait, appel, answer.kind === 'ok');
+      retrait = avancer(retrait, appel, answer.kind === 'ok', answer.kind === 'ok' ? answer.value : answer.kind === 'refused' ? answer.reason : '');
       renderCourses();
       // A refused key ends the run: every remaining call would refuse too, and
       // marking them all « échoué » would blame the courses for the door.
@@ -1464,6 +1509,27 @@ if (app) {
       }
     }
     retrait = terminer(retrait);
+    await refreshCourses();
+  }
+
+  /** « Non, reprendre la course » — the founder's answer that the rider does not
+   *  have the parcel, given here and nowhere else. */
+  async function lancerReprise(): Promise<void> {
+    const started = commencerReprise(reprise);
+    if (started === null) return;
+    reprise = started.ui;
+    renderCourses();
+    const answer = await coursesPort().reprendre(started.assignmentId, true);
+    if (answer.kind === 'bad_key') {
+      reprise = repriseEchouee(reprise, started.assignmentId, '');
+      coursesRead = { kind: 'bad_key' };
+      renderCourses();
+      return;
+    }
+    reprise =
+      answer.kind === 'ok'
+        ? repriseFaite(reprise, started.orderIds)
+        : repriseEchouee(reprise, started.assignmentId, answer.kind === 'refused' ? answer.reason : '');
     await refreshCourses();
   }
 
@@ -1531,6 +1597,35 @@ if (app) {
       coursesSection.appendChild(card);
     }
 
+    // The custody question, asked in words before anything is sent.
+    const question = reprise.demande;
+    if (question !== null) {
+      const card = document.createElement('div');
+      card.className = 'courses-reprise';
+      card.append(
+        line('courses-reprise-titre', t('courses.reprendre_titre')),
+        line('courses-confirme-ligne', question.orderIds.join(' · ')),
+        line('courses-confirme-ligne', t('courses.reprendre_detail')),
+        ...(question.orderIds.length > 1 ? [line('courses-confirme-ligne', t('courses.reprendre_colis'))] : []),
+        line('courses-reprise-question', t('courses.reprendre_question')),
+      );
+      const non = document.createElement('button');
+      non.className = 'courses-reprise-non';
+      non.textContent = t('courses.reprendre_non');
+      non.addEventListener('click', () => {
+        void lancerReprise();
+      });
+      const oui = document.createElement('button');
+      oui.className = 'courses-reprise-oui';
+      oui.textContent = t('courses.reprendre_oui');
+      oui.addEventListener('click', () => {
+        reprise = garderCourse(reprise);
+        renderCourses();
+      });
+      card.append(non, oui);
+      coursesSection.appendChild(card);
+    }
+
     // The honest in-flight line — « 2 sur 5 », never a spinner that says
     // nothing about how far a destructive sweep has gone.
     const encours = retrait.encours;
@@ -1538,6 +1633,25 @@ if (app) {
       coursesSection.appendChild(
         line('courses-state', `${t('courses.en_cours')} — ${encours.faits} ${t('courses.sur')} ${encours.total}`),
       );
+    }
+    // Where the course went, said once it is true.
+    if (reprise.faite !== null) {
+      coursesSection.appendChild(line('courses-reprise-faite', `${reprise.faite.join(' · ')} — ${t('courses.reprise_ok')}`));
+    }
+    // The course had already changed: said once the re-read has landed, so « à jour » is true.
+    if (reprise.deja && coursesRead.kind === 'ok') {
+      coursesSection.appendChild(line('courses-reprise-deja', t('courses.reprise_deja')));
+    }
+    // « Tout retirer » over: the true count, and every order still on the board.
+    const bilan = retrait.bilan;
+    if (bilan !== null) {
+      const resume = document.createElement('div');
+      resume.className = 'courses-bilan';
+      resume.appendChild(line('courses-bilan-ligne', `${bilan.retirees} ${t(bilanKey(bilan.retirees))}`));
+      if (bilan.restent.length > 0) {
+        resume.appendChild(line('courses-bilan-ligne', `${t('courses.bilan_restent')} ${bilan.restent.join(' · ')}`));
+      }
+      coursesSection.appendChild(resume);
     }
 
     const view = coursesView(coursesRead);
@@ -1547,7 +1661,7 @@ if (app) {
       if (view.kind === 'failed') coursesSection.appendChild(line('courses-hint', t('courses.echec_aide')));
       if (view.kind === 'empty') coursesSection.appendChild(line('courses-hint', t('courses.vide_aide')));
     } else {
-      const bloque = enVol(retrait) || retrait.demande !== null;
+      const bloque = enVol(retrait) || retrait.demande !== null || reprise.demande !== null || reprise.enVol !== null;
       for (const course of view.courses) {
         const row = document.createElement('div');
         row.className = 'courses-row';
@@ -1561,14 +1675,41 @@ if (app) {
         }
         // A course that did NOT leave says so on its own row — never a silent
         // skip, and never a whole-desk error that hides which one survived.
-        if (aEchoue(retrait, course.orderId)) {
-          row.appendChild(line('courses-notice', t('courses.ligne_echec')));
+        // A paid one says it calmly, with what to do instead.
+        const refus = refusLigne(retrait, course);
+        if (refus !== null) {
+          row.appendChild(line(refus.aide === null ? 'courses-notice' : 'courses-notice courses-notice-calme', t(refus.notice)));
+          if (refus.aide !== null) row.appendChild(line('courses-notice-aide', t(refus.aide)));
+        }
+        const prise = course.reprise?.assignmentId;
+        const repriseRefusee = prise === undefined ? undefined : reprise.echecs[prise];
+        if (repriseRefusee !== undefined) {
+          row.appendChild(line('courses-notice courses-notice-calme', t('courses.reprise_echec')));
+          const aide = repriseAideKey(repriseRefusee);
+          if (aide !== null) row.appendChild(line('courses-notice-aide', t(aide)));
+        }
+        if (prise !== undefined && reprise.gardees.includes(prise)) {
+          row.appendChild(line('courses-garde', t('courses.reprendre_garde')));
+        }
+        if (course.reprise !== undefined) {
+          const reprendre = document.createElement('button');
+          reprendre.className = 'courses-reprendre';
+          reprendre.textContent = t(reprise.enVol === prise ? 'courses.reprise_en_cours' : 'courses.reprendre');
+          reprendre.disabled = bloque;
+          reprendre.addEventListener('click', () => {
+            // One message per row: the new question replaces the last removal's report.
+            retrait = RETRAIT_IDLE;
+            reprise = demanderReprise(reprise, course);
+            renderCourses();
+          });
+          row.appendChild(reprendre);
         }
         const retirer = document.createElement('button');
         retirer.className = 'courses-retirer';
         retirer.textContent = t(retirerKey(course));
         retirer.disabled = bloque;
         retirer.addEventListener('click', () => {
+          reprise = REPRISE_IDLE;
           retrait = demander(retrait, demandeLigne(course));
           renderCourses();
         });
@@ -1582,6 +1723,7 @@ if (app) {
       tout.textContent = t('courses.tout_retirer');
       tout.disabled = bloque;
       tout.addEventListener('click', () => {
+        reprise = REPRISE_IDLE;
         retrait = demander(retrait, demandeToutes(view.courses));
         renderCourses();
       });

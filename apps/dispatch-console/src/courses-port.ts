@@ -38,6 +38,14 @@ export interface CoursesPort {
    *  COLIS-2 — `colisEntier` asks for the whole package a rider carries; the
    *  door takes ONE article otherwise. */
   retirer(orderId: string, colisEntier?: boolean): Promise<OpsAnswer<RetraitStatus>>;
+  /**
+   * REPRENDRE-1 — take a live course back by its assignment: the order
+   * returns to « à préparer », to be given again. `custodyNotBegun` is the
+   * founder's own answer to « does the rider already have the parcel? » and
+   * has no default; the desk sets it at the one button that answers « Non ».
+   * A 200 that does not name the taken-back status is reported as a refusal.
+   */
+  reprendre(assignmentId: string, custodyNotBegun: boolean): Promise<OpsAnswer<{ readonly status: 'taken_back_by_dispatch' }>>;
   /** REPROGRAMMATION-1 — the courses custody sent back for a next passage,
    *  off the SAME board read the courses desk uses. */
   reprogrammations(): Promise<OpsAnswer<readonly ReprogRow[]>>;
@@ -100,6 +108,11 @@ function commandId(orderId: string): string {
   return `cmd-console-retirer-${orderId}-${crypto.randomUUID()}`;
 }
 
+/** The take-back door ignores the id (it answers by state); a fresh one per tap keeps every act honest. */
+function repriseCommandId(assignmentId: string): string {
+  return `cmd-console-reprendre-${assignmentId}-${crypto.randomUUID()}`;
+}
+
 /** The reprogram door's own id, minted by the DESK once per attempt: a retry
  *  of the same window rides the same id (the door replays the fix it made),
  *  a changed window is a new act. */
@@ -139,6 +152,12 @@ function remiseStatusOf(body: unknown): { readonly status: 'debloque' | 'pas_blo
 function decideAtOf(body: unknown): { decideAt: string } | null {
   const decideAt = body !== null && typeof body === 'object' ? (body as Record<string, unknown>)['decideAt'] : null;
   return typeof decideAt === 'string' && decideAt !== '' ? { decideAt } : null;
+}
+
+function repriseOf(body: unknown): { readonly status: 'taken_back_by_dispatch' } | null {
+  const assignment = body !== null && typeof body === 'object' ? (body as Record<string, unknown>)['assignment'] : null;
+  const status = assignment !== null && typeof assignment === 'object' ? (assignment as Record<string, unknown>)['status'] : null;
+  return status === 'taken_back_by_dispatch' ? { status } : null;
 }
 
 /** The door's own two answers, and nothing invented for a third. */
@@ -191,6 +210,16 @@ export function httpCourses(
       // one would tell the founder a course left the board when it may still
       // be there — and the very next board read is what he would then
       // disbelieve. It is reported as a refusal, by name.
+      if (answer.value === null) return { kind: 'refused', reason: 'reponse_sans_statut' };
+      return { kind: 'ok', value: answer.value };
+    },
+    async reprendre(assignmentId: string, custodyNotBegun: boolean): Promise<OpsAnswer<{ readonly status: 'taken_back_by_dispatch' }>> {
+      const answer = await call(
+        '/ops/assignment/take-back',
+        { method: 'POST', body: JSON.stringify({ command_id: repriseCommandId(assignmentId), assignmentId, custodyNotBegun }) },
+        repriseOf,
+      );
+      if (answer.kind !== 'ok') return answer;
       if (answer.value === null) return { kind: 'refused', reason: 'reponse_sans_statut' };
       return { kind: 'ok', value: answer.value };
     },
@@ -257,7 +286,7 @@ function finDeServiceOf(body: unknown): { readonly status: string; readonly pack
 export function unwiredCourses(): CoursesPort {
   const no = async (): Promise<OpsAnswer<never>> => ({ kind: 'unreachable' });
   return {
-    board: no, retirer: no, reprogrammations: no, reprogrammer: no, deuxiemesPassages: no, renvoyer: no, manifestes: no, autoriserFinDeService: no,
+    board: no, retirer: no, reprendre: no, reprogrammations: no, reprogrammer: no, deuxiemesPassages: no, renvoyer: no, manifestes: no, autoriserFinDeService: no,
     codesBloques: no, debloquer: no,
   };
 }

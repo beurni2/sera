@@ -58,7 +58,7 @@ afterAll(() => {
  * revoked code, and can be made to fail or go silent. A mock that answered
  * `{ok:true}` to anything would make this wire look healthier than it is.
  */
-function logisticsStub(opts: { known: Map<string, string>; mode?: 'ok' | 'throw' | 'ok-but-nameless' }) {
+function logisticsStub(opts: { known: Map<string, string>; mode?: 'ok' | 'throw' | 'ok-but-nameless' | 'another-rider-on-the-course-ask' }) {
   return async (request: Request): Promise<Response> => {
     if (opts.mode === 'throw') throw new Error('logistics unreachable');
     const auth = request.headers.get('Authorization') ?? '';
@@ -72,7 +72,12 @@ function logisticsStub(opts: { known: Map<string, string>; mode?: 'ok' | 'throw'
     // The « ok but nameless » arm: a directory that answers without naming a
     // usable rider. Custody must treat that as a refusal, not a pass.
     if (opts.mode === 'ok-but-nameless') return Response.json({ ok: true });
-    return Response.json({ ok: true, riderId });
+    // The course ask answering for a rider other than the one the code named a moment ago.
+    if (opts.mode === 'another-rider-on-the-course-ask' && body?.['orderId'] !== undefined) {
+      return Response.json({ ok: true, riderId: 'rider-real-0002', courseAcceptee: true });
+    }
+    // As logistics-do.ts answers: the course question only when an order is named. The one rider here holds the course.
+    return Response.json(body?.['orderId'] === undefined ? { ok: true, riderId } : { ok: true, riderId, courseAcceptee: true });
   };
 }
 
@@ -249,6 +254,19 @@ describe('the rider takes custody with his own code', () => {
       orderId: ORDER, command_id: 'begin-nameless', custodySealId: SEAL_CODE, sealPhotoRefs: ['s.jpg'],
     });
     expect(res.status).toBe(401);
+    expect(String((await call(mf, 'GET', `/ops/ledger?orderId=${ORDER}`, OPS)).json['currentCustodian'] ?? ''))
+      .not.toContain('courier');
+    await mf.dispose();
+  });
+
+  it('a course answer naming another rider than the code did is a refusal: the uniform 401, nothing written', async () => {
+    const dir = freshDir('other-rider');
+    const mf = boot(dir, logisticsStub({ known: known(), mode: 'another-rider-on-the-course-ask' }));
+    await readyForSeal(mf);
+    const res = await call(mf, 'POST', '/rider/custody/begin', RIDER_CODE, {
+      orderId: ORDER, command_id: 'begin-other-rider', custodySealId: SEAL_CODE, sealPhotoRefs: ['s.jpg'],
+    });
+    expect(res).toEqual({ status: 401, json: { error: 'unauthorized' } });
     expect(String((await call(mf, 'GET', `/ops/ledger?orderId=${ORDER}`, OPS)).json['currentCustodian'] ?? ''))
       .not.toContain('courier');
     await mf.dispose();

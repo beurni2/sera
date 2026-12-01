@@ -33,6 +33,11 @@ export interface CourseRow {
   /** COLIS-2 — every article of the package this order travels in, in the
    *  package's own order, when it travels with others. */
   readonly colis?: readonly string[] | undefined;
+  /** REPRENDRE-1 — the live course the founder may take back, by its
+   *  assignment. Present only while its rider's manifest on the board still
+   *  has the stop at the stall: the board derives that stop only when
+   *  custody, as last heard, places none of the course's articles with him. */
+  readonly reprise?: { readonly assignmentId: string } | undefined;
 }
 
 /**
@@ -71,19 +76,29 @@ export function boardCourses(body: unknown): readonly CourseRow[] {
     }
   }
   const enCourse = pick(board, 'colisEnCourse');
+  const manifestes = pick(board, 'manifestes');
+  // No manifest for the rider, no offer: a course is never offered back on a guess.
+  const reprenable = (riderId: string, assignmentId: string): boolean =>
+    riderId !== '' &&
+    assignmentId !== '' &&
+    array(pick(pick(manifestes, riderId), 'stops')).some(
+      (stop) => str(pick(stop, 'kind')) === 'ramassage' && str(pick(stop, 'assignmentId')) === assignmentId,
+    );
   // Assignments win the state: « confiée à Boss » is what he needs to read
   // before retiring, and it is the stronger fact about the same order.
   for (const entry of array(pick(board, 'assignments'))) {
     const orderId = str(pick(entry, 'orderId'));
     if (orderId === '') continue;
     const riderId = str(pick(entry, 'riderId'));
-    const colis = articles(pick(pick(enCourse, str(pick(entry, 'assignmentId'))), 'orderIds'), orderId);
+    const assignmentId = str(pick(entry, 'assignmentId'));
+    const colis = articles(pick(pick(enCourse, assignmentId), 'orderIds'), orderId);
     for (const id of colis ?? [orderId]) {
       rows.set(id, {
         orderId: id,
         etat: 'confiee',
         ...(riderId === '' ? {} : { riderName: riders.get(riderId) ?? riderId }),
         ...(colis === undefined ? {} : { colis }),
+        ...(reprenable(riderId, assignmentId) ? { reprise: { assignmentId } } : {}),
       });
     }
   }
@@ -210,16 +225,27 @@ export interface RetraitUi {
   readonly encours: { readonly total: number; readonly faits: number } | null;
   /** Orders whose retire did NOT happen, named. Never a silent skip. */
   readonly echecs: readonly string[];
+  /** REPRENDRE-1 — why each of them stayed, as the door said it ('' when it did not answer). */
+  readonly raisons: Readonly<Record<string, string>>;
+  /** Rows the door actually removed in this run (`retire`; an `inconnu` was already gone). */
+  readonly retirees: number;
+  /** The run is « Tout retirer ». */
+  readonly tout: boolean;
+  /** « Tout retirer » over: how many left, and which are still on the board. */
+  readonly bilan: { readonly retirees: number; readonly restent: readonly string[] } | null;
 }
 
-export const RETRAIT_IDLE: RetraitUi = { demande: null, encours: null, echecs: [] };
+export const RETRAIT_IDLE: RetraitUi = { demande: null, encours: null, echecs: [], raisons: {}, retirees: 0, tout: false, bilan: null };
+
+/** The door's refusal for a paid order whose road has not ended. */
+export const REFUS_PAYEE = 'commande_payee_en_cours';
 
 /** Ask. Refused while anything is in flight — a second sweep over rows the
  *  first is still removing would double-count its own progress. */
 export function demander(ui: RetraitUi, demande: RetraitDemande): RetraitUi {
   if (ui.encours !== null) return ui;
   if (demande.appels.length === 0) return ui;
-  return { demande, encours: null, echecs: [] };
+  return { ...RETRAIT_IDLE, demande };
 }
 
 export function annuler(ui: RetraitUi): RetraitUi {
@@ -232,26 +258,55 @@ export function commencer(ui: RetraitUi): { ui: RetraitUi; appels: readonly Appe
   if (ui.demande === null || ui.encours !== null) return null;
   const appels = ui.demande.appels;
   return {
-    ui: { demande: null, encours: { total: appels.length, faits: 0 }, echecs: [] },
+    ui: { ...RETRAIT_IDLE, encours: { total: appels.length, faits: 0 }, tout: ui.demande.kind === 'toutes' },
     appels,
   };
 }
 
 /** One call answered. A refusal is RECORDED against every row it was for, and
  *  the sweep carries on: the founder must see which ones survived, not lose
- *  the whole run to one. */
-export function avancer(ui: RetraitUi, appel: Appel, ok: boolean): RetraitUi {
+ *  the whole run to one. `reponse` is what the door said: its status when it
+ *  answered yes, its reason when it answered no. */
+export function avancer(ui: RetraitUi, appel: Appel, ok: boolean, reponse = ''): RetraitUi {
   if (ui.encours === null) return ui;
   return {
+    ...ui,
     demande: null,
     encours: { total: ui.encours.total, faits: ui.encours.faits + 1 },
     echecs: ok ? ui.echecs : [...ui.echecs, ...appel.articles],
+    raisons: ok ? ui.raisons : { ...ui.raisons, ...Object.fromEntries(appel.articles.map((id) => [id, reponse])) },
+    retirees: ok && reponse === 'retire' ? ui.retirees + appel.articles.length : ui.retirees,
   };
 }
 
-/** The run is over. The failures STAY on screen — that is the whole report. */
+/** The run is over. The failures STAY on screen — that is the whole report —
+ *  and « Tout retirer » ends with its true count and the orders that stayed. */
 export function terminer(ui: RetraitUi): RetraitUi {
-  return { demande: null, encours: null, echecs: ui.echecs };
+  return {
+    ...ui,
+    demande: null,
+    encours: null,
+    bilan: ui.tout && ui.encours !== null ? { retirees: ui.retirees, restent: ui.echecs } : ui.bilan,
+  };
+}
+
+/** The catalog keys of a row that did not leave: what happened, and — for a
+ *  paid order — what to do instead, chosen by where the course stands now. */
+export function refusLigne(ui: RetraitUi, row: CourseRow): { readonly notice: string; readonly aide: string | null } | null {
+  if (!aEchoue(ui, row.orderId)) return null;
+  if (ui.raisons[row.orderId] !== REFUS_PAYEE) return { notice: 'courses.ligne_echec', aide: null };
+  const aide =
+    row.reprise !== undefined
+      ? 'courses.refus_payee_reprendre'
+      : row.etat === 'attente'
+        ? 'courses.refus_payee_attente'
+        : 'courses.refus_payee_en_route';
+  return { notice: 'courses.refus_payee', aide };
+}
+
+/** The summary's count word, French-plural (0 and 1 take the singular). */
+export function bilanKey(retirees: number): string {
+  return retirees > 1 ? 'courses.bilan_retirees' : 'courses.bilan_retiree';
 }
 
 export function aEchoue(ui: RetraitUi, orderId: string): boolean {
@@ -273,6 +328,80 @@ export function demandeKey(demande: RetraitDemande): string {
 /** The row's lever label: a package in a rider's hands says it goes whole. */
 export function retirerKey(row: CourseRow): string {
   return colisEnMains(row) ? 'courses.retirer_colis' : 'courses.retirer';
+}
+
+/**
+ * ═══ REPRENDRE-1 — « Reprendre »: the founder takes a course back ═══
+ *
+ * Founder (2026-12-01): « Séra's board gets « Reprendre » to take a course
+ * back and give it again. » Never one tap: the row ASKS whether the rider
+ * already has the parcel, and only « Non, reprendre la course » sends the
+ * take-back — the door's custody bound is his answer, given at that one
+ * button. « Oui, il l'a pris » sends nothing: the course stays his, to deliver
+ * or to bring back. The whole course comes back, every article of its package.
+ */
+export interface RepriseUi {
+  /** The course whose question is on screen, and the orders it carries. */
+  readonly demande: { readonly assignmentId: string; readonly orderIds: readonly string[] } | null;
+  /** The course whose take-back is on the wire. */
+  readonly enVol: string | null;
+  /** The orders of the course last taken back, named on the desk. */
+  readonly faite: readonly string[] | null;
+  /** Courses he said the rider already has. */
+  readonly gardees: readonly string[];
+  /** A refused take-back's reason, per course ('' when the door did not answer). */
+  readonly echecs: Readonly<Record<string, string>>;
+  /** The course had already changed (ended, or no longer known): its row left
+   *  with the re-read, so the desk says so once — never a silent vanish. */
+  readonly deja: boolean;
+}
+
+export const REPRISE_IDLE: RepriseUi = { demande: null, enVol: null, faite: null, gardees: [], echecs: {}, deja: false };
+
+/** Ask — only on a row the board offers back, and never while one is on the wire. */
+export function demanderReprise(ui: RepriseUi, row: CourseRow): RepriseUi {
+  if (ui.enVol !== null || row.reprise === undefined) return ui;
+  const assignmentId = row.reprise.assignmentId;
+  const { [assignmentId]: _vu, ...echecs } = ui.echecs;
+  return {
+    demande: { assignmentId, orderIds: row.colis ?? [row.orderId] },
+    enVol: null,
+    faite: null,
+    gardees: ui.gardees.filter((id) => id !== assignmentId),
+    echecs,
+    deja: false,
+  };
+}
+
+/** « Oui, il l'a pris »: nothing is sent. */
+export function garderCourse(ui: RepriseUi): RepriseUi {
+  if (ui.demande === null) return ui;
+  return { ...ui, demande: null, gardees: [...ui.gardees, ui.demande.assignmentId] };
+}
+
+/** « Non, reprendre la course »: the one send, from an open question. */
+export function commencerReprise(ui: RepriseUi): { readonly ui: RepriseUi; readonly assignmentId: string; readonly orderIds: readonly string[] } | null {
+  if (ui.demande === null || ui.enVol !== null) return null;
+  const { assignmentId, orderIds } = ui.demande;
+  return { ui: { ...ui, demande: null, enVol: assignmentId }, assignmentId, orderIds };
+}
+
+export function repriseFaite(ui: RepriseUi, orderIds: readonly string[]): RepriseUi {
+  return { ...ui, enVol: null, faite: orderIds };
+}
+
+export function repriseEchouee(ui: RepriseUi, assignmentId: string, raison: string): RepriseUi {
+  if (raison === 'not_active' || raison === 'unknown_assignment') return { ...ui, enVol: null, deja: true };
+  return { ...ui, enVol: null, echecs: { ...ui.echecs, [assignmentId]: raison } };
+}
+
+/** What to do after a refused take-back, or null when the sentence says enough. */
+export function repriseAideKey(raison: string): string | null {
+  if (raison === 'pickup_verified_not_sealed') return 'courses.reprise_verifiee';
+  // Custody did not answer the door's read: nothing moved, so he tries again.
+  if (raison === 'custody_unverifiable') return 'courses.echec_aide';
+  if (raison === '') return 'courses.echec_aide';
+  return null;
 }
 
 /**

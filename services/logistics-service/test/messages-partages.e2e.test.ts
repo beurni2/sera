@@ -6,6 +6,7 @@ import {
   CodeCheckAskV1Schema,
   FundingMessageV1Schema,
   ReadinessMessageV1Schema,
+  ReturnCheckAnswerV1Schema,
 } from '@platform/contracts';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -32,7 +33,8 @@ import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSessi
  *   · READ — `/intake/ramassage/verify` and `/intake/retour/verify` (Boutik+)
  *     read the canon ask; a refused ask confirms nothing, asked of the rider's
  *     own `/rider/moi`.
- *   · SENT — their answers are the canon `CodeCheckAnswerV1`, both verdicts.
+ *   · SENT — the ramassage door answers the canon `CodeCheckAnswerV1`, the
+ *     return door the canon `ReturnCheckAnswerV1` (canon 3.31.0), both verdicts.
  *   · KEPT — every hand check still answers first, exactly as before.
  */
 
@@ -411,16 +413,18 @@ describe("the supplier's code checks — the answer is SENT in the canon shape",
     expect(CodeCheckAnswerV1Schema.safeParse({ ...vrai.json, riderId: 'x' }).success).toBe(false);
   }, 120_000);
 
-  it('retour: both verdicts come back as exactly CodeCheckAnswerV1', async () => {
+  it('retour: both verdicts come back as exactly ReturnCheckAnswerV1', async () => {
     const O = 'ord-mp-retour-dit';
     const { logistics, code, codeRetour } = await retourEnAttente(O, 'mptd');
     const faux = await porte(logistics, '/intake/retour/verify', INTAKE, CodeCheckAskV1Schema.parse({ command_id: 'mptd-sv1', orderId: O, code: 'ZZZ-ZZZ' }));
     expect(faux.status).toBe(200);
-    estLaReponseCanon(faux.json, 'non_confirme');
+    expect(ReturnCheckAnswerV1Schema.safeParse(faux.json).success, JSON.stringify(faux.json)).toBe(true);
+    expect(faux.json).toEqual({ ok: true, verdict: 'non_confirme' });
     const vrai = await porte(logistics, '/intake/retour/verify', INTAKE, CodeCheckAskV1Schema.parse({ command_id: 'mptd-sv2', orderId: O, code: codeRetour }));
     expect(vrai.status).toBe(200);
-    estLaReponseCanon(vrai.json, 'confirme');
+    expect(ReturnCheckAnswerV1Schema.safeParse(vrai.json).success, JSON.stringify(vrai.json)).toBe(true);
+    expect(vrai.json).toEqual({ ok: true, verdict: 'confirme', orderIds: [O] });
     expect(typeof (await moiAssignment(logistics, code))['retourConfirmeAt']).toBe('string');
-    expect(CodeCheckAnswerV1Schema.safeParse({ ...vrai.json, supplierRef: 'x' }).success).toBe(false);
+    expect(ReturnCheckAnswerV1Schema.safeParse({ ...vrai.json, supplierRef: 'x' }).success).toBe(false);
   }, 120_000);
 });

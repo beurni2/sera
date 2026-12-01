@@ -379,7 +379,14 @@ describe('the buyer\'s code locks after five wrong tries, and the founder unlock
     if (quiet.answer.kind !== 'ok') return;
     expect(quiet.answer.value.rows.flatMap((r) => r.orderIds)).toEqual(allIds.slice(0, 30));
 
-    // One read failing, under the budget: the list is partial too.
+    // One read failing, under the budget: the list is partial too. Two bags
+    // leave the board first; a paid order stays until its road ends
+    // (REPRENDRE-1), so Shop+ cancels their articles.
+    for (const p of [3, 2]) {
+      for (let i = 0; i < 10; i += 1) {
+        await intake(logistics, '/intake/funding', { orderId: `ord-cap-${p}-${i}`, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
+      }
+    }
     await ops(logistics, '/ops/order/retirer', { command_id: 'cap-r3', orderId: 'ord-cap-3-0', colisEntier: true });
     await ops(logistics, '/ops/order/retirer', { command_id: 'cap-r2', orderId: 'ord-cap-2-0', colisEntier: true });
     failOne = 'ord-cap-1-4';

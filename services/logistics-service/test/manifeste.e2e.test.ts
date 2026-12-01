@@ -405,7 +405,18 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     await custodyAuCoursier(custody, logistics, O, code, 'm4');
     expect(await custodian(custody, O)).toBe(`courier:${RIDER}`);
 
-    // The desk RETIRES the order: book, queue, lease and witness forget it together.
+    // REPRENDRE-1 — a paid order on the road stays: refused by name, and the
+    // board and his manifest still carry the sealed package on its way to the buyer.
+    expect(await desk(logistics).retirer(O)).toEqual({ kind: 'refused', reason: 'commande_payee_en_cours' });
+    expect((await moi(logistics, code))['assignment']).not.toBeNull();
+    const garde = (await moi(logistics, code))['manifest'] as Json;
+    expect(garde).toMatchObject({ status: 'active', custodyInventory: [PKG], currentStop: { kind: 'livraison', orderId: O } });
+    const tableau = (await ops(logistics, '/ops/board'))['board'] as Json;
+    expect((tableau['assignments'] as Json[]).map((a) => a['orderId'])).toEqual([O]);
+    expect(tableau['manifestes']).toHaveProperty([RIDER]);
+
+    // Once Shop+ cancels, the desk RETIRES the order: book, queue, lease and witness forget it together.
+    await intake(logistics, '/intake/funding', { orderId: O, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
     const retired = await ops(logistics, '/ops/order/retirer', { command_id: 'm4-ret', orderId: O });
     expect(retired['ok'], JSON.stringify(retired)).toBe(true);
     expect((await moi(logistics, code))['assignment']).toBeNull();

@@ -195,6 +195,8 @@ describe('RETIRER-COURSIER — the founder removes a rider, and custody refuses 
     expect((await ops(mf, '/ops/assign', { command_id: 'ba-assign', taskId, riderId: 'rider-balaye' }))['ok']).toBe(true);
     expect((await opsRaw(mf, '/ops/riders/remove', RETRAIT('rider-balaye'))).status).toBe(409);
 
+    // A paid order stays until its road ends (REPRENDRE-1): this one leaves because Shop+ cancelled it.
+    await intake(mf, '/intake/funding', { orderId: 'ord-balaye', status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
     const purge = await ops(mf, '/ops/order/retirer', { command_id: 'ba-purge', orderId: 'ord-balaye' });
     expect((purge['removed'] as Json)['assignments'], 'the sweep must really have taken the assignment row').toBe(1);
 

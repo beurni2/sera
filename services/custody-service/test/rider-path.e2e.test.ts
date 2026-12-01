@@ -187,8 +187,9 @@ function boot(): Miniflare {
           return Response.json({ error: 'unauthorized' }, { status: 401 });
         }
         const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+        // As logistics-do.ts answers: the course question only when an order is named. The one rider here holds the course.
         return String(body?.['code'] ?? '') === RIDER_CODE
-          ? Response.json({ ok: true, riderId: RIDER })
+          ? Response.json(body?.['orderId'] === undefined ? { ok: true, riderId: RIDER } : { ok: true, riderId: RIDER, courseAcceptee: true })
           : Response.json({ error: 'unauthorized' }, { status: 401 });
       },
     },
@@ -312,8 +313,9 @@ describe('⚠ THE RIDER TAKES CUSTODY — the app’s own ports, the real Worker
             return Response.json({ error: 'unauthorized' }, { status: 401 });
           }
           const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+          // As logistics-do.ts answers: the course question only when an order is named. The one rider here holds the course.
           return String(body?.['code'] ?? '') === RIDER_CODE
-            ? Response.json({ ok: true, riderId: RIDER })
+            ? Response.json(body?.['orderId'] === undefined ? { ok: true, riderId: RIDER } : { ok: true, riderId: RIDER, courseAcceptee: true })
             : Response.json({ error: 'unauthorized' }, { status: 401 });
         },
       },

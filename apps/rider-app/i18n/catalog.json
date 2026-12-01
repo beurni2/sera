@@ -1902,6 +1902,12 @@
     "screenClass": "status"
   },
   {
+    "key": "retour.reconfirmer",
+    "fr": "Un article de plus est dans le sac. Le vendeur doit confirmer votre code une nouvelle fois.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
     "key": "retour.vendeur_ok",
     "fr": "Le vendeur a confirmé. Les deux codes sont prêts.",
     "register": "neutral",

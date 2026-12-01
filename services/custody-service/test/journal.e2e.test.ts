@@ -31,7 +31,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
  *     SERA_RIDER_VERIFY_SECRET) and `unauthorized()`: a missing or wrong
  *     Bearer is the one `{ error: 'unauthorized' }` 401;
  *   · `worker/logistics-do.ts` `POST /verify/rider-code`: a known code is
- *     `{ ok: true, riderId }`, any other the same 401. `/ops/riders` takes
+ *     `{ ok: true, riderId }`, plus `courseAcceptee` when an order is named
+ *     (logistics' `garde-assignee.e2e` holds the real door to that shape),
+ *     any other the same 401. `/ops/riders` takes
  *     any non-empty trimmed rider id, so the real book can answer one the
  *     router cannot place in a header;
  *   · the object's catch-all: an internal failure is
@@ -95,11 +97,13 @@ function logistique(appels: Appel[]) {
     if (path.startsWith('/verify/')) {
       if (auth !== `Bearer ${VERIFY}`) return answer(401, { error: 'unauthorized' });
       if (request.method === 'POST' && path === '/verify/rider-code') {
-        const code = ((await request.json().catch(() => null)) as Json | null)?.['code'];
+        const body = (await request.json().catch(() => null)) as Json | null;
+        const code = body?.['code'];
         if (code === CODE_PANNE) return answer(500, { ok: false, reason: 'internal_error' });
         const riderId = typeof code === 'string' ? codes[code] : undefined;
         if (riderId === undefined) return answer(401, { error: 'unauthorized' });
-        return answer(200, { ok: true, riderId });
+        // Each known rider here holds the course of the order he acts on.
+        return answer(200, (body?.['orderId'] === undefined ? { ok: true, riderId } : { ok: true, riderId, courseAcceptee: true }));
       }
       return answer(404, { ok: false, reason: 'not_found' });
     }

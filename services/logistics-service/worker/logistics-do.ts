@@ -5,6 +5,7 @@ import {
   FundingMessageV1Schema,
   PlatformEventSchema,
   ReadinessMessageV1Schema,
+  ReturnCheckAnswerV1Schema,
 } from '@platform/contracts';
 import { createLogger, type Logger } from '@sera/observability';
 import {
@@ -368,6 +369,9 @@ interface CustodyProduceRow {
    *  under its own command id, since custody answers a reused id with the
    *  first secret's answer and would keep the old code armed. */
   armId?: string;
+  /** « Retirer » took the order off the board while its fresh code was still
+   *  on its way to custody: the row stays only until custody holds it. */
+  retire?: true;
 }
 
 interface RetourRow {
@@ -382,8 +386,15 @@ interface RetourRow {
   armes?: string[];
   codeRetour: string;
   codeFournisseur: string;
+  /**
+   * SAC-RETOUR-1 — which seller key this is: absent (0) for the bag's first,
+   * +1 each time an article joins after the supplier confirmed. Custody keeps
+   * the first answer under a command id, so each key arms under its own.
+   */
+  tourVendeur?: number;
   ouvertAt: string;
-  /** When the supplier confirmed the rider's code on his console. First-wins. */
+  /** When the supplier confirmed the rider's code on his console. First-wins
+   *  within one seller key; a later article joining clears it. */
   confirmeAt?: string;
   /** The two arms on custody: 'pending' until both answered ok. */
   armPhase: 'pending' | 'done';
@@ -1591,12 +1602,19 @@ export class LogisticsDO {
             signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
           }));
           panne = panneDe(res);
-          return res.ok;
+          if (res.ok) return true;
+          // SAC-RETOUR-1 — a key already spent on this file means its two-key
+          // handover happened (custody consumes both or neither): the article
+          // is home, and a new round's key has nothing left to open there.
+          return res.status === 409 && ((await res.json().catch(() => null)) as { reason?: unknown } | null)?.reason === 'secret_already_used';
         } catch (e) {
           panne = panneJetee(e);
           return false;
         }
       };
+      // SAC-RETOUR-1 — each seller key under its own id: custody answers a
+      // reused id with its first answer, or refuses it when the key differs.
+      const vendeur = row.tourVendeur === undefined || row.tourVendeur === 0 ? 'seller' : `seller-${row.tourVendeur}`;
       // COLIS-FOURNISSEUR-1 — the two keys go on EVERY article's own file in
       // the bag (each ledger consumes them for itself at the handover); an
       // article already armed is not asked again.
@@ -1606,7 +1624,7 @@ export class LogisticsDO {
       for (const orderId of row.orderIds ?? [row.orderId]) {
         if (armes.has(orderId)) continue;
         const rider = await arm(orderId, 'rider_return_confirmation', row.codeRetour, 'rider');
-        const seller = rider && (await arm(orderId, 'seller_return_acceptance', row.codeFournisseur, 'seller'));
+        const seller = rider && (await arm(orderId, 'seller_return_acceptance', row.codeFournisseur, vendeur));
         if (!seller) {
           enEchec = orderId;
           break;
@@ -1622,8 +1640,12 @@ export class LogisticsDO {
       const current = this.retours[assignmentId];
       // …and a row that LEFT meanwhile (its course closed and moved) stays gone.
       if (current === undefined) continue;
-      const tousArmes = (current.orderIds ?? [current.orderId]).every((id) => armes.has(id));
-      const next: RetourRow = { ...current, armes: [...armes], armRest: 'none', armAttempts: current.armAttempts + 1, armPhase: tousArmes ? 'done' : 'pending' };
+      // SAC-RETOUR-1 — an article joined after the supplier confirmed while
+      // this flush waited: what it armed carries the replaced seller key, so
+      // the new round's own list stands and every article is armed again.
+      const retenus = (current.tourVendeur ?? 0) === (row.tourVendeur ?? 0) ? armes : new Set(current.armes ?? []);
+      const tousArmes = (current.orderIds ?? [current.orderId]).every((id) => retenus.has(id));
+      const next: RetourRow = { ...current, armes: [...retenus], armRest: 'none', armAttempts: current.armAttempts + 1, armPhase: tousArmes ? 'done' : 'pending' };
       this.retours[assignmentId] = next;
       changed = true;
       if (next.armPhase !== 'done') worst = Math.max(worst, next.armAttempts);
@@ -1734,6 +1756,13 @@ export class LogisticsDO {
       // on its own, below.
       if (this.custodyOutbox[orderId] !== row) {
         replaced = true;
+        continue;
+      }
+      // A retired order's row was kept only to carry its fresh code: once
+      // custody holds it (or the old code was already spent), it leaves.
+      if (next.phase === 'done' && row.retire === true) {
+        delete this.custodyOutbox[orderId];
+        changed = true;
         continue;
       }
       next.attempts = row.attempts + 1;
@@ -2503,6 +2532,13 @@ export class LogisticsDO {
        * recovery law. Re-assign after a take-back overwrites the order's row
        * with the fresh assignment's code: custody's registry replaces an
        * unconsumed pickup code on re-arm, so the dead course's code dies.
+       *
+       * REPRENDRE-1 — the chain keeps the task of its FIRST attempt (the
+       * same rule as the reschedule, and riderView's `chaine`). An order that
+       * already has a row was opened, or may have been, under that row's
+       * task; a course given again after a take-back opens with it too, so
+       * custody answers `already_open` and the new course's code is armed.
+       * A first assign has no row and opens with its own task.
        */
       if (!outcome.duplicate) {
         this.aEcrire[`${POINTEUR_AFFECTATION}${outcome.assignment.assignmentId}`] = outcome.assignment.orderId;
@@ -2539,7 +2575,7 @@ export class LogisticsDO {
             phase: 'open',
             rest: 'none',
             attempts: 0,
-            taskId: outcome.assignment.taskId,
+            taskId: this.custodyOutbox[id]?.taskId ?? outcome.assignment.taskId,
             assignmentId: outcome.assignment.assignmentId,
             paymentMode: modesAvantHop[id] ?? this.fundingFacts[id]?.paymentMode ?? 'FULL_PREPAY',
             code: this.codesVerification[outcome.assignment.assignmentId]!.code,
@@ -2682,9 +2718,8 @@ export class LogisticsDO {
      * console that i used for the testing, remove all of them … cause i want
      * to use new products again », and, asked what Séra should clear:
      * « BOARD YES, CUSTODY NO ». So this door clears the DISPATCH board for
-     * ONE order and touches no custody record — the custody ledger is
-     * append-only proof on no console (Ten Laws #3), and nothing here can
-     * reach it.
+     * ONE order and writes nothing to the custody ledger — it is append-only
+     * proof on no console (Ten Laws #3), and nothing here can reach it.
      *
      * It also finally answers the journalled debt « the Séra dispatch board
      * does not clear on course completion »: a delivered or abandoned test
@@ -2701,9 +2736,33 @@ export class LogisticsDO {
      * its lease released at THE authority (cause 'retire' — a stranded lease
      * would leave the rider unassignable for ever, SE-I01) · the ramassage and
      * machine-pickup-code entries of those assignments · the course brief ·
-     * the custody-produce outbox row · AND BOTH PROJECTION FACTS. Without the
-     * last two the order walks straight back onto `/ops/a-preparer` as
-     * composable and the purge means nothing.
+     * the custody-produce outbox row (see below) · AND BOTH PROJECTION FACTS.
+     * Without the last two the order walks straight back onto
+     * `/ops/a-preparer` as composable and the purge means nothing.
+     *
+     * GARDE-ASSIGNEE-1 — « Retirer » ENDS A COURSE LIKE EVERY OTHER ENDING
+     * (a decline, a passed answer window, a take-back): the pickup code a
+     * phone may hold is replaced at custody by a fresh one nobody holds,
+     * through the same producer wire (`desarmer`); a course that had
+     * already ended keeps the code its own ending gave. An arm is a registry
+     * write, never a ledger entry. The outbox row then leaves at once when
+     * custody never opened the order or already holds the fresh code, and
+     * after the alarm's arm when the fresh code is still on its way — marked
+     * `retire` until then, so a re-run finds nothing and answers `inconnu`.
+     *
+     * REPRENDRE-1 — A PAID ORDER STAYS UNTIL ITS ROAD ENDS (founder,
+     * 2026-12-01: « Both boards refuse « Retirer » on a paid order until it
+     * ends. Séra's board gets « Reprendre » to take a course back and give it
+     * again. Paid test orders must finish their road. »). An order Shop+ says
+     * is funded, in either payment mode, is refused 409
+     * `commande_payee_en_cours` naming it — waiting, composed, or on a live
+     * course — until custody's wire settles it: delivered, or handed back to
+     * its supplier. A single course that ended closed itself and took its
+     * facts to its record, so the door no longer finds it (`inconnu`); an
+     * article of a package counts as ended once its own settlement is on the
+     * course. Shop+'s cancellation is not « funded »: such an order leaves as
+     * before. The way to move a paid course to another rider is the
+     * take-back above, and the order composed and given again.
      *
      * WHAT STAYS: rider registry rows, rider codes, SOS incidents, the lease
      * HISTORY (append-only, and only ACTIVE leases are ever consulted), the
@@ -2765,6 +2824,15 @@ export class LogisticsDO {
         const refus = await this.refusSiVerifieNonScelle(this.ordresDeCourse(course));
         if (refus !== null) return refus;
       }
+      // A paid order leaves only once its road has ended; nothing is written before this answer.
+      const routeOuverte = (orderId: string): boolean => {
+        const course = this.courseDe(orderId);
+        return course === undefined || this.colisCourses[course.assignmentId]?.reglement[orderId] === undefined;
+      };
+      const payees = aRetirer.filter((orderId) => this.fundingFacts[orderId]?.status === 'funded' && routeOuverte(orderId));
+      if (payees.length > 0) {
+        return Response.json({ ok: false, reason: 'commande_payee_en_cours', orderIds: payees }, { status: 409 });
+      }
       const removed = { tasks: 0, assignments: 0, leases: 0, briefs: 0, ramassage: 0, codesVerification: 0, custodyOutbox: 0, funding: 0, readiness: 0 };
       let quelqueChose = false;
       for (const orderId of aRetirer) {
@@ -2772,7 +2840,8 @@ export class LogisticsDO {
         const hasAssignment = this.book.snapshot().assignments.some(([, record]) => record.orderId === orderId);
         const hasFunding = this.fundingFacts[orderId] !== undefined;
         const hasReadiness = this.readinessFacts[orderId] !== undefined;
-        const hasOutbox = this.custodyOutbox[orderId] !== undefined;
+        // A row kept only to carry a fresh code to custody is not on the board.
+        const hasOutbox = this.custodyOutbox[orderId] !== undefined && this.custodyOutbox[orderId]!.retire !== true;
         if (!hasTask && !hasAssignment && !hasFunding && !hasReadiness && !hasOutbox) continue;
         quelqueChose = true;
         // Book + queue + lease + witness move together — the orchestrator owns
@@ -2796,9 +2865,13 @@ export class LogisticsDO {
             delete this.codesVerification[assignment.assignmentId];
             removed.codesVerification += 1;
           }
+          // Before its articles are forgotten: the replacement covers every
+          // order the course carried. A course that had already ended was
+          // replaced by its own ending, under that ending's command id; a
+          // second fresh code under the same id is refused by custody for ever.
+          if (ACTIVE_ASSIGNMENT_STATUSES.includes(assignment.status)) this.desarmer(assignment);
           delete this.colisCourses[assignment.assignmentId];
         }
-        if (hasOutbox) delete this.custodyOutbox[orderId];
         if (hasFunding) delete this.fundingFacts[orderId];
         if (hasReadiness) delete this.readinessFacts[orderId];
         removed.tasks += swept.taskIds.length;
@@ -2808,6 +2881,21 @@ export class LogisticsDO {
         removed.funding += hasFunding ? 1 : 0;
         removed.readiness += hasReadiness ? 1 : 0;
       }
+      // Only once every course is swept and its code replaced: a row custody
+      // never opened, or one already at rest, leaves now; a row whose fresh
+      // code is still on its way stays, marked, until custody holds it.
+      let enRoute = false;
+      for (const orderId of aRetirer) {
+        const row = this.custodyOutbox[orderId];
+        if (row === undefined || row.retire === true) continue;
+        if (row.phase === 'arm') {
+          this.custodyOutbox[orderId] = { ...row, retire: true };
+          enRoute = true;
+        } else {
+          delete this.custodyOutbox[orderId];
+        }
+      }
+      if (enRoute) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
       if (articleSeul) {
         // Its package-mates still name it: the membership stays, and the
         // marker says it no longer travels.
@@ -3166,9 +3254,16 @@ export class LogisticsDO {
         retour !== undefined && donne !== '' && donne === normaliseCodeRamassage(retour.codeRetour)
           ? 'confirme'
           : 'non_confirme';
-      // MESSAGES-PARTAGES-1 — the same answer check as the ramassage door, before the write.
-      const reponse = { ok: true, verdict } as const;
-      if (!CodeCheckAnswerV1Schema.safeParse(reponse).success) throw formeRefusee();
+      // SAC-RETOUR-1 (canon 3.31.0, message 10) — « confirmé » names the bag
+      // this confirmation covers: every article in it now, those already
+      // handed back included (the reader marks per order, so naming one again
+      // changes nothing); « non confirmé » names nothing. Checked against the
+      // canon shape before the write, as the ramassage door checks its own.
+      const reponse =
+        verdict === 'confirme' && retour !== undefined
+          ? { ok: true as const, verdict, orderIds: retour.orderIds ?? [retour.orderId] }
+          : { ok: true as const, verdict };
+      if (!ReturnCheckAnswerV1Schema.safeParse(reponse).success) throw formeRefusee();
       if (verdict === 'confirme' && active !== undefined && retour !== undefined && retour.confirmeAt === undefined) {
         this.retours[active.assignmentId] = { ...retour, confirmeAt: now };
         await this.state.storage.put(SNAP_RETOURS, this.retours);
@@ -3245,15 +3340,30 @@ export class LogisticsDO {
      * It returns a riderId and NOTHING ELSE — no shift, no assignment, no
      * roster row. Custody needs to know who is holding the phone; it has no
      * business knowing what else this rider is doing today.
+     *
+     * GARDE-ASSIGNEE-1 — ONE yes/no more, only when custody names an order:
+     * `courseAcceptee`, « does this rider hold THIS order's live course, and
+     * has he accepted it ». SE-I05: « Pickup also requires assigned session +
+     * `pickupVerificationCode` ». Custody asks it before the two acts that
+     * make a rider custodian. Still no assignment, no other rider, no other
+     * course: a « no » never says whose course it is.
      */
     if (request.method === 'POST' && pathname === '/verify/rider-code') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
       const presented = body?.['code'];
+      const orderId = body?.['orderId'];
+      if (orderId !== undefined && !isStr(orderId)) return malformed();
       const record = await this.resolveCode(presented);
       // The SAME uniform refusal the rider door gives, for the same reason: a
       // caller must not be able to tell « no such code » from « revoked ».
       if (record === null) return unauthorized();
-      return Response.json({ ok: true, riderId: record.riderId });
+      if (orderId === undefined) return Response.json({ ok: true, riderId: record.riderId });
+      const course = this.courseDe(orderId.trim());
+      return Response.json({
+        ok: true,
+        riderId: record.riderId,
+        courseAcceptee: course !== undefined && course.riderId === record.riderId && course.status === 'acknowledged',
+      });
     }
 
     /**
@@ -3362,7 +3472,31 @@ export class LogisticsDO {
          */
         const membres = ouvert.orderIds ?? [ouvert.orderId];
         if (membres.includes(orderId)) return Response.json({ ok: true, status: 'deja_ouvert' });
-        this.retours[active.assignmentId] = { ...ouvert, orderIds: [...membres, orderId], armPhase: 'pending' };
+        if (ouvert.confirmeAt === undefined) {
+          this.retours[active.assignmentId] = { ...ouvert, orderIds: [...membres, orderId], armPhase: 'pending' };
+        } else {
+          /**
+           * SAC-RETOUR-1 — the supplier's confirmation covered the bag as it
+           * stood (§6.5: custody moves only on HIS two-key handoff). An
+           * article joining after it waits for his next one: a fresh seller
+           * key nobody holds, armed again on every article's file (custody
+           * replaces a key not yet used; an article already handed back keeps
+           * its spent one), and the rider's session shows no seller key until
+           * the supplier confirms again. His own key does not change.
+           */
+          let codeFournisseur = mintCodeRamassage();
+          // The key his session already holds must never open the new round.
+          while (codeFournisseur === ouvert.codeFournisseur) codeFournisseur = mintCodeRamassage();
+          const { confirmeAt: _confirmationCouverte, ...sansConfirmation } = ouvert;
+          this.retours[active.assignmentId] = {
+            ...sansConfirmation,
+            orderIds: [...membres, orderId],
+            codeFournisseur,
+            tourVendeur: (ouvert.tourVendeur ?? 0) + 1,
+            armes: [],
+            armPhase: 'pending',
+          };
+        }
         this.reschedules.forgetOrder(orderId);
         await this.state.storage.put(SNAP_RETOURS, this.retours);
         if ((await this.state.storage.getAlarm()) === null) {
@@ -3469,11 +3603,30 @@ export class LogisticsDO {
        * clearing door a retire of a LIVE course. Settled by name instead:
        * the sender stops, nothing is recorded.
        */
-      if ((outcome as Record<string, unknown>)['taskId'] !== active.taskId) {
+      /**
+       * REPRENDRE-1 — A COURSE GIVEN AGAIN. After a take-back the order is
+       * composed and given again under a new task, while custody's chain
+       * keeps the task of its first attempt — and custody's outcome names
+       * that one. On the course given again, before it has any reschedule of
+       * its own (no follow-up behind it, none open), custody's word naming
+       * the chain's first task IS about the live course: it is recorded under
+       * the live course's task, so the founder's fix opens the follow-up from
+       * the task the course carries. Once a follow-up exists, the same word
+       * is a redelivery and is settled by name as above.
+       */
+      const tacheDite = (outcome as Record<string, unknown>)['taskId'];
+      const tacheChaine = this.custodyOutbox[orderId]?.taskId;
+      const redonnee =
+        tacheChaine !== undefined &&
+        tacheChaine !== active.taskId &&
+        tacheDite === tacheChaine &&
+        this.reschedules.priorTaskIdsOf(active.taskId).length === 0 &&
+        this.reschedules.openFor(orderId) === undefined;
+      if (tacheDite !== active.taskId && !redonnee) {
         return Response.json({ ok: true, status: 'tache_differente' });
       }
       if (this.reschedules.openFor(orderId) !== undefined) return Response.json({ ok: true, status: 'deja_enregistre' });
-      const recorded = this.reschedules.recordRescheduleOutcome(outcome);
+      const recorded = this.reschedules.recordRescheduleOutcome(redonnee ? { ...outcome, taskId: active.taskId } : outcome);
       if (!recorded.ok) return Response.json({ ok: false, reason: recorded.reason }, { status: 400 });
       return Response.json({ ok: true, status: 'enregistre' });
     }

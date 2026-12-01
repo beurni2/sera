@@ -3,6 +3,44 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-01 · GARDE-ASSIGNEE-1 + SAC-RETOUR-1 + REPRENDRE-1 — only the assigned rider takes a parcel; one supplier confirmation per return bag; « Retirer » keeps a paid order and « Reprendre » gives a course again · lanes S23, S24, S25 + coordinator · on the branch, NOT merged, NOT deployed
+
+**Founder.** Batch 12 « You can start next batch » (2026-12-01 05:30 UTC). His cards: « Yes, add the list » (05:55 UTC: « The return check's answer gains one list of order numbers, sent only when he confirms, nothing else. Boutik+ marks and puts back on sale exactly those articles. ») and « Refuse it, offer « Reprendre » » (05:54 UTC: « Both boards refuse « Retirer » on a paid order until it ends. Séra's board gets « Reprendre » to take a course back and give it again. Paid test orders must finish their road. »). Batch 11's « Only after your go » reading holds: this work stays on this machine until he answers the report.
+
+**Spec.** docs/Sera-Build-Spec.md l.36 SE-I04 « Every package has exactly one current custodian »; l.37 SE-I05 « Pickup also requires assigned session + pickupVerificationCode »; l.42 SE-I10 « Every failed-delivery reason produces an explicit retry/return/cancellation/support/incident behavior »; l.121 §6.5 « custody stays with courier/hub until a supplier two-key return handoff + inspection; … package never unowned ». Canon 3.31.0 message 10, ReturnCheckAnswerV1.
+
+**What changed.**
+- *Canon pin (`3fe7207`).* 3.31.0, the return check's answer with its list.
+- *GARDE-ASSIGNEE-1 (S23, `291251b` + `ade3191`).* Custody's pickup acts accept only the rider the course is assigned to. « Retirer » on a course still on the road gives the order a fresh pickup code; after a course that already ended, the code its ending gave stays.
+- *SAC-RETOUR-1 (S24, `702e744`).* An article that joins a return bag after the supplier confirmed starts a new confirmation: a fresh seller key nobody holds, the confirmation cleared, the fresh key armed on every bag article not yet handed over (an article already handed over is settled). Seller key command ids: round 0 `arm-retour-seller-<assignmentId>`, round n `arm-retour-seller-<n>-<assignmentId>`. `/intake/retour/verify` answers ReturnCheckAnswerV1: on « confirme » the whole bag in bag order, checked against the canon before it leaves; « non_confirme » bare. The rider's wait card says the supplier must confirm again (`retour.reconfirmer`).
+- *REPRENDRE-1 (S25, `d12eeed` + `ce45e79`).* `/ops/order/retirer` answers 409 `commande_payee_en_cours` with the paid orders whose road has not ended, and writes nothing (after `colis_en_course` and the checked-not-sealed refusal). The courses desk keeps the row, says why in words, and offers « Reprendre » on a course whose rider has not taken the parcel at the stall: the question comes first, `custodyNotBegun` is his answer at that one button. A course given again keeps the chain's first task on custody's file, so its pickup can be checked and sealed; a buyer-absent reschedule on that course reaches « Prochain passage à fixer » under the live course's task. « Tout retirer » ends with a true count and names the orders still on the board.
+- *Recorded answers (coordinator, `c9dd3b7`).* Pinned at canon `b1d395a`: Séra's record run, now with the take-back door.
+
+**What did not change.** No money, no canon shape beyond 3.31.0, no migration, no custody-service code in S25. The ramassage check keeps CodeCheckAnswerV1.
+
+**Evidence.** Each lane: seam tests on the real logistics and custody Workers under Miniflare with the ledger and the book asked; the rider screen and the courses desk walked on the real screens; mutations with the anchor matched once, red, restored byte for byte; coordinator re-runs and one mutation of its own per lane. **Board (coordinator, at `ce45e79`).** ALL GATES GREEN, exit 0: logistics 661, custody 435, rider-app 602, dispatch-console 110; the recorded-answers check: all seven doors given by the real Worker.
+**Verifiers (ONE pass per lane, fresh context, handled once, not re-inspected).** S23: findings fixed in `ade3191`. S24: 0 blocker, 1 should-fix (the release order, already planned: Boutik+ reads the list before Séra sends it), 3 notes journalled (a first handover try's refusal can stay on the ready view until the next press; the « one more article » line is held in memory; the fresh key is compared with the previous round's). S25: 1 blocker and 3 should-fix, fixed in `ce45e79` (a course given again reaches the reschedule desk; a refused « Reprendre » says what comes next; the board offers no « Reprendre » once the rider sealed, proven on the real board; an unfunded order is retired); notes journalled: « Retirer le colis » checks its paid articles once before it starts; a copy of custody's word while a given-again course's reschedule is open answers `tache_differente`; `src/reprogrammation.ts`'s comment on the row's task predates the course given again.
+
+**Release order.** Canon PR first (merge commit) · Boutik+ offer (reads the list, and the older answer for the typed order only) · Séra logistics · Séra custody.
+
+---
+
+## 2026-11-30 · SOS-VRAI-1 + BOITE-CLES-1 — DEPLOYED and MERGED; rider app PUBLISHED
+
+**Founder.** On the batch 11 report he wrote « Go » (2026-11-30 18:26 UTC): push, open the pull requests, wait for green, then merge and release in the reported order. Every deploy waited for his approval in the `production` environment.
+
+**Deployed from the branch at `70429b4`.**
+- logistics-deploy 48 (id 46485856585) never started: GitHub refused it before any step, « Branch "claude/project-thread-jqj97g" is not allowed to deploy to production due to environment protection rules ». The founder added the batch branch to the environment's branch list (main kept) and wrote « done » (18:51 UTC).
+- logistics-deploy 49 (id 46488901971) green: the guard passed (« release allowed — 70429b4… is the head of an open pull request into main, and ci passed on it »), every key step ran, and « PROVENANCE OK — live logistics Worker is 70429b4a12c8fd350a8ab32382e1e7e0bbde6b63 speaking canon 3.30.0. » The intake key swap still reads « TERMINÉ ». The only warning is GitHub's Node 20 notice.
+
+**Merge.** PR #17 merged as `e915a32` (merge commit, the branch shas kept). On main: ci 254 green on its first attempt · expo-preview 178 green, inside « publication », with the locked publishing tool: « Published! » on the preview branch.
+
+**Not checked.** The live service was not called from here.
+
+**Still open.** As named in the slice entry below.
+
+---
+
 ## 2026-11-30 · SOS-VRAI-1 + BOITE-CLES-1 — the SOS sheet says only what is true; an SOS raised signed out reaches Séra as an alert with no name; every key a workflow reads lives in its environment · lane S22 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** Batch 11 « go » (2026-11-30 16:13 UTC), on the plan shown to him. His cards the same minute: « Send it, coursier inconnu » (« It leaves the phone with no name. One open alert per phone, at most 20 unnamed open at once; past that the sheet says to call Séra. »), « Yes, add it » (the Expo tool locked to one version as a devDependency) and « Only after your go » (this work stays on this machine until he answers the report).
