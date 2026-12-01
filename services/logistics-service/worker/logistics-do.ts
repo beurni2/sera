@@ -892,6 +892,17 @@ export class LogisticsDO {
       },
       colis: {
         voyageurs: (orderId: string) => this.voyageursDe(orderId),
+        nommeLaCourse: (orderId: string) => {
+          const course = this.courseDe(orderId);
+          if (course === undefined || course.orderId !== orderId || this.colisCourses[course.assignmentId]?.reglement[orderId] !== 'non_enlevee') return false;
+          // Only the course's own next passage passes under that name: admitted
+          // while its reschedule is open, and checked again just before the
+          // course moves onto it, after the reschedule was consumed.
+          return (
+            this.reschedules.openFor(orderId) !== undefined ||
+            this.queue.queuedTasks().some((q) => q.orderId === orderId && this.reschedules.priorTaskIdsOf(q.task.id).includes(course.taskId))
+          );
+        },
       },
     };
   }
@@ -1077,7 +1088,7 @@ export class LogisticsDO {
    * Every settled condition answers 200 by name, the at-least-once sender's
    * law: a replay of an article already settled answers `deja_…`.
    */
-  private async reglerColis(orderId: string, kind: Exclude<Reglement, 'perdue'>, at: string): Promise<Response | null> {
+  private async reglerColis(orderId: string, kind: Exclude<Reglement, 'perdue' | 'non_enlevee'>, at: string): Promise<Response | null> {
     const entree = Object.entries(this.colisCourses)
       .filter(([, c]) => c.orderIds.includes(orderId))
       .sort(([a], [b]) => {
@@ -1089,6 +1100,8 @@ export class LogisticsDO {
     const [assignmentId, colis] = entree;
     const deja = colis.reglement[orderId];
     if (deja !== undefined) {
+      // Never picked up: it is still at its seller, and is said so — never « already returned ».
+      if (deja === 'non_enlevee') return Response.json({ ok: true, status: 'non_enlevee' });
       return Response.json({ ok: true, status: deja === 'livree' ? 'deja_livree' : 'deja_retournee' });
     }
     const record = this.book.get(assignmentId);
@@ -1339,6 +1352,7 @@ export class LogisticsDO {
     const course = archive.tete === undefined ? archive : await this.archiveDe(archive.tete);
     const colis = Object.values(course?.colisCourses ?? {}).find((c) => c.orderIds.includes(orderId));
     if (colis !== undefined && colis.reglement[orderId] !== undefined) {
+      if (colis.reglement[orderId] === 'non_enlevee') return Response.json({ ok: true, status: 'non_enlevee' });
       return Response.json({ ok: true, status: colis.reglement[orderId] === 'livree' ? 'deja_livree' : 'deja_retournee' });
     }
     const status = kind === 'livree' ? 'delivered' : 'returned';
@@ -1449,6 +1463,40 @@ export class LogisticsDO {
       return Response.json({ ok: false, reason: 'custody_begun', orderIds: commencees }, { status: 409 });
     }
     return null;
+  }
+
+  /**
+   * Is this article still at its seller? Custody's own word, read fresh: no
+   * courier ever took it under seal, no one holds it, and no check at the
+   * stall was accepted. A file custody never opened is that too. Silence, or
+   * a custody that does not say all of it, is `muet` — never read as « never
+   * picked up ».
+   */
+  private async jamaisEnleve(orderId: string): Promise<boolean | 'muet'> {
+    const custody = this.env.CUSTODY;
+    const key = this.env.SERA_PRODUCE_SECRET ?? '';
+    if (custody === undefined || key === '') return 'muet';
+    try {
+      const res = await custody.fetch(
+        new Request(`https://custody/produce/custodian?orderId=${encodeURIComponent(orderId)}`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${key}` },
+          signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
+        }),
+      );
+      const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!res.ok || body === null || body['ok'] !== true) return 'muet';
+      if (body['open'] === false) return true;
+      if (body['open'] !== true) return 'muet';
+      const verifiePar = body['pickupVerifiedBy'];
+      const scelle = body['custodyBegun'];
+      const tenu = body['currentCustodian'];
+      if (typeof scelle !== 'boolean' || !(typeof verifiePar === 'string' || verifiePar === null) || !(typeof tenu === 'string' || tenu === null)) return 'muet';
+      return !scelle && verifiePar === null && tenu === null;
+    } catch (e) {
+      journalService(orderId).warn('custody_read_failed', { ...idJournal(orderId), error: nomErreur(e) });
+      return 'muet';
+    }
   }
 
   /**
@@ -2014,11 +2062,10 @@ export class LogisticsDO {
       if (!fonds.success) return malformed(champRefuse(fonds.error.issues));
       // Before anything is read or written: a refused fact changes nothing, its package included.
       if (dateEnAvance(body['asOf'] as string)) return Response.json({ ok: false, reason: 'as_of_in_future' }, { status: 422 });
-      const fermee = await this.archiveDe(orderId);
-      if (fermee !== undefined) {
-        // A CLOSED order's facts live in its record: the same rules, the same
-        // answers, applied there — never back into the hot projections, so the
-        // order can never come back to « à préparer ».
+      // A CLOSED order's facts live in its record: the same rules, the same
+      // answers, applied there — never back into the hot projections, so the
+      // order can never come back to « à préparer ».
+      const dansLeDossier = (fermee: CourseArchive): Response => {
         if (colis !== undefined && fermee.colis !== undefined && !memeColis(colis, fermee.colis)) {
           return Response.json({ ok: false, reason: 'package_contradicts_stored' }, { status: 409 });
         }
@@ -2027,7 +2074,9 @@ export class LogisticsDO {
         if (ignoreFerme !== null) return Response.json({ ok: true, orderId, applied: false, reason: ignoreFerme });
         this.aEcrire[`${COURSE_PREFIX}${orderId}`] = { ...fermee, funding: fait, ...(fermee.colis === undefined && colis !== undefined ? { colis } : {}) } satisfies CourseArchive;
         return Response.json({ ok: true, orderId, applied: true });
-      }
+      };
+      const fermee = await this.archiveDe(orderId);
+      if (fermee !== undefined) return dansLeDossier(fermee);
       const colisConnu = this.colisDe[orderId];
       if (colis !== undefined && colisConnu !== undefined && !memeColis(colis, colisConnu)) {
         return Response.json({ ok: false, reason: 'package_contradicts_stored' }, { status: 409 });
@@ -2044,7 +2093,38 @@ export class LogisticsDO {
       // a 'cancelled' must not re-open admission (SE-I02; verifier finding).
       const ignore = financementIgnore(this.fundingFacts[orderId], incoming);
       if (ignore !== null) return Response.json({ ok: true, orderId, applied: false, reason: ignore });
+      /**
+       * An article of a package on the road that Shop+ cancels — it does so
+       * only once the rider refused it at the stall — ends « never picked
+       * up » when custody's fresh word agrees: no courier ever took it and no
+       * check at the stall was accepted. It is still at its seller, so it is
+       * neither counted on the fleet book nor sent home, and the course ends
+       * once the rest has. Custody silent: nothing is written, and Shop+
+       * sends the same fact again.
+       */
+      const course = status === 'cancelled' ? this.courseDe(orderId) : undefined;
+      const colisCourse = course === undefined ? undefined : this.colisCourses[course.assignmentId];
+      let jamaisEnleve = false;
+      if (colisCourse !== undefined && colisCourse.reglement[orderId] === undefined) {
+        const mot = await this.jamaisEnleve(orderId);
+        if (mot === 'muet') return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+        // The course closed or moved while custody answered: a closed one's
+        // record takes the fact, and no ending is written over either.
+        const memeCourse = course !== undefined && this.courseDe(orderId)?.assignmentId === course.assignmentId;
+        if (!memeCourse) {
+          const fermeeEntreTemps = await this.archiveDe(orderId);
+          if (fermeeEntreTemps !== undefined) return dansLeDossier(fermeeEntreTemps);
+        }
+        jamaisEnleve = mot && memeCourse;
+      }
       this.fundingFacts[orderId] = incoming;
+      if (jamaisEnleve && course !== undefined && colisCourse !== undefined) {
+        colisCourse.reglement[orderId] = 'non_enlevee';
+        if (colisRegle(colisCourse.orderIds, colisCourse.reglement)) {
+          const outcome = await this.fermerColis(course.orderId, colisCourse, now);
+          if (outcome.ok && !outcome.duplicate) this.archiverCourse(outcome.assignment, now);
+        }
+      }
       return Response.json({ ok: true, orderId, applied: true });
     }
     if (request.method === 'POST' && pathname === '/intake/readiness') {
@@ -2896,6 +2976,13 @@ export class LogisticsDO {
       if (payees.length > 0) {
         return Response.json({ ok: false, reason: 'commande_payee_en_cours', orderIds: payees }, { status: 409 });
       }
+      // The take-back's rule on its scope: a parcel custody says a courier took stays on its course,
+      // with its road home — custody's word read fresh, never this book's guess; nothing is written before.
+      const surLaRoute = aRetirer.filter((orderId) => this.courseDe(orderId)?.status === 'acknowledged' && routeOuverte(orderId));
+      if (surLaRoute.length > 0) {
+        const refus = await this.refusSiVerifieNonScelle(surLaRoute, true);
+        if (refus !== null) return refus;
+      }
       const removed = { tasks: 0, assignments: 0, leases: 0, briefs: 0, ramassage: 0, codesVerification: 0, custodyOutbox: 0, funding: 0, readiness: 0 };
       let quelqueChose = false;
       for (const orderId of aRetirer) {
@@ -3677,9 +3764,21 @@ export class LogisticsDO {
         // an article still on the road records it under the first order. Its
         // outcome names the package's one task (every article's chain carries
         // it), so the task check below is the same.
-        const tetePartie = !this.horsDuSac(active).includes(active.orderId);
-        if (!tetePartie || this.reschedules.openFor(active.orderId) !== undefined) {
+        if (this.reschedules.openFor(active.orderId) !== undefined) {
           return Response.json({ ok: true, status: 'colis_suit_la_tete' });
+        }
+        // A word about a passage the course has already moved past: the first
+        // article's word landed and the founder fixed the next passage, so
+        // there is nothing left for this word to wait on.
+        const tacheDuMot = (outcome as Record<string, unknown>)['taskId'];
+        if (typeof tacheDuMot === 'string' && this.reschedules.priorTaskIdsOf(active.taskId).includes(tacheDuMot)) {
+          return Response.json({ ok: true, status: 'colis_suit_la_tete' });
+        }
+        // The first article is still on the road in this book, with no word of
+        // its own yet: refused by name, so custody sends this word again once
+        // the first article's own news has landed — never dropped.
+        if (this.horsDuSac(active).includes(active.orderId)) {
+          return Response.json({ ok: false, reason: 'tete_en_route' }, { status: 409 });
         }
       }
       /**

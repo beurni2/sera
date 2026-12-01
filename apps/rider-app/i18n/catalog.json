@@ -1800,6 +1800,18 @@
     "screenClass": "label"
   },
   {
+    "key": "reschedule.retour_seul_status",
+    "fr": "Pas de nouveau passage : une partie du colis repart chez le vendeur.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "reschedule.retour_seul_note",
+    "fr": "Gardez tout le colis avec vous. Séra vous dira ici quoi faire.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
     "key": "retour.decide_titre",
     "fr": "Séra renvoie le colis au vendeur.",
     "register": "neutral",

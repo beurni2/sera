@@ -311,4 +311,19 @@ describe('a package sent home: what became of each article, and a package that m
     // A package answer that names no instant is still no decision.
     expect(await port({ ok: true, renvoyes: ['ord-b'], termines: [] }).renvoyer('ord-a', 'cmd-1')).toEqual({ kind: 'refused', reason: 'reponse_sans_decision' });
   });
+
+  it('an article the rider never took from the stall is reported through the port as staying with the seller, never dropped from the report', async () => {
+    const port = httpCourses('http://logistique', 'cle', async () =>
+      Response.json({ ok: true, status: 'retour_decide', decideAt: '2026-12-01T10:00:00.000Z', renvoyes: ['ord-b'], termines: [{ orderId: 'ord-a', fin: 'non_enlevee' }] }, { status: 200 }));
+    const answer = await port.renvoyer('ord-a', 'cmd-1');
+    expect(answer).toEqual({
+      kind: 'ok',
+      value: { decideAt: '2026-12-01T10:00:00.000Z', colis: { renvoyes: ['ord-b'], termines: [{ orderId: 'ord-a', fin: 'non_enlevee' }] } },
+    });
+    if (answer.kind !== 'ok' || answer.value.colis === undefined) return;
+    expect(renvoiArticles(answer.value.colis).map(({ orderId, key }) => `${orderId} — ${t(key)}`)).toEqual([
+      'ord-b — Part chez le vendeur.',
+      'ord-a — Resté chez le vendeur. Le coursier ne l\'a jamais pris.',
+    ]);
+  });
 });

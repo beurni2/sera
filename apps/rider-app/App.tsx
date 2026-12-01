@@ -543,8 +543,22 @@ export default function App() {
   /** REPROGRAMMATION-2 — the buyer reappeared after the window expired,
    *  before the founder fixed a passage: the rider goes back to the door
    *  road. A screen choice, never a custody claim (custody accepts the
-   *  ordinary drop right then); a relaunch simply asks again. */
+   *  ordinary drop right then — on a pay-at-door course once this visit's
+   *  accord is recorded, see `visitePorte`); a relaunch simply asks again. */
   const [clientRevenu, setClientRevenu] = useState(false);
+  /**
+   * Which door visit of this course the rider is on: 0 the first, one more
+   * each time « Le client est là » takes him back to her door, or a next
+   * passage reaches this phone while it stays open. A window that
+   * passes into a reschedule ends custody's attempt and its one inspection
+   * (custody-spine, rule 2), so on a pay-at-door course her accord is asked
+   * again — and every inspection act carries the visit in its key, because
+   * custody answers a command id it already holds with that id's recorded
+   * answer: the first visit's « yes » would come back while the ledger holds
+   * none, and her code would be refused.
+   */
+  const visitePorte = useRef(0);
+  const cleVisite = useCallback((cle: string) => (visitePorte.current === 0 ? cle : `${cle}|visite-${visitePorte.current}`), []);
   /**
    * ═══ COLIS-FOURNISSEUR-1 — THE DOOR OF A PACKAGE, ONE ARTICLE AT A TIME ═══
    *
@@ -764,6 +778,16 @@ export default function App() {
     return null;
   };
   const articlesIndecis = colis === null ? [] : colis.articles.filter((a) => choixArticle(a) === null);
+  /**
+   * Part of the package rides home — an article in the return bag or already
+   * handed back, on logistics' own word for each article (`colis.articles[].etat`,
+   * from its `colisVue`), or on this phone's own return answered before
+   * custody's message reached logistics. It is the same fact behind the desk's
+   * « retour seul » (logistics' `colisEnRetour`): no new passage is fixed over
+   * this package.
+   */
+  const colisRepartEnPartie =
+    colis !== null && colis.articles.some((a) => a.etat === 'en_retour' || a.etat === 'retournee' || retourLocal.includes(a.orderId));
   /** Kept, and not yet handed over — what the buyer's one code gives her. */
   const aRemettreIds =
     colis === null
@@ -1051,6 +1075,7 @@ export default function App() {
     setReessaiEnCours(false);
     setRefusValideOuvert(false);
     setClientRevenu(false);
+    visitePorte.current = 0;
     setLivraisonIds(null);
     setSealSaisi(null);
     setVerifyBundleId(null);
@@ -1520,7 +1545,7 @@ export default function App() {
    */
   const sendDoorInspection = useCallback(() => {
     if (riderCode === null || liveAssignment === null) return;
-    const attempt = attemptFor(`door-inspection|${liveAssignment.orderId}`);
+    const attempt = attemptFor(cleVisite(`door-inspection|${liveAssignment.orderId}`));
     // The instants are FROZEN with the attempt — custody fingerprints the
     // content, so a moving clock would turn every retry into
     // `409 command_id_reused_with_other_content` (the capturedAt law).
@@ -1547,7 +1572,7 @@ export default function App() {
         riderCode,
       ),
     );
-  }, [custodyActs, riderCode, liveAssignment, runAct, attemptFor, bornesPorte]);
+  }, [custodyActs, riderCode, liveAssignment, runAct, attemptFor, cleVisite, bornesPorte]);
 
   const sendDrop = useCallback(
     (dropCode: string) => {
@@ -1717,6 +1742,34 @@ export default function App() {
       porteOuverteA.current = { orderId: dwellOrderId, passage: passageCourant, at: new Date().toISOString() };
     }
   }, [porteOuverte, dwellOrderId, passageCourant]);
+  /**
+   * A new door visit on a pay-at-door course: custody asks THIS visit's accord
+   * before her code (the reschedule ended the attempt's inspection,
+   * custody-spine.ts:1128), so what she kept and has not yet received is shown
+   * to her again. Refused or handed over stays as is.
+   */
+  const oublierAccordsPorte = (): void => {
+    if (liveAssignment?.paymentMode !== MODE_PORTE) return;
+    if (colis === null) {
+      setInspectionPhase((p) => (inspectionIsHeld(p) ? ACT_IDLE : p));
+      return;
+    }
+    const remis = (orderId: string): boolean =>
+      livresLocal.includes(orderId) || colis.articles.some((a) => a.orderId === orderId && a.etat === 'livree');
+    setPorteColis((p) => Object.fromEntries(Object.entries(p).filter(([orderId, x]) => x.choix !== 'garde' || remis(orderId))));
+  };
+  /** The passage this course was last seen on: a higher one on the SAME order
+   *  reached this open phone (the founder fixed it) — a new door visit. After
+   *  a relaunch nothing is remembered, so nothing is held to forget. */
+  const passageDeLaPorte = useRef<{ orderId: string; passage: number } | null>(null);
+  useEffect(() => {
+    const vu = passageDeLaPorte.current;
+    passageDeLaPorte.current = dwellOrderId === null ? null : { orderId: dwellOrderId, passage: passageCourant };
+    if (vu !== null && vu.orderId === dwellOrderId && passageCourant > vu.passage) {
+      visitePorte.current += 1;
+      oublierAccordsPorte();
+    }
+  }, [dwellOrderId, passageCourant]);
   /** The dispatcher's decision sends home every article still with her —
    *  still on the road, not handed over nor bagged on this phone — whatever
    *  was chosen at the door before it came (founder ruling 2026-12-01). */
@@ -1754,7 +1807,7 @@ export default function App() {
   const garderArticle = useCallback(
     (orderId: string) => {
       if (riderCode === null) return;
-      const attempt = attemptFor(`door-inspection|${orderId}|garde`);
+      const attempt = attemptFor(cleVisite(`door-inspection|${orderId}|garde`));
       const porte = bornesPorte(attempt.id);
       const noter = (phase: ActPhase): void =>
         setPorteColis((p) => ({ ...p, [orderId]: { choix: 'garde', etape: 'inspection', phase } }));
@@ -1780,7 +1833,7 @@ export default function App() {
           () => noter({ kind: 'answered', answer: { kind: 'unreachable', reason: 'transport' } }),
         );
     },
-    [custodyActs, riderCode, attemptFor, bornesPorte],
+    [custodyActs, riderCode, attemptFor, cleVisite, bornesPorte],
   );
 
   /**
@@ -1797,7 +1850,7 @@ export default function App() {
       setRefusProbleme(false);
       const avis = motif === 'avis';
       const custodySealIntact = motif !== 'abime';
-      const attempt = attemptFor(`door-inspection|${orderId}|${avis ? 'changement-avis' : `refus-valide|${motif}`}`);
+      const attempt = attemptFor(cleVisite(`door-inspection|${orderId}|${avis ? 'changement-avis' : `refus-valide|${motif}`}`));
       const porte = bornesPorte(attempt.id);
       const noter = (etape: 'inspection' | 'retour', phase: ActPhase): void =>
         setPorteColis((p) => ({ ...p, [orderId]: { choix: 'refuse', etape, phase } }));
@@ -1836,7 +1889,7 @@ export default function App() {
         noter('retour', { kind: 'answered', answer: ouverture });
       })().catch(() => noter('inspection', { kind: 'answered', answer: { kind: 'unreachable', reason: 'transport' } }));
     },
-    [custodyActs, riderCode, attemptFor, scelleRetour, bornesPorte],
+    [custodyActs, riderCode, attemptFor, cleVisite, scelleRetour, bornesPorte],
   );
 
   /** Her refusal is on the ledger, the re-seal did not land: ONLY the re-seal
@@ -1900,7 +1953,7 @@ export default function App() {
     (custodySealIntact: boolean) => {
       if (riderCode === null || liveAssignment === null) return;
       const attempt = attemptFor(
-        `door-inspection|${liveAssignment.orderId}|refus-valide|${custodySealIntact ? 'intact' : 'abime'}`,
+        cleVisite(`door-inspection|${liveAssignment.orderId}|refus-valide|${custodySealIntact ? 'intact' : 'abime'}`),
       );
       const porte = bornesPorte(attempt.id);
       setRefusValideOuvert(false);
@@ -1923,7 +1976,7 @@ export default function App() {
         ),
       );
     },
-    [custodyActs, riderCode, liveAssignment, runAct, attemptFor, bornesPorte],
+    [custodyActs, riderCode, liveAssignment, runAct, attemptFor, cleVisite, bornesPorte],
   );
 
   /**
@@ -1934,7 +1987,7 @@ export default function App() {
    */
   const sendChangementAvisFenetre = useCallback(() => {
     if (riderCode === null || liveAssignment === null) return;
-    const attempt = attemptFor(`door-inspection|${liveAssignment.orderId}|changement-avis-fenetre`);
+    const attempt = attemptFor(cleVisite(`door-inspection|${liveAssignment.orderId}|changement-avis-fenetre`));
     const porte = bornesPorte(attempt.id);
     runAct(setInspectionPhase, async () => {
       const answer = await custodyActs.recordDoorInspection(
@@ -1956,7 +2009,7 @@ export default function App() {
       if (answer.kind === 'recorded' && answer.body['kind'] === 'invalid_rejection') setReessaiEnCours(false);
       return answer;
     });
-  }, [custodyActs, riderCode, liveAssignment, runAct, attemptFor, bornesPorte]);
+  }, [custodyActs, riderCode, liveAssignment, runAct, attemptFor, cleVisite, bornesPorte]);
 
   /** The hour custody promised the buyer, from the ledger's answer — never
    *  from this phone's clock. Null when the answer carried none. */
@@ -3470,10 +3523,10 @@ export default function App() {
                            * piece, journalled).
                            */
                           <>
-                            <FasoPosterTitle>{t('reschedule.status')}</FasoPosterTitle>
-                            <FasoBody>{t('reschedule.next')}</FasoBody>
+                            <FasoPosterTitle>{t(colisRepartEnPartie ? 'reschedule.retour_seul_status' : 'reschedule.status')}</FasoPosterTitle>
+                            {colisRepartEnPartie ? null : <FasoBody>{t('reschedule.next')}</FasoBody>}
                             <FasoCard>
-                              <FasoBody>{t('reschedule.live_note')}</FasoBody>
+                              <FasoBody>{t(colisRepartEnPartie ? 'reschedule.retour_seul_note' : 'reschedule.live_note')}</FasoBody>
                             </FasoCard>
                             {/* REPROGRAMMATION-2 (founder, 2026-09-17): the buyer
                                 came back before a passage was fixed — the door
@@ -3484,6 +3537,8 @@ export default function App() {
                               onPress={() => {
                                 setClientRevenu(true);
                                 setReessaiEnCours(true);
+                                visitePorte.current += 1;
+                                oublierAccordsPorte();
                               }}
                             />
                           </>

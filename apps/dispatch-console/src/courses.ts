@@ -294,6 +294,8 @@ export function terminer(ui: RetraitUi): RetraitUi {
  *  paid order — what to do instead, chosen by where the course stands now. */
 export function refusLigne(ui: RetraitUi, row: CourseRow): { readonly notice: string; readonly aide: string | null } | null {
   if (!aEchoue(ui, row.orderId)) return null;
+  // Custody's fresh word says the rider already holds the parcel: the course stays his, and the line names each road out.
+  if (ui.raisons[row.orderId] === 'custody_begun') return { notice: 'courses.ligne_echec', aide: 'courses.reprise_commencee' };
   if (ui.raisons[row.orderId] !== REFUS_PAYEE) return { notice: 'courses.ligne_echec', aide: null };
   const aide =
     row.reprise !== undefined

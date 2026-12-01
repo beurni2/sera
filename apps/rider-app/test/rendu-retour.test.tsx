@@ -38,7 +38,8 @@ import { __modeChargement } from './doubles/expo-audio';
  * reasons (`nothing_due_at_door`); after her inspection the absence reasons
  * are `buyer_was_present`; a return decided or opened refuses the inspection
  * — also after one was recorded — and the drop (`return_in_progress`); a
- * reschedule ends the attempt. What it does
+ * reschedule ends the attempt and clears its inspection, where custody-spine.ts:1128
+ * does (her accord is asked again on the next visit). What it does
  * NOT model (the standing rendu-course bound): the wires between the two
  * Workers — the cross-Worker seam test in logistics-service/test owns those.
  */

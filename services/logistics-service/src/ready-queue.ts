@@ -57,7 +57,15 @@ export interface IntakeProjections {
    * first names the course), or `'incomplet'` while a member's word is
    * missing. Absent: every order travels alone, exactly as before.
    */
-  colis?: { voyageurs: (orderId: string) => readonly string[] | 'incomplet' };
+  colis?: {
+    voyageurs: (orderId: string) => readonly string[] | 'incomplet';
+    /**
+     * This order names a LIVE course and its own ending on it is « never
+     * picked up »: the course keeps that name on every passage, so its next
+     * passage is filed under it while the articles it carries pass the gate.
+     */
+    nommeLaCourse?: (orderId: string) => boolean;
+  };
 }
 
 export type IntakeRefusalReason =
@@ -202,7 +210,7 @@ export class ReadyQueue {
     const voyage = this.projections.colis?.voyageurs(orderId) ?? [orderId];
     if (voyage === 'incomplet') return 'colis_incomplet';
     if (voyage.length === 0) return 'order_cancelled';
-    if (voyage[0] !== orderId) return 'colis_tete_attendue';
+    if (voyage[0] !== orderId && this.projections.colis?.nommeLaCourse?.(orderId) !== true) return 'colis_tete_attendue';
     let mode: string | undefined;
     let fournisseur: string | undefined;
     for (const id of voyage) {
