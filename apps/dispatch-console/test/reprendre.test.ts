@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   REPRISE_IDLE,
@@ -92,6 +94,13 @@ describe('a paid order that stays says why, and what to do instead', () => {
     for (const key of ['courses.refus_payee', 'courses.refus_payee_reprendre', 'courses.refus_payee_en_route', 'courses.refus_payee_attente']) {
       expect(t(key), key).not.toBe(key);
     }
+    // The sentence speaks of payment: it is said in the money register; what to do next stays neutral.
+    const catalogue = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'i18n', 'catalog.json'), 'utf8')) as { key: string; register: string }[];
+    const registre = (key: string) => catalogue.find((e) => e.key === key)?.register;
+    expect(registre('courses.refus_payee')).toBe('money');
+    for (const key of ['courses.refus_payee_reprendre', 'courses.refus_payee_en_route', 'courses.refus_payee_attente', 'courses.reprise_deja']) {
+      expect(registre(key), key).toBe('neutral');
+    }
   });
 
   it('any other refusal keeps today\'s one sentence, and a row that left says nothing', () => {
@@ -156,6 +165,27 @@ describe('« Reprendre » asks before it sends', () => {
     // Asking again clears that course's last refusal.
     expect(demanderReprise(refused, p2).echecs).toEqual({});
   });
+
+  it('custody could not be read (503): the row says it could not, then to check the connection and try again, and « Reprendre » can be asked again', () => {
+    const started = commencerReprise(demanderReprise(REPRISE_IDLE, p2))!;
+    const muet = repriseEchouee(started.ui, 'as-boss', 'custody_unverifiable');
+    expect(muet).toMatchObject({ enVol: null, deja: false, echecs: { 'as-boss': 'custody_unverifiable' } });
+    expect(repriseAideKey('custody_unverifiable')).toBe('courses.echec_aide');
+    expect(t('courses.reprise_echec')).toBe("La course n'a pas pu être reprise.");
+    expect(t('courses.echec_aide')).toBe('Vérifiez la connexion, puis réessayez.');
+    expect(demanderReprise(muet, p2).demande).toEqual({ assignmentId: 'as-boss', orderIds: ['ord-p1', 'ord-p2'] });
+  });
+
+  it('a course that had already changed (409 `not_active`, 404 `unknown_assignment`): no row refusal, the desk says it once, and the next ask clears it', () => {
+    expect(REPRISE_IDLE.deja).toBe(false);
+    for (const raison of ['not_active', 'unknown_assignment']) {
+      const started = commencerReprise(demanderReprise(REPRISE_IDLE, p2))!;
+      const deja = repriseEchouee(started.ui, 'as-boss', raison);
+      expect(deja, raison).toMatchObject({ enVol: null, deja: true, echecs: {} });
+      expect(demanderReprise(deja, p2).deja, raison).toBe(false);
+    }
+    expect(t('courses.reprise_deja')).toBe('Cette course avait déjà changé. Voici le tableau à jour.');
+  });
 });
 
 describe('the take-back port', () => {
@@ -188,5 +218,11 @@ describe('the take-back port', () => {
     expect(await autre.port.reprendre('as-boss', true)).toEqual({ kind: 'refused', reason: 'reponse_sans_statut' });
     const refus = wire(409, { ok: false, reason: 'pickup_verified_not_sealed', orderIds: ['ord-p1'] });
     expect(await refus.port.reprendre('as-boss', true)).toEqual({ kind: 'refused', reason: 'pickup_verified_not_sealed' });
+  });
+
+  it('custody unreadable (503) and a course already changed (409, 404) come back as refusals by name', async () => {
+    expect(await wire(503, { ok: false, reason: 'custody_unverifiable' }).port.reprendre('as-boss', true)).toEqual({ kind: 'refused', reason: 'custody_unverifiable' });
+    expect(await wire(409, { ok: false, reason: 'not_active' }).port.reprendre('as-boss', true)).toEqual({ kind: 'refused', reason: 'not_active' });
+    expect(await wire(404, { ok: false, reason: 'unknown_assignment' }).port.reprendre('as-boss', true)).toEqual({ kind: 'refused', reason: 'unknown_assignment' });
   });
 });

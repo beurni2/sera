@@ -337,8 +337,8 @@ export function retirerKey(row: CourseRow): string {
  * back and give it again. » Never one tap: the row ASKS whether the rider
  * already has the parcel, and only « Non, reprendre la course » sends the
  * take-back — the door's custody bound is his answer, given at that one
- * button. « Oui, il l'a » sends nothing: the course stays his, to deliver or
- * to bring back. The whole course comes back, every article of its package.
+ * button. « Oui, il l'a pris » sends nothing: the course stays his, to deliver
+ * or to bring back. The whole course comes back, every article of its package.
  */
 export interface RepriseUi {
   /** The course whose question is on screen, and the orders it carries. */
@@ -351,9 +351,12 @@ export interface RepriseUi {
   readonly gardees: readonly string[];
   /** A refused take-back's reason, per course ('' when the door did not answer). */
   readonly echecs: Readonly<Record<string, string>>;
+  /** The course had already changed (ended, or no longer known): its row left
+   *  with the re-read, so the desk says so once — never a silent vanish. */
+  readonly deja: boolean;
 }
 
-export const REPRISE_IDLE: RepriseUi = { demande: null, enVol: null, faite: null, gardees: [], echecs: {} };
+export const REPRISE_IDLE: RepriseUi = { demande: null, enVol: null, faite: null, gardees: [], echecs: {}, deja: false };
 
 /** Ask — only on a row the board offers back, and never while one is on the wire. */
 export function demanderReprise(ui: RepriseUi, row: CourseRow): RepriseUi {
@@ -366,10 +369,11 @@ export function demanderReprise(ui: RepriseUi, row: CourseRow): RepriseUi {
     faite: null,
     gardees: ui.gardees.filter((id) => id !== assignmentId),
     echecs,
+    deja: false,
   };
 }
 
-/** « Oui, il l'a »: nothing is sent. */
+/** « Oui, il l'a pris »: nothing is sent. */
 export function garderCourse(ui: RepriseUi): RepriseUi {
   if (ui.demande === null) return ui;
   return { ...ui, demande: null, gardees: [...ui.gardees, ui.demande.assignmentId] };
@@ -387,12 +391,15 @@ export function repriseFaite(ui: RepriseUi, orderIds: readonly string[]): Repris
 }
 
 export function repriseEchouee(ui: RepriseUi, assignmentId: string, raison: string): RepriseUi {
+  if (raison === 'not_active' || raison === 'unknown_assignment') return { ...ui, enVol: null, deja: true };
   return { ...ui, enVol: null, echecs: { ...ui.echecs, [assignmentId]: raison } };
 }
 
 /** What to do after a refused take-back, or null when the sentence says enough. */
 export function repriseAideKey(raison: string): string | null {
   if (raison === 'pickup_verified_not_sealed') return 'courses.reprise_verifiee';
+  // Custody did not answer the door's read: nothing moved, so he tries again.
+  if (raison === 'custody_unverifiable') return 'courses.echec_aide';
   if (raison === '') return 'courses.echec_aide';
   return null;
 }

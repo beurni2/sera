@@ -498,7 +498,7 @@ style.textContent = `
   .courses-notice { margin: 0; font-size: var(--type-label); color: var(--danger); }
   .courses-notice.courses-notice-calme { color: var(--ink); font-weight: ${typo.scale.bodyStrong.wght}; }
   .courses-notice-aide, .courses-garde { margin: 0; font-size: var(--type-label); color: var(--ink); }
-  .courses-reprise-faite, .courses-bilan {
+  .courses-reprise-faite, .courses-reprise-deja, .courses-bilan {
     margin: 0; color: var(--ink); background: var(--sand); border-left: var(--hair-strong) solid var(--accent-strong);
     padding: var(--space-xs) var(--space-sm); font-size: var(--type-body);
   }
@@ -1637,6 +1637,10 @@ if (app) {
     // Where the course went, said once it is true.
     if (reprise.faite !== null) {
       coursesSection.appendChild(line('courses-reprise-faite', `${reprise.faite.join(' · ')} — ${t('courses.reprise_ok')}`));
+    }
+    // The course had already changed: said once the re-read has landed, so « à jour » is true.
+    if (reprise.deja && coursesRead.kind === 'ok') {
+      coursesSection.appendChild(line('courses-reprise-deja', t('courses.reprise_deja')));
     }
     // « Tout retirer » over: the true count, and every order still on the board.
     const bilan = retrait.bilan;

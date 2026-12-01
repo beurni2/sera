@@ -3603,11 +3603,30 @@ export class LogisticsDO {
        * clearing door a retire of a LIVE course. Settled by name instead:
        * the sender stops, nothing is recorded.
        */
-      if ((outcome as Record<string, unknown>)['taskId'] !== active.taskId) {
+      /**
+       * REPRENDRE-1 — A COURSE GIVEN AGAIN. After a take-back the order is
+       * composed and given again under a new task, while custody's chain
+       * keeps the task of its first attempt — and custody's outcome names
+       * that one. On the course given again, before it has any reschedule of
+       * its own (no follow-up behind it, none open), custody's word naming
+       * the chain's first task IS about the live course: it is recorded under
+       * the live course's task, so the founder's fix opens the follow-up from
+       * the task the course carries. Once a follow-up exists, the same word
+       * is a redelivery and is settled by name as above.
+       */
+      const tacheDite = (outcome as Record<string, unknown>)['taskId'];
+      const tacheChaine = this.custodyOutbox[orderId]?.taskId;
+      const redonnee =
+        tacheChaine !== undefined &&
+        tacheChaine !== active.taskId &&
+        tacheDite === tacheChaine &&
+        this.reschedules.priorTaskIdsOf(active.taskId).length === 0 &&
+        this.reschedules.openFor(orderId) === undefined;
+      if (tacheDite !== active.taskId && !redonnee) {
         return Response.json({ ok: true, status: 'tache_differente' });
       }
       if (this.reschedules.openFor(orderId) !== undefined) return Response.json({ ok: true, status: 'deja_enregistre' });
-      const recorded = this.reschedules.recordRescheduleOutcome(outcome);
+      const recorded = this.reschedules.recordRescheduleOutcome(redonnee ? { ...outcome, taskId: active.taskId } : outcome);
       if (!recorded.ok) return Response.json({ ok: false, reason: recorded.reason }, { status: 400 });
       return Response.json({ ok: true, status: 'enregistre' });
     }

@@ -896,7 +896,7 @@
   {
     "key": "courses.refus_payee",
     "fr": "Cette commande est payée. Elle reste sur le tableau jusqu'à la fin de sa route.",
-    "register": "neutral",
+    "register": "money",
     "screenClass": "status"
   },
   {
@@ -943,7 +943,7 @@
   },
   {
     "key": "courses.reprendre_question",
-    "fr": "Le coursier a-t-il déjà le colis avec lui ?",
+    "fr": "Le coursier a-t-il déjà pris le colis chez le vendeur ?",
     "register": "neutral",
     "screenClass": "general"
   },
@@ -955,7 +955,7 @@
   },
   {
     "key": "courses.reprendre_oui",
-    "fr": "Oui, il l'a",
+    "fr": "Oui, il l'a pris",
     "register": "neutral",
     "screenClass": "label"
   },
@@ -988,6 +988,12 @@
     "fr": "Le coursier a déjà vérifié le colis chez le vendeur. Il doit d'abord le sceller.",
     "register": "neutral",
     "screenClass": "instruction"
+  },
+  {
+    "key": "courses.reprise_deja",
+    "fr": "Cette course avait déjà changé. Voici le tableau à jour.",
+    "register": "neutral",
+    "screenClass": "status"
   },
   {
     "key": "courses.bilan_retiree",

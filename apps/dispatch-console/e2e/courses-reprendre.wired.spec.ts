@@ -16,9 +16,11 @@ import { expect, test } from '@playwright/test';
  *     and its road has not ended, 200 `retire` otherwise, 200 `inconnu` once
  *     the board no longer holds it;
  *   · take-back — 428 `custody_bound_not_asserted` without the founder's
- *     sentence, 409 `pickup_verified_not_sealed` naming the order while the
- *     goods sit checked and unsealed, 200 `taken_back_by_dispatch` (the course
- *     then off the board and off its rider's manifest), 404 for an unknown one;
+ *     sentence, 409 `not_active` once the course has already changed, 503
+ *     `custody_unverifiable` when custody's word on the goods cannot be read,
+ *     409 `pickup_verified_not_sealed` naming the order while the goods sit
+ *     checked and unsealed, 200 `taken_back_by_dispatch` (the course then off
+ *     the board and off its rider's manifest), 404 for an unknown one;
  *   · the board — the Worker's own shape, manifests included.
  *
  * The four questions: did the tree survive the tap · is each lever present
@@ -48,6 +50,10 @@ interface Course {
   tenu?: boolean;
   /** Checked at the stall, not sealed. */
   verifie?: boolean;
+  /** Custody's word on the goods cannot be read at the tap: the door fails closed. */
+  muet?: boolean;
+  /** Its rider lets it go between the board read and the tap: back to waiting, no longer his. */
+  change?: boolean;
 }
 
 /**
@@ -106,6 +112,12 @@ function monde() {
     if (body['custodyNotBegun'] !== true) return { status: 428, json: { ok: false, reason: 'custody_bound_not_asserted' } };
     const c = courses.find((x) => x.assignmentId !== undefined && x.assignmentId === body['assignmentId']);
     if (c === undefined) return { status: 404, json: { ok: false, reason: 'unknown_assignment' } };
+    if (c.change === true) {
+      delete c.assignmentId;
+      delete c.riderId;
+      return { status: 409, json: { ok: false, reason: 'not_active' } };
+    }
+    if (c.muet === true) return { status: 503, json: { ok: false, reason: 'custody_unverifiable' } };
     if (c.verifie === true) return { status: 409, json: { ok: false, reason: 'pickup_verified_not_sealed', orderIds: [c.orderId] } };
     const assignment = {
       assignmentId: c.assignmentId, taskId: c.taskId, orderId: c.orderId, riderId: c.riderId,
@@ -182,9 +194,9 @@ test('« Reprendre » asks first, sends nothing before the answer, and « Non, r
   await expect(card.locator('.courses-reprise-titre')).toHaveText('Reprendre cette course ?');
   await expect(card).toContainText('ord-paye');
   await expect(card).toContainText('La course revient dans « à préparer ». Vous pourrez la donner à un autre coursier.');
-  await expect(card).toContainText('Le coursier a-t-il déjà le colis avec lui ?');
+  await expect(card).toContainText('Le coursier a-t-il déjà pris le colis chez le vendeur ?');
   await expect(card.locator('button.courses-reprise-non')).toHaveText('Non, reprendre la course');
-  await expect(card.locator('button.courses-reprise-oui')).toHaveText("Oui, il l'a");
+  await expect(card.locator('button.courses-reprise-oui')).toHaveText("Oui, il l'a pris");
   expect(m.reprises).toHaveLength(0);
   expect(m.retraits).toHaveLength(0);
 
@@ -200,7 +212,7 @@ test('« Reprendre » asks first, sends nothing before the answer, and « Non, r
   await expect(desk.locator('.courses-row')).toHaveCount(3);
 });
 
-test('« Oui, il l\'a »: nothing is sent, the course stays his, and the desk says what happens next', async ({ page }) => {
+test('« Oui, il l\'a pris »: nothing is sent, the course stays his, and the desk says what happens next', async ({ page }) => {
   const m = monde();
   await brancher(page, m);
   const desk = page.locator('.courses-desk');
@@ -214,7 +226,7 @@ test('« Oui, il l\'a »: nothing is sent, the course stays his, and the desk sa
   await expect(ligne(page, 'ord-paye').locator('button.courses-reprendre')).toBeEnabled();
 });
 
-test('the take-back refused because the goods sit checked and unsealed: the row says so in plain words, stays, and « Reprendre » stays usable', async ({ page }) => {
+test('the take-back refused because the goods sit checked and unsealed, then because custody cannot be read: the row says each in plain words with what to do, stays, and « Reprendre » stays usable', async ({ page }) => {
   const m = monde();
   m.courses.find((c) => c.orderId === 'ord-paye')!.verifie = true;
   await brancher(page, m);
@@ -229,6 +241,42 @@ test('the take-back refused because the goods sit checked and unsealed: the row 
   await expect(row.locator('.courses-notice-aide')).toHaveText("Le coursier a déjà vérifié le colis chez le vendeur. Il doit d'abord le sceller.");
   await expect(row.locator('button.courses-reprendre')).toBeEnabled();
   await expect(desk.locator('.courses-row')).toHaveCount(4);
+
+  // Custody does not answer the door's read this time: nothing moved, and he is told to check the connection and try again.
+  m.courses.find((c) => c.orderId === 'ord-paye')!.muet = true;
+  await row.locator('button.courses-reprendre').click();
+  await desk.locator('.courses-reprise button.courses-reprise-non').click();
+  await expect(row.locator('.courses-notice-aide')).toHaveText('Vérifiez la connexion, puis réessayez.');
+  expect(m.reprises).toHaveLength(2);
+  await expect(row.locator('.courses-notice')).toHaveText("La course n'a pas pu être reprise.");
+  await expect(desk.locator('.courses-row')).toHaveCount(4);
+  await expect(row.locator('button.courses-reprendre')).toBeEnabled();
+  await row.locator('button.courses-reprendre').click();
+  await expect(desk.locator('.courses-reprise .courses-reprise-titre')).toHaveText('Reprendre cette course ?');
+});
+
+test('« Reprendre » on a course that had already changed: the door says so, the row reads as the board now has it, and the desk says it once — never a silent vanish', async ({ page }) => {
+  const m = monde();
+  m.courses.find((c) => c.orderId === 'ord-paye')!.change = true;
+  await brancher(page, m);
+  const desk = page.locator('.courses-desk');
+
+  await ligne(page, 'ord-paye').locator('button.courses-reprendre').click();
+  await desk.locator('.courses-reprise button.courses-reprise-non').click();
+
+  const deja = desk.locator('.courses-reprise-deja');
+  await expect(deja).toHaveText('Cette course avait déjà changé. Voici le tableau à jour.');
+  await expect(deja).toHaveCount(1);
+  expect(m.reprises).toHaveLength(1);
+  const row = ligne(page, 'ord-paye');
+  await expect(row.locator('.courses-row-etat')).toHaveText("En attente d'un coursier");
+  await expect(row.locator('button.courses-reprendre')).toHaveCount(0);
+  await expect(row.locator('.courses-notice')).toHaveCount(0);
+  await expect(desk.locator('.courses-row')).toHaveCount(4);
+  // His next act takes the desk on from there.
+  await row.locator('button.courses-retirer').click();
+  await expect(deja).toHaveCount(0);
+  await expect(desk.locator('button.courses-confirmer')).toBeVisible();
 });
 
 test('no « Reprendre » where the parcel is already with the rider, nor on a course nobody carries', async ({ page }) => {

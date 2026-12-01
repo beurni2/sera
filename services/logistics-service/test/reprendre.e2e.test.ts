@@ -1,8 +1,8 @@
-import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { deserialize } from 'node:v8';
+import { deserialize, serialize } from 'node:v8';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
@@ -96,6 +96,13 @@ function spawnCustody(hold: Hold): void {
 
 function both(): Hold {
   const hold: Hold = { logisticsDir: mkdtempSync(join(tmpdir(), 'reprendre-logistics-')), appels: [] };
+  spawnLogistics(hold);
+  spawnCustody(hold);
+  return hold;
+}
+
+/** Logistics on its own stored state: started again after `arreterLogistics`, it wakes on what it kept. */
+function spawnLogistics(hold: Hold): void {
   const binding = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const corps = request.method === 'POST' ? await request.clone().text() : url.search;
@@ -122,8 +129,12 @@ function both(): Hold {
   });
   live.push(mf);
   hold.logistics = mf;
-  spawnCustody(hold);
-  return hold;
+}
+
+async function arreterLogistics(hold: Hold): Promise<void> {
+  const mf = hold.logistics!;
+  live = live.filter((m) => m !== mf);
+  await mf.dispose();
 }
 
 async function ops(hold: Hold, path: string, body?: unknown): Promise<{ status: number; json: Json }> {
@@ -247,12 +258,12 @@ const ouvertures = (hold: Hold, orderId: string) =>
 /** Every stored value of the dispatch object, straight off its SQLite file. */
 function lu<V>(dir: string, key: string): V | undefined {
   const walk = (d: string): V | undefined => {
-    for (const f of readdirSync(d)) {
-      const p = join(d, f);
-      if (statSync(p).isDirectory()) {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) {
         const v = walk(p);
         if (v !== undefined) return v;
-      } else if (f.endsWith('.sqlite') && f !== 'metadata.sqlite') {
+      } else if (e.name.endsWith('.sqlite') && e.name !== 'metadata.sqlite') {
         const db = new DatabaseSync(p, { readOnly: true });
         try {
           for (const row of db.prepare('SELECT key, value FROM _cf_KV').all() as { key: string; value: Uint8Array }[]) {
@@ -268,6 +279,31 @@ function lu<V>(dir: string, key: string): V | undefined {
   return walk(dir);
 }
 const outboxChaud = (hold: Hold): Record<string, Json> => lu<Record<string, Json>>(hold.logisticsDir, 'snap:custody-outbox:v1') ?? {};
+
+/** Rewrites one stored value while no logistics runtime is up; answers how many rows it rewrote. */
+function ecrireStocke(dir: string, key: string, value: unknown): number {
+  let n = 0;
+  const walk = (d: string): void => {
+    for (const e of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith('.sqlite') && e.name !== 'metadata.sqlite') {
+        const db = new DatabaseSync(p);
+        try {
+          for (const row of db.prepare('SELECT key FROM _cf_KV').all() as { key: string }[]) {
+            if (row.key !== key) continue;
+            db.prepare('UPDATE _cf_KV SET value = ? WHERE key = ?').run(serialize(value), row.key);
+            n += 1;
+          }
+        } finally {
+          db.close();
+        }
+      }
+    }
+  };
+  walk(dir);
+  return n;
+}
 
 /** What a removal or an ending would write: the course, its task, its lease, its facts, its codes, its road into custody. */
 const ACTE = ['snap:queue:v1', 'snap:book:v1', 'snap:lease:v1', 'snap:projections:v1', 'snap:briefs:v1', 'snap:ramassage:v1', 'snap:code-verification:v1', 'snap:custody-outbox:v1', 'snap:colis-courses:v1'] as const;
@@ -421,6 +457,102 @@ describe('a course given again after « Reprendre » can take custody', () => {
   }, LONG);
 });
 
+/** Custody's reschedule wire into logistics, as custody sends it (its own key). */
+async function produireReprogrammation(hold: Hold, body: Json): Promise<{ status: number; json: Json }> {
+  const res = await hold.logistics!.dispatchFetch('http://logistics/produce/reprogrammation', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${LIVREE_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, json: (await res.json()) as Json };
+}
+
+describe('a course given again reaches « Prochain passage à fixer »', () => {
+  it('given again after « Reprendre », sealed, the buyer absent: custody\'s reschedule reaches the founder\'s desk on the live course, the next passage opens, the second passage\'s drop is taken; custody\'s word arriving again records nothing', async () => {
+    const hold = both();
+    const O = 'ord-reprendre-passage';
+    const T1 = await commande(hold, O);
+    const codeA = await rider(hold, 'rider-passage-a');
+    const codeB = await rider(hold, 'rider-passage-b');
+    const as1 = await confier(hold, T1, 'rider-passage-a', 'a-passage-1');
+    await attendre(() => armeRepondu(hold, `arm-pickup-${as1}`, O)?.status, (s) => s === 200, 'the first pickup code was never armed');
+    await accepteEtConfirme(hold, codeA, as1, O, 'passage-a');
+    expect(await desk(hold).reprendre(as1, true)).toMatchObject({ kind: 'ok' });
+
+    const T2 = await commande(hold, O, 2);
+    const as2 = await confier(hold, T2, 'rider-passage-b', 'a-passage-2');
+    await attendre(() => armeRepondu(hold, `arm-pickup-${as2}`, O)?.status, (s) => s === 200, 'the second pickup code was never armed');
+    const { pickup, scelle } = await accepteEtConfirme(hold, codeB, as2, O, 'passage-b');
+    const check = await verifier(hold, codeB, O, pickup, 'passage-b');
+    expect(check.kind === 'recorded' && check.body['kind'], JSON.stringify(check)).toBe('accepted');
+    expect(await sceller(hold, codeB, O, scelle, 'passage-b')).toMatchObject({ kind: 'recorded', body: { status: 'custody_with_courier' } });
+
+    // At the buyer's door: her code armed, the handover evidence taken, nobody there.
+    const chaine = (await vue(hold, codeB))!['chaine'] as { taskId: string; packageId: string };
+    expect(chaine).toEqual({ taskId: T1, packageId: `pkg-${O}` });
+    const arme = await hold.custody!.dispatchFetch('http://custody/produce-shop/secrets/arm', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${SHOP_ARM_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: O, command_id: 'arm-remise-passage', kind: 'buyer_drop_code', secret: 'DROP-passage' }),
+    });
+    expect(arme.status, await arme.text()).toBe(200);
+    expect(await appPorts(hold).custody.submitDeliveryEvidence(
+      { commandId: id('e-passage'), orderId: O, custodySealId: scelle, taskId: chaine.taskId, packageId: chaine.packageId, artifacts: [], capturedAt: T },
+      codeB,
+    )).toMatchObject({ kind: 'recorded' });
+    const refus = await porteCoursier(hold, '/rider/door/refusal', codeB, { orderId: O, command_id: 'passage-ref', reasonCode: 'honest_absence' });
+    expect(refus.status, JSON.stringify(refus.json)).toBe(200);
+    const expire = await custodyOps(hold, '/ops/door/expire', { orderId: O, command_id: 'passage-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() });
+    expect(expire.status, JSON.stringify(expire.json)).toBe(200);
+    const parole = expire.json['outcome'] as Json;
+    expect(parole, 'custody\'s word names its chain\'s task').toMatchObject({ family: 'reschedule', reasonCode: 'honest_absence', orderId: O, taskId: T1 });
+
+    // The founder's desk lists it, through the console's own port, on the course rider B carries.
+    const listed = await attendre(
+      () => desk(hold).reprogrammations(),
+      (a) => a.kind === 'ok' && a.value.length === 1,
+      'the reschedule never reached the founder\'s desk',
+    );
+    expect(listed).toMatchObject({ kind: 'ok', value: [{ orderId: O, taskId: T2, riderName: 'rider-passage-b', reasonCode: 'honest_absence' }] });
+    const avant = (await ops(hold, '/ops/board')).json['board'] as Json;
+    expect(avant['aReprogrammer']).toMatchObject([{ orderId: O, taskId: T2, assignmentId: as2, riderId: 'rider-passage-b' }]);
+    expect((await registre(hold, O)).custodian, 'rider B still carries it').toBe('courier:rider-passage-b');
+    // The same word again while the row is open: settled, nothing added.
+    expect(await produireReprogrammation(hold, { command_id: 'passage-encore-1', orderId: O, at: T, outcome: parole }))
+      .toEqual({ status: 200, json: { ok: true, status: 'tache_differente' } });
+    expect(await desk(hold).reprogrammations()).toMatchObject({ kind: 'ok', value: [{ orderId: O, taskId: T2 }] });
+
+    // The founder fixes the next passage: the follow-up opens on the live course.
+    const start = new Date(Date.now() + 60 * 60_000).toISOString();
+    const end = new Date(Date.now() + 3 * 60 * 60_000).toISOString();
+    const fixe = await desk(hold).reprogrammer(O, { start, end }, 'cmd-passage-fix');
+    expect(fixe.kind, JSON.stringify(fixe)).toBe('ok');
+    if (fixe.kind !== 'ok') return;
+    const T3 = fixe.value.taskId;
+    expect([T1, T2]).not.toContain(T3);
+    expect((await ops(hold, '/ops/reprogrammer', { command_id: 'cmd-passage-fix', orderId: O, fenetre: { start, end } })).json)
+      .toEqual({ ok: true, duplicate: true, taskId: T3, priorTaskIds: [T2], passage: 2 });
+    expect(await desk(hold).reprogrammations()).toEqual({ kind: 'ok', value: [] });
+    const board = (await ops(hold, '/ops/board')).json['board'] as Json;
+    expect((board['assignments'] as Json[]).filter((a) => a['orderId'] === O)).toMatchObject([{ assignmentId: as2, taskId: T3, riderId: 'rider-passage-b', status: 'acknowledged' }]);
+    expect(await vue(hold, codeB), 'rider B reads « 2e passage », the window, and the chain custody holds')
+      .toMatchObject({ assignmentId: as2, taskId: T3, passage: 2, fenetre: { start, end }, chaine: { taskId: T1, packageId: `pkg-${O}` } });
+
+    // Custody's word arriving again after the follow-up opened: settled by name, nothing recorded.
+    expect(await produireReprogrammation(hold, { command_id: 'passage-encore-2', orderId: O, at: T, outcome: parole }))
+      .toEqual({ status: 200, json: { ok: true, status: 'tache_differente' } });
+    expect(await desk(hold).reprogrammations()).toEqual({ kind: 'ok', value: [] });
+
+    // The second passage: the ordinary drop with her code. Ask the ledger.
+    expect(await appPorts(hold).custody.confirmDrop({ commandId: id('d-passage'), orderId: O, dropCode: 'DROP-passage' }, codeB))
+      .toMatchObject({ kind: 'recorded', body: { status: 'custody_with_customer' } });
+    expect((await registre(hold, O)).custodian).toBe('customer');
+    await attendre(() => vue(hold, codeB), (a) => a === null, 'the delivered course never closed');
+    const fin = (await ops(hold, '/ops/board')).json['board'] as { queued: Json[]; assignments: Json[] };
+    expect(JSON.stringify([fin.queued, fin.assignments]), 'the road ended: the order left the board').not.toContain(O);
+  }, LONG);
+});
+
 describe('« Reprendre » through the console\'s own port', () => {
   it('without the founder\'s « the rider does not have it » the door refuses and nothing moves; with it, the course leaves the board and the order waits to be composed again', async () => {
     const hold = both();
@@ -469,6 +601,22 @@ describe('the rules that stay as they were', () => {
     expect(await ops(hold, '/ops/order/retirer', { command_id: 'ret-jamais', orderId: 'ord-reprendre-jamais-vue' })).toEqual({ status: 200, json: { ok: true, status: 'inconnu' } });
   }, LONG);
 
+  it('an order whose kept funding fact says « unfunded » (no such fact crosses the wire today; one kept from before is not « paid »): retired as before', async () => {
+    const hold = both();
+    const O = 'ord-reprendre-non-payee';
+    await intake(hold, '/intake/funding', { orderId: O, status: 'funded', paymentMode: 'FULL_PREPAY', asOf: T });
+    await intake(hold, '/intake/readiness', { orderId: O, ready: true, asOf: T, supplierRef: SUPPLIER });
+    await arreterLogistics(hold);
+    const projections = lu<{ funding: Record<string, Json> }>(hold.logisticsDir, 'snap:projections:v1')!;
+    expect(projections.funding[O], 'the fact as Shop+ sent it').toMatchObject({ status: 'funded' });
+    const garde = { ...projections, funding: { ...projections.funding, [O]: { ...projections.funding[O], status: 'unfunded' } } };
+    expect(ecrireStocke(hold.logisticsDir, 'snap:projections:v1', garde)).toBe(1);
+    spawnLogistics(hold);
+    // Paid, it would be refused (409); only the kept « unfunded » lets it leave.
+    expect((await ops(hold, '/ops/order/retirer', { command_id: 'ret-non-payee', orderId: O })).json)
+      .toMatchObject({ ok: true, status: 'retire', removed: { funding: 1, readiness: 1 } });
+  }, LONG);
+
   it('a paid order waiting for a rider stays, composed or not', async () => {
     const hold = both();
     const ATTEND = 'ord-reprendre-attend';
@@ -503,8 +651,17 @@ describe('the rules that stay as they were', () => {
     expect(await desk(hold).reprendre(as, true)).toEqual({ kind: 'refused', reason: 'pickup_verified_not_sealed' });
     expect(await ops(hold, '/ops/order/retirer', { command_id: 'ret-verifiee', orderId: O })).toEqual(VERIFIE);
     expect((await vue(hold, code))?.['assignmentId'], 'the course is still his').toBe(as);
+    const avant = await desk(hold).board();
+    expect(avant.kind === 'ok' ? avant.value.find((r) => r.orderId === O)?.reprise : avant, 'checked, not sealed: the board still offers it back').toEqual({ assignmentId: as });
     expect(await sceller(hold, code, O, scelle, 'verifiee')).toMatchObject({ kind: 'recorded', body: { status: 'custody_with_courier' } });
     expect((await registre(hold, O)).custodian).toBe('courier:rider-reprendre-verifiee');
+    // Sealed, and his session read: custody holds the parcel with him, so the console's reading of the real board offers nothing back.
+    expect((await vue(hold, code))?.['assignmentId']).toBe(as);
+    const apres = await desk(hold).board();
+    expect(apres.kind, JSON.stringify(apres)).toBe('ok');
+    const rangee = apres.kind === 'ok' ? apres.value.find((r) => r.orderId === O) : undefined;
+    expect(rangee, 'the course is still on the board').toMatchObject({ orderId: O, etat: 'confiee' });
+    expect(rangee?.reprise, 'no « Reprendre » once he carries it').toBeUndefined();
   }, LONG);
 
   it('a paid package a rider carries: one article is refused as before (`colis_en_course`); the whole bag is refused naming every paid article still on the road', async () => {
