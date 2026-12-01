@@ -73,9 +73,11 @@ function logisticsStub(seen: Seen) {
     const auth = request.headers.get('Authorization') ?? '';
     if (path === '/verify/rider-code') {
       if (auth !== `Bearer ${VERIFY_KEY}`) return Response.json({ error: 'unauthorized' }, { status: 401 });
-      const code = String(((await request.json().catch(() => null)) as Json | null)?.['code'] ?? '');
-      if (code === R1_CODE) return Response.json({ ok: true, riderId: R1 });
-      if (code === R2_CODE) return Response.json({ ok: true, riderId: R2 });
+      const body = (await request.json().catch(() => null)) as Json | null;
+      const code = String(body?.['code'] ?? '');
+      // As logistics-do.ts answers: the course question only when an order is named. R1 holds the course; R2 never does.
+      if (code === R1_CODE) return Response.json(body?.['orderId'] === undefined ? { ok: true, riderId: R1 } : { ok: true, riderId: R1, courseAcceptee: true });
+      if (code === R2_CODE) return Response.json(body?.['orderId'] === undefined ? { ok: true, riderId: R2 } : { ok: true, riderId: R2, courseAcceptee: false });
       return Response.json({ error: 'unauthorized' }, { status: 401 });
     }
     if (path.startsWith('/produce/')) {

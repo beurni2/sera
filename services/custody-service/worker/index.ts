@@ -193,6 +193,15 @@ const RIDER_ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * GARDE-ASSIGNEE-1 — the two acts that make a rider custodian. SE-I05: «
+ * Pickup also requires assigned session + `pickupVerificationCode` ». A rider
+ * code proves who is asking, not that this order is his; logistics, which
+ * holds the course, is asked that second question before either act reaches
+ * the object.
+ */
+const PICKUP_ACTS: ReadonlySet<string> = new Set(['POST /verification', 'POST /custody/begin']);
+
+/**
  * ═══ VRAI-ROUTE — THE TWO PRODUCER DOORS, each opening almost nothing ═══
  *
  * The chain used to be opened and armed by the FOUNDER'S key alone, which
@@ -321,6 +330,48 @@ async function timingSafeEqual(a: string, b: string): Promise<boolean> {
 /** The one 401 — IDENTICAL for every rejection, so it can never leak. */
 function unauthorized(): Response {
   return Response.json({ error: 'unauthorized' }, { status: 401 });
+}
+
+const directoryUnavailable = (): Response =>
+  Response.json({ ok: false, reason: 'rider_directory_unavailable' }, { status: 503 });
+
+/**
+ * Does this rider hold THIS order's accepted course, as logistics says it?
+ * `null` is yes; every other answer is the response to send, before anything
+ * is written. Only a clear `courseAcceptee` counts: a logistics that is
+ * silent, failing, or one release behind (no such field) is « try again »,
+ * never a pass. The refusal names no other rider and no other course.
+ */
+async function courseRefusee(
+  logistics: NonNullable<Env['LOGISTICS']>,
+  verifySecret: string,
+  code: string,
+  orderId: string,
+  attestedRider: string,
+): Promise<Response | null> {
+  let resolved: Response;
+  try {
+    resolved = await logistics.fetch(
+      new Request('https://logistics/verify/rider-code', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `${BEARER_PREFIX}${verifySecret}` },
+        body: JSON.stringify({ code, orderId }),
+      }),
+    );
+  } catch {
+    return directoryUnavailable();
+  }
+  if (resolved.status >= 500) return directoryUnavailable();
+  if (!resolved.ok) return unauthorized();
+  const answer = (await resolved.json().catch(() => null)) as Record<string, unknown> | null;
+  const riderId = answer?.['riderId'];
+  // The same code must still name the same rider it named a moment ago.
+  if (answer?.['ok'] !== true || typeof riderId !== 'string' || riderId.trim() !== attestedRider) {
+    return unauthorized();
+  }
+  const acceptee = answer['courseAcceptee'];
+  if (typeof acceptee !== 'boolean') return directoryUnavailable();
+  return acceptee ? null : Response.json({ ok: false, reason: 'rider_not_assigned' }, { status: 403 });
 }
 
 /**
@@ -459,6 +510,7 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
     const produceShopPath = url.pathname.startsWith('/produce-shop/');
     const producePath = !produceShopPath && url.pathname.startsWith('/produce/');
     let attestedRider: string | null = null;
+    let riderCode = '';
 
     if (riderPath) {
       // ⚠ THE ALLOWLIST RUNS FIRST — see RIDER_ROUTES. Answered with the same
@@ -511,6 +563,7 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
         return unauthorized();
       }
       attestedRider = riderId.trim();
+      riderCode = code;
     } else if (produceShopPath || producePath) {
       // The allowlist first, answered as `not_found` — same discipline as the
       // rider door: a producer key must not become a way to enumerate routes.
@@ -549,6 +602,13 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
     resolu.orderId = orderId;
     if (!isUsableOrderId(orderId)) {
       return Response.json({ ok: false, reason: 'order_id_not_usable' }, { status: 400 });
+    }
+
+    // Asked only once the order is named and bounded: the course question is
+    // about THIS order, and a malformed request is answered as one first.
+    if (attestedRider !== null && PICKUP_ACTS.has(`${request.method} ${url.pathname.replace(/^\/rider/, '')}`)) {
+      const refus = await courseRefusee(env.LOGISTICS!, env.SERA_RIDER_VERIFY_SECRET!, riderCode, orderId, attestedRider);
+      if (refus !== null) return refus;
     }
 
     /**

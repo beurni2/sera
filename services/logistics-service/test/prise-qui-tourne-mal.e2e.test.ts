@@ -377,9 +377,20 @@ describe('a slow answer from custody never arms an ended course\'s code', () => 
       hold.wire.appels.slice(debut).filter((a) => a.path === '/produce/secrets/arm' && JSON.parse(a.corps)['secret'] === c1).map((a) => JSON.parse(a.corps)['command_id']),
       'no arm may carry the ended course\'s code after it ended',
     ).toEqual([]);
-    // And the code his phone held opens nothing.
+    // And the code his phone held opens nothing: the course is no longer his,
+    // so his own door refuses by name before custody's registry is asked…
     const vole = await verifier(hold, code1, O, c1, 'lent-r-vieux');
-    expect(vole).toEqual({ kind: 'refused', reason: 'pickup_code_refused' });
+    expect(vole).toEqual({ kind: 'refused', reason: 'rider_not_assigned' });
+    // …and the registry itself, asked by the founder's hand, does not take it.
+    const sonde = await hold.custody!.dispatchFetch('http://custody/ops/verification', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${CUSTODY_OPS}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        orderId: O, command_id: 'sonde-lent-r', riderId: 'rider-lent-sonde', presentedPickupCode: c1,
+        evidenceBundleId: 'ev-sonde-lent-r', dwellSec: 150, checkResults: ALL_PASS, at: T,
+      }),
+    });
+    expect(await sonde.json()).toMatchObject({ ok: false, reason: 'pickup_code_refused' });
   }, LONG);
 
   it('an order-open custody never answers gives up at the time limit, and the next order\'s road still opens', async () => {
@@ -594,9 +605,11 @@ describe('the same rider sending again after a lost answer gets what custody rec
     const encore = await verifier(hold, code, O, pickup, 'repete-2');
     expect(encore.kind === 'recorded' ? { kind: encore.body['kind'], duplicate: encore.duplicate } : encore).toEqual({ kind: 'accepted', duplicate: true });
     expect(await compte(hold, O), 'a repeat writes nothing on the ledger or the log').toEqual(avant);
-    // Anyone else, or a wrong code: exactly today's refusal.
+    // Anyone else is refused by name before custody's registry: the course is not his.
     const autreRider = await verifier(hold, autre, O, pickup, 'repete-autre');
-    expect(autreRider).toEqual({ kind: 'refused', reason: 'pickup_code_refused' });
+    expect(autreRider).toEqual({ kind: 'refused', reason: 'rider_not_assigned' });
+    expect(await compte(hold, O), 'nothing written for him').toEqual(avant);
+    // His own code, mistyped: exactly today's refusal.
     const mauvais = await verifier(hold, code, O, `${pickup}x`, 'repete-faux');
     expect(mauvais).toEqual({ kind: 'refused', reason: 'pickup_code_refused' });
     // And he seals and carries on.
@@ -625,17 +638,33 @@ describe('the same rider sending again after a lost answer gets what custody rec
     expect(String(await courant(hold, O))).not.toMatch(/^courier:/);
   }, LONG);
 
-  it('seal: after the drop, the same rider sending his seal again hears today\'s seal_already_used', async () => {
+  it('seal: after the drop, the same rider sending his seal again hears custody\'s seal_already_used while his course is open, and rider_not_assigned once it closed; the ledger never moves', async () => {
     const hold = both();
+    // While custody's « delivered » has not reached logistics, the course is still his: custody's own refusal answers.
     const O = 'ord-sceau-apres-remise';
-    const { code, scelle } = await verifieeNonScellee(hold, O, 'rider-sceau-ar');
+    const { code, assignmentId, scelle } = await verifieeNonScellee(hold, O, 'rider-sceau-ar');
     const sceau = await sceller(hold, code, O, scelle, 'sar-1');
     expect(sceau.kind).toBe('recorded');
+    hold.sansLivree = true;
     await livrer(hold, code, O, scelle, (sceau as { body: Json }).body['chain'] as Json, 'sar');
+    expect((await vue(hold, code))?.['assignmentId'], 'logistics still has the course').toBe(assignmentId);
     const avant = await compte(hold, O);
     expect(await sceller(hold, code, O, scelle, 'sar-2')).toEqual({ kind: 'refused', reason: 'seal_already_used' });
     const apres = await compte(hold, O);
     expect({ entries: apres.entries, custodian: apres.custodian }, 'the ledger is untouched').toEqual({ entries: avant.entries, custodian: avant.custodian });
+
+    // Once « delivered » lands and logistics closes the course, his seal is refused by name.
+    hold.sansLivree = false;
+    const O2 = 'ord-sceau-apres-cloture';
+    const deux = await verifieeNonScellee(hold, O2, 'rider-sceau-ac');
+    const sceau2 = await sceller(hold, deux.code, O2, deux.scelle, 'sac-1');
+    expect(sceau2.kind).toBe('recorded');
+    await livrer(hold, deux.code, O2, deux.scelle, (sceau2 as { body: Json }).body['chain'] as Json, 'sac');
+    await attendre(() => vue(hold, deux.code), (a) => a === null, 'logistics never closed the delivered course');
+    const avant2 = await compte(hold, O2);
+    expect(await sceller(hold, deux.code, O2, deux.scelle, 'sac-2')).toEqual({ kind: 'refused', reason: 'rider_not_assigned' });
+    const apres2 = await compte(hold, O2);
+    expect({ entries: apres2.entries, custodian: apres2.custodian }, 'the ledger is untouched').toEqual({ entries: avant2.entries, custodian: avant2.custodian });
   }, LONG);
 
   it('seal: a repeat from the custodian with the same seal answers custody_with_courier and writes nothing', async () => {

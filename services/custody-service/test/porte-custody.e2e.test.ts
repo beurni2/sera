@@ -57,7 +57,8 @@ function logisticsStub() {
       return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
     }
     const body = (await request.json().catch(() => null)) as Json | null;
-    if (String(body?.['code'] ?? '') === RIDER_CODE) return Response.json({ ok: true, riderId: RIDER });
+    // As logistics-do.ts answers: the course question only when an order is named. The one rider here holds the course.
+    if (String(body?.['code'] ?? '') === RIDER_CODE) return Response.json(body?.['orderId'] === undefined ? { ok: true, riderId: RIDER } : { ok: true, riderId: RIDER, courseAcceptee: true });
     return Response.json({ error: 'unauthorized' }, { status: 401 });
   };
 }

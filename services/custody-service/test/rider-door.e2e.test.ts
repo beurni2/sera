@@ -72,7 +72,8 @@ function logisticsStub(opts: { known: Map<string, string>; mode?: 'ok' | 'throw'
     // The « ok but nameless » arm: a directory that answers without naming a
     // usable rider. Custody must treat that as a refusal, not a pass.
     if (opts.mode === 'ok-but-nameless') return Response.json({ ok: true });
-    return Response.json({ ok: true, riderId });
+    // As logistics-do.ts answers: the course question only when an order is named. The one rider here holds the course.
+    return Response.json(body?.['orderId'] === undefined ? { ok: true, riderId } : { ok: true, riderId, courseAcceptee: true });
   };
 }
 

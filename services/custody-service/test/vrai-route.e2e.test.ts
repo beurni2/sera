@@ -95,8 +95,9 @@ function logisticsStub() {
     }
     const body = (await request.json().catch(() => null)) as Json | null;
     const code = String(body?.['code'] ?? '');
-    if (code === RIDER_CODE) return Response.json({ ok: true, riderId: RIDER });
-    if (code === FORAIN_CODE) return Response.json({ ok: true, riderId: FORAIN });
+    // As logistics-do.ts answers: the course question only when an order is named. RIDER holds the course; FORAIN never does.
+    if (code === RIDER_CODE) return Response.json(body?.['orderId'] === undefined ? { ok: true, riderId: RIDER } : { ok: true, riderId: RIDER, courseAcceptee: true });
+    if (code === FORAIN_CODE) return Response.json(body?.['orderId'] === undefined ? { ok: true, riderId: FORAIN } : { ok: true, riderId: FORAIN, courseAcceptee: false });
     return Response.json({ error: 'unauthorized' }, { status: 401 });
   };
 }

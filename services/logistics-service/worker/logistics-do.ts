@@ -368,6 +368,9 @@ interface CustodyProduceRow {
    *  under its own command id, since custody answers a reused id with the
    *  first secret's answer and would keep the old code armed. */
   armId?: string;
+  /** « Retirer » took the order off the board while its fresh code was still
+   *  on its way to custody: the row stays only until custody holds it. */
+  retire?: true;
 }
 
 interface RetourRow {
@@ -1736,6 +1739,13 @@ export class LogisticsDO {
         replaced = true;
         continue;
       }
+      // A retired order's row was kept only to carry its fresh code: once
+      // custody holds it (or the old code was already spent), it leaves.
+      if (next.phase === 'done' && row.retire === true) {
+        delete this.custodyOutbox[orderId];
+        changed = true;
+        continue;
+      }
       next.attempts = row.attempts + 1;
       this.custodyOutbox[orderId] = next;
       changed = true;
@@ -2682,9 +2692,8 @@ export class LogisticsDO {
      * console that i used for the testing, remove all of them … cause i want
      * to use new products again », and, asked what Séra should clear:
      * « BOARD YES, CUSTODY NO ». So this door clears the DISPATCH board for
-     * ONE order and touches no custody record — the custody ledger is
-     * append-only proof on no console (Ten Laws #3), and nothing here can
-     * reach it.
+     * ONE order and writes nothing to the custody ledger — it is append-only
+     * proof on no console (Ten Laws #3), and nothing here can reach it.
      *
      * It also finally answers the journalled debt « the Séra dispatch board
      * does not clear on course completion »: a delivered or abandoned test
@@ -2701,9 +2710,18 @@ export class LogisticsDO {
      * its lease released at THE authority (cause 'retire' — a stranded lease
      * would leave the rider unassignable for ever, SE-I01) · the ramassage and
      * machine-pickup-code entries of those assignments · the course brief ·
-     * the custody-produce outbox row · AND BOTH PROJECTION FACTS. Without the
-     * last two the order walks straight back onto `/ops/a-preparer` as
-     * composable and the purge means nothing.
+     * the custody-produce outbox row (see below) · AND BOTH PROJECTION FACTS.
+     * Without the last two the order walks straight back onto
+     * `/ops/a-preparer` as composable and the purge means nothing.
+     *
+     * GARDE-ASSIGNEE-1 — « Retirer » ENDS A COURSE LIKE EVERY OTHER ENDING
+     * (a decline, a passed answer window, a take-back): the pickup code a
+     * phone may hold is replaced at custody by a fresh one nobody holds,
+     * through the same producer wire (`desarmer`). An arm is a registry
+     * write, never a ledger entry. The outbox row then leaves at once when
+     * custody never opened the order or already holds the fresh code, and
+     * after the alarm's arm when the fresh code is still on its way — marked
+     * `retire` until then, so a re-run finds nothing and answers `inconnu`.
      *
      * WHAT STAYS: rider registry rows, rider codes, SOS incidents, the lease
      * HISTORY (append-only, and only ACTIVE leases are ever consulted), the
@@ -2772,7 +2790,8 @@ export class LogisticsDO {
         const hasAssignment = this.book.snapshot().assignments.some(([, record]) => record.orderId === orderId);
         const hasFunding = this.fundingFacts[orderId] !== undefined;
         const hasReadiness = this.readinessFacts[orderId] !== undefined;
-        const hasOutbox = this.custodyOutbox[orderId] !== undefined;
+        // A row kept only to carry a fresh code to custody is not on the board.
+        const hasOutbox = this.custodyOutbox[orderId] !== undefined && this.custodyOutbox[orderId]!.retire !== true;
         if (!hasTask && !hasAssignment && !hasFunding && !hasReadiness && !hasOutbox) continue;
         quelqueChose = true;
         // Book + queue + lease + witness move together — the orchestrator owns
@@ -2796,9 +2815,11 @@ export class LogisticsDO {
             delete this.codesVerification[assignment.assignmentId];
             removed.codesVerification += 1;
           }
+          // Before its articles are forgotten: the replacement covers every
+          // order the course carried.
+          this.desarmer(assignment);
           delete this.colisCourses[assignment.assignmentId];
         }
-        if (hasOutbox) delete this.custodyOutbox[orderId];
         if (hasFunding) delete this.fundingFacts[orderId];
         if (hasReadiness) delete this.readinessFacts[orderId];
         removed.tasks += swept.taskIds.length;
@@ -2808,6 +2829,21 @@ export class LogisticsDO {
         removed.funding += hasFunding ? 1 : 0;
         removed.readiness += hasReadiness ? 1 : 0;
       }
+      // Only once every course is swept and its code replaced: a row custody
+      // never opened, or one already at rest, leaves now; a row whose fresh
+      // code is still on its way stays, marked, until custody holds it.
+      let enRoute = false;
+      for (const orderId of aRetirer) {
+        const row = this.custodyOutbox[orderId];
+        if (row === undefined || row.retire === true) continue;
+        if (row.phase === 'arm') {
+          this.custodyOutbox[orderId] = { ...row, retire: true };
+          enRoute = true;
+        } else {
+          delete this.custodyOutbox[orderId];
+        }
+      }
+      if (enRoute) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
       if (articleSeul) {
         // Its package-mates still name it: the membership stays, and the
         // marker says it no longer travels.
@@ -3245,15 +3281,30 @@ export class LogisticsDO {
      * It returns a riderId and NOTHING ELSE — no shift, no assignment, no
      * roster row. Custody needs to know who is holding the phone; it has no
      * business knowing what else this rider is doing today.
+     *
+     * GARDE-ASSIGNEE-1 — ONE yes/no more, only when custody names an order:
+     * `courseAcceptee`, « does this rider hold THIS order's live course, and
+     * has he accepted it ». SE-I05: « Pickup also requires assigned session +
+     * `pickupVerificationCode` ». Custody asks it before the two acts that
+     * make a rider custodian. Still no assignment, no other rider, no other
+     * course: a « no » never says whose course it is.
      */
     if (request.method === 'POST' && pathname === '/verify/rider-code') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
       const presented = body?.['code'];
+      const orderId = body?.['orderId'];
+      if (orderId !== undefined && !isStr(orderId)) return malformed();
       const record = await this.resolveCode(presented);
       // The SAME uniform refusal the rider door gives, for the same reason: a
       // caller must not be able to tell « no such code » from « revoked ».
       if (record === null) return unauthorized();
-      return Response.json({ ok: true, riderId: record.riderId });
+      if (orderId === undefined) return Response.json({ ok: true, riderId: record.riderId });
+      const course = this.courseDe(orderId.trim());
+      return Response.json({
+        ok: true,
+        riderId: record.riderId,
+        courseAcceptee: course !== undefined && course.riderId === record.riderId && course.status === 'acknowledged',
+      });
     }
 
     /**
