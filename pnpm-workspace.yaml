@@ -50,6 +50,6 @@ onlyBuiltDependencies:
 # covers. contracts, kernel-types, certification and ui-tokens move together
 # from c911164, as they rode it; i18n and recorded-answers keep theirs.
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#13ffb6af79ed4b766eca1178780a58f8a2c33939&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#13ffb6af79ed4b766eca1178780a58f8a2c33939&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#13ffb6af79ed4b766eca1178780a58f8a2c33939&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#ad51f8727f25d9e72e61716005300a50769a8a6a&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#ad51f8727f25d9e72e61716005300a50769a8a6a&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#ad51f8727f25d9e72e61716005300a50769a8a6a&path:packages/ui-tokens"
