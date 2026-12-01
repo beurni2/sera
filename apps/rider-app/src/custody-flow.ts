@@ -58,6 +58,20 @@ export const FAILURE_REASON_IDS = [
 ] as const;
 export type FailureReasonId = (typeof FAILURE_REASON_IDS)[number];
 
+/** The two reasons that say she could not pay at the door. */
+const MONEY_REASON_IDS: readonly FailureReasonId[] = ['insufficient_balance', 'provider_failure'];
+
+/**
+ * The reasons the picker offers on this course. A FULL_PREPAY course owes
+ * nothing at her door, and custody refuses both money reasons there
+ * (`nothing_due_at_door`), so they are not offered — they would blame her
+ * for a payment she never had to make. An unknown mode keeps all seven and
+ * custody, the authority, still answers by name.
+ */
+export function reasonIdsFor(paymentMode: string | null): readonly FailureReasonId[] {
+  return paymentMode === 'FULL_PREPAY' ? FAILURE_REASON_IDS.filter((id) => !MONEY_REASON_IDS.includes(id)) : FAILURE_REASON_IDS;
+}
+
 /** Mirror of the policy's escalation split (Shop §6.4: honest absence /
  * provider failure do NOT escalate like change-of-mind/abuse). */
 export const ESCALATING_REASON_IDS: readonly FailureReasonId[] = [

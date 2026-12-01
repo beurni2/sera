@@ -123,10 +123,13 @@ async function call(mf: Miniflare, method: string, path: string, auth: string, b
 }
 
 /** A PREPAID course, armed by the two producers exactly as they arm it live. */
-async function prepaidArmed(mf: Miniflare, orderId: string, pickup: string, drop: string): Promise<void> {
+async function prepaidArmed(
+  mf: Miniflare, orderId: string, pickup: string, drop: string,
+  paymentMode: 'FULL_PREPAY' | 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' = 'FULL_PREPAY',
+): Promise<void> {
   expect((await call(mf, 'POST', '/produce/order/open', PRODUCE_KEY, {
     orderId, taskId: `task-${orderId}`, packageId: `pkg-${orderId}`, correlationId: `corr-${orderId}`,
-    supplierId: SUPPLIER, paymentMode: 'FULL_PREPAY',
+    supplierId: SUPPLIER, paymentMode,
   })).status).toBe(200);
   expect((await call(mf, 'POST', '/produce/secrets/arm', PRODUCE_KEY, {
     orderId, command_id: `arm-p-${orderId}`, kind: 'pickup_verification_code', secret: pickup,
@@ -316,7 +319,8 @@ describe('REPROGRAMMATION-1 — the reschedule reaches logistics, and the 2e pas
     const world: LogisticsWorld = { produce: [] };
     const mf = boot(freshDir('return'), world);
     const O = 'ord-reprog-return';
-    await prepaidArmed(mf, O, 'PICKUP-R1', 'DROP-R1');
+    // A money reason is a door-payment reason: only a door-payment order owes money at the door.
+    await prepaidArmed(mf, O, 'PICKUP-R1', 'DROP-R1', 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     await atTheDoor(mf, O, 'PICKUP-R1', 'SEAL-R1');
     expect((await call(mf, 'POST', '/rider/door/refusal', RIDER_CODE, { orderId: O, command_id: 'ref-r', reasonCode: 'insufficient_balance' })).status).toBe(200);
     const expired = await objetCustody(mf, 'POST', '/door/expire', { orderId: O, command_id: 'exp-r', at: plus16() });

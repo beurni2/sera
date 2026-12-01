@@ -118,6 +118,22 @@ export function changeOfMindAtPackageDoor(args: { taskId: string; orderId: strin
 }
 
 /**
+ * Inside the one window, her own reason replaces the one it was opened for
+ * (founder ruling: an absent buyer who comes back and refuses). Same
+ * attempt, same `windowExpiresAt` — the window is not reopened, only renamed —
+ * and the fault her reason carries.
+ */
+export function replaceWindowReason(args: { retryOutcome: DeliveryOutcome; reasonCode: DeliveryFailureReason }): LadderStep {
+  const outcome = DeliveryOutcomeSchema.parse({
+    ...args.retryOutcome,
+    reasonCode: args.reasonCode,
+    humanReasonRef: `reason.${args.reasonCode}`,
+    faultClass: REFUSAL_LADDER_POLICY_V1.faultByReason[args.reasonCode],
+  });
+  return { ok: true, outcome };
+}
+
+/**
  * The window expired unresolved → the ladder proceeds. Escalating reasons
  * (SE §6.4 "then buyer-fault refusal") become family `return`; honest
  * absence / provider failure / unusable location do NOT escalate — family

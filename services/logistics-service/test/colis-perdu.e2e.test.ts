@@ -241,10 +241,13 @@ const WIN = { start: T, end: '2026-11-27T16:00:00.000Z' };
 const ALL_PASS = { produit_conforme: true, quantite_complete: true, emballage_intact: true };
 
 /** One package course of the given articles, accepted by its rider, the supplier's code confirmed. */
-async function colisConfie(logistics: Miniflare, orderIds: string[], riderId: string, prefix: string, rider?: { code: string }) {
+async function colisConfie(
+  logistics: Miniflare, orderIds: string[], riderId: string, prefix: string, rider?: { code: string },
+  paymentMode: 'FULL_PREPAY' | 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' = 'FULL_PREPAY',
+) {
   const COLIS = { packageId: `col-${prefix}`, orderIds };
   for (const o of orderIds) {
-    await intake(logistics, '/intake/funding', { orderId: o, status: 'funded', paymentMode: 'FULL_PREPAY', asOf: T, ...(orderIds.length > 1 ? { package: COLIS } : {}) });
+    await intake(logistics, '/intake/funding', { orderId: o, status: 'funded', paymentMode, asOf: T, ...(orderIds.length > 1 ? { package: COLIS } : {}) });
     await intake(logistics, '/intake/readiness', { orderId: o, ready: true, asOf: T, supplierRef: SUPPLIER });
   }
   const composed = await ops(logistics, '/ops/task', {
@@ -455,7 +458,8 @@ describe('the founder declares a parcel lost on the road — both real Workers',
     const O = 'ord-perdu-retour';
     const RIDER = 'rider-perdu-retour';
     const { logistics, custody, shop } = both([O]);
-    const { code } = await colisConfie(logistics, [O], RIDER, 'pr');
+    // « Argent pas prêt » is a door-payment reason: only a door-payment order owes money at the door.
+    const { code } = await colisConfie(logistics, [O], RIDER, 'pr', undefined, 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const { codeScelle, chains } = await prisEnCharge(custody, logistics, [O], code);
     const chain = chains[O]!;
     // On the road, then at her door: every door act comes after the arrival.

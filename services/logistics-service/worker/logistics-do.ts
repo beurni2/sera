@@ -2,6 +2,7 @@ import {
   CodeCheckAnswerV1Schema,
   CodeCheckAskV1Schema,
   DeliveryTaskSchema,
+  FaultClassSchema,
   FundingMessageV1Schema,
   PlatformEventSchema,
   ReadinessMessageV1Schema,
@@ -486,7 +487,7 @@ const idAlerte = (v: unknown): v is string => isStr(v) && v.length <= 256;
 /** One alert as the founder reads it. `detail` only on impossible_custody. */
 interface AlerteVue {
   id: string;
-  scenario: 'ready_package_no_task' | 'impossible_custody' | 'evidence_not_validated_aging';
+  scenario: 'ready_package_no_task' | 'impossible_custody' | 'evidence_not_validated_aging' | 'door_paid_then_refused' | 'door_paid_but_course_refused';
   orderId: string;
   packageId?: string;
   orderIds?: string[];
@@ -542,6 +543,20 @@ function lireAlerte(raw: unknown): AlerteVue | null {
       ...(p['task_id'] !== undefined ? { taskId: p['task_id'] as string } : {}),
       since,
     };
+  }
+  // Her door payment beside a parcel not handed over: the line names the
+  // order and custody's instant only — no amount, no fault, no person.
+  if (p['scenario'] === 'door_paid_then_refused') {
+    const since = parsed.data.envelope.serverTime;
+    if (!seules(['scenario', 'order_id', 'reason_code']) || p['reason_code'] !== 'change_of_mind' || !isIso(since)) return null;
+    return { id: `door_paid_then_refused:${orderId}`, scenario: 'door_paid_then_refused', orderId, since };
+  }
+  if (p['scenario'] === 'door_paid_but_course_refused') {
+    const since = parsed.data.envelope.serverTime;
+    if (!seules(['scenario', 'order_id', 'fault_class', 'fee_retained'])) return null;
+    if (p['fault_class'] !== 'unknown' && !FaultClassSchema.safeParse(p['fault_class']).success) return null;
+    if (typeof p['fee_retained'] !== 'boolean' || !isIso(since)) return null;
+    return { id: `door_paid_but_course_refused:${orderId}`, scenario: 'door_paid_but_course_refused', orderId, since };
   }
   return null;
 }

@@ -616,16 +616,15 @@ export function evidenceHeld(answer: CustodyAnswer): boolean {
 
 /**
  * PORTE-CUSTODY part C — is the buyer's accord ON the ledger? The Worker's
- * own word (`200 {ok:true, kind:'accepted'}` — its replay carries the same
- * body with `duplicate: true` and reads identically), and
- * `inspection_already_recorded` is the SAME held truth (the
- * `evidence_already_submitted` design, kept exactly): one inspection per
- * attempt, held once — a rider who re-records after an app kill is told it
- * is held, never that something failed.
+ * own word (`200 {ok:true, kind:'accepted'}` — a repeat of the same accord
+ * answers the same body with `duplicate: true` and reads identically), and
+ * `inspection_already_accepted` — custody refusing a contrary act because
+ * her ACCORD is what it recorded. One inspection per attempt, held once.
+ * Only `inspection_already_accepted` names her accord.
  */
 export function inspectionHeld(answer: CustodyAnswer): boolean {
   if (answer.kind === 'recorded' && answer.body['kind'] === 'accepted') return true;
-  return answer.kind === 'refused' && answer.reason === 'inspection_already_recorded';
+  return answer.kind === 'refused' && answer.reason === 'inspection_already_accepted';
 }
 
 /**

@@ -17,6 +17,7 @@ import { seraTheme, spacing, radius, touch, type as typo, interaction, money } f
 import {
   FAILURE_REASON_IDS,
   POLICY_CHECK_IDS,
+  reasonIdsFor,
   SANDBOX_DOOR_SIGNAL,
   SANDBOX_EVIDENCE_ACK,
   type PolicyCheckId,
@@ -139,9 +140,11 @@ import { surChaqueArticle, TENU, tenuVerification } from './src/net/colis-acts';
 import { heureOuaga } from './src/heure-fr';
 import type { ArticleColis } from './src/net/rider-session';
 import {
+  absenceWindow,
   ACT_IDLE,
   arriveDone,
   arriveOutcome,
+  buyerRefusalRecorded,
   departDone,
   departOutcome,
   dropDone,
@@ -154,10 +157,13 @@ import {
   inspectionIsHeld,
   inspectionOutcome,
   maySeal,
+  notArrived,
   packageIsHeld,
+  paidInsideWindow,
   refusalOutcome,
   refusedFinalDue,
   rescheduleDue,
+  returnAlreadyDecided,
   returnDone,
   returnIsOpen,
   returnOpenOutcome,
@@ -514,8 +520,8 @@ export default function App() {
   const [evidencePhase, setEvidencePhase] = useState<ActPhase>(ACT_IDLE);
   /** PORTE-CUSTODY part C — the §6.3 door inspection's phase, same shape as
    *  every act. Not remembered across a kill on purpose: a relaunch re-runs
-   *  the accept and custody replays its recorded answer
-   *  (`inspection_already_recorded` reads as the same held truth). */
+   *  the accept and custody answers what it recorded (her accord again,
+   *  `duplicate: true`, or a refusal named for what it holds). */
   const [inspectionPhase, setInspectionPhase] = useState<ActPhase>(ACT_IDLE);
   const [dropPhase, setDropPhase] = useState<ActPhase>(ACT_IDLE);
   /**
@@ -550,7 +556,7 @@ export default function App() {
    * SCREEN state for this session only — what outlives a kill is the
    * SESSION's word (`colis.articles[].etat`: delivered, in the return bag,
    * home), and an article only kept here is simply asked again (custody
-   * answers `inspection_already_recorded`, the same held truth).
+   * answers her recorded accord again, `duplicate: true`).
    */
   const [porteColis, setPorteColis] = useState<Record<string, { choix: 'garde' | 'refuse'; etape: 'inspection' | 'retour'; phase: ActPhase }>>({});
   /** The article whose « refused » seal question is open. */
@@ -1330,6 +1336,33 @@ export default function App() {
   }, [custodyActs, riderCode, liveAssignment, runAct, attemptFor, surColis, ordresEnCours]);
 
   /**
+   * A door act custody refused because it holds no arrival for this attempt
+   * (`not_arrived` — nothing logged, so the same act sent again is judged
+   * afresh). The way out is the arrival itself, from the door screen, as a
+   * FRESH act: an id this phone already used would only replay its old
+   * answer. His own act is never re-fired for him — he sends it again. An
+   * arrival that does not land puts the arrival screen back, with its answer.
+   * Called as `{ArriveeAReprendre(…)}`, never as an element (the RepereVoix law).
+   */
+  const ArriveeAReprendre = useCallback(
+    (phase: ActPhase): React.JSX.Element | null => {
+      if (phase.kind !== 'answered' || !notArrived(phase.answer) || liveAssignment === null) return null;
+      const orderId = liveAssignment.orderId;
+      return (
+        <FasoGhostButton
+          label={t(arrivePhase.kind === 'working' ? 'acts.sending' : 'route.arrive_action')}
+          disabled={arrivePhase.kind === 'working'}
+          onPress={() => {
+            oublierTentative(`arrive|${orderId}`);
+            sendArrive();
+          }}
+        />
+      );
+    },
+    [liveAssignment, arrivePhase, oublierTentative, sendArrive],
+  );
+
+  /**
    * COLIS-FOURNISSEUR-1 — the ledgers' answers, remembered for this course
    * until the session catches up (the 20 s poll): the articles the drop just
    * handed over, the articles a whole-bag return just re-sealed. Written from
@@ -1481,9 +1514,9 @@ export default function App() {
    *
    * Same laws as every act around it: one command_id per session
    * (`attemptFor`), never queued offline (the port refuses honestly), and
-   * the screen advances on custody's answer — `inspection_already_recorded`
-   * reads as the same held truth, so a relaunch that re-records is told it
-   * is held, never that something failed.
+   * the screen advances on custody's answer — a relaunch that re-records
+   * hears what custody recorded: her accord again (`duplicate: true`), or
+   * a refusal named for it, which takes the road home (`validRejectionHeld`).
    */
   const sendDoorInspection = useCallback(() => {
     if (riderCode === null || liveAssignment === null) return;
@@ -1646,6 +1679,14 @@ export default function App() {
   // the expiry answer is gone from memory while the ledger's one window is
   // still spent — the ladder must not be offered over it.
   const ladderSpent = passageCourant >= 2 || windowExpiredTo(expirePhase) !== null || remembered === 'reschedule';
+  /** Her door payment landed inside the window (custody refused its expiry
+   *  `door_already_paid`): the window steps aside, and her code is the road. */
+  const payeeDansFenetre = paidInsideWindow(expirePhase);
+  /** A door act of this single order was refused because a return home is
+   *  already decided — an answer this phone lost decided it (a relaunch).
+   *  The road home takes the screen, so « Préparer le retour » is reachable. */
+  const retourDejaDecide =
+    colis === null && (returnAlreadyDecided(inspectionPhase) || returnAlreadyDecided(refusalPhase) || returnAlreadyDecided(dropPhase));
   /** COLIS-FOURNISSEUR-1 — the whole-bag ladder is not holding the screen (no
    *  window, no reason list, no reschedule poster, no return to prepare): only
    *  then is the package's door, article by article, the rider's screen. */
@@ -1653,7 +1694,7 @@ export default function App() {
     !refusedFinalDue(expirePhase, remembered) &&
     !retourDecide &&
     !(rescheduleDue(expirePhase, remembered, passageCourant) && !clientRevenu) &&
-    !(windowIsOpen(refusalPhase) && !reessaiEnCours && passageCourant < 2) &&
+    !(windowIsOpen(refusalPhase) && !reessaiEnCours && passageCourant < 2 && !payeeDansFenetre) &&
     !raisonOuverte;
   /** The door screen is the rider's screen — the package's articles, or the
    *  single order's inspection — once none of the arms the course screen puts
@@ -1663,12 +1704,12 @@ export default function App() {
     dwellOrderId !== null &&
     evidenceIsHeld(evidencePhase) &&
     !(rescheduleDue(expirePhase, remembered, passageCourant) && !clientRevenu) &&
-    !(windowIsOpen(refusalPhase) && !reessaiEnCours && passageCourant < 2) &&
+    !(windowIsOpen(refusalPhase) && !reessaiEnCours && passageCourant < 2 && !payeeDansFenetre) &&
     (colis !== null
       ? colisPorteDue && !refusedFinalDue(expirePhase, remembered) && !retourDecide
       : !returnDone(handoverPhase) &&
         !returnRoadOpen(returnOpenPhase, liveAssignment?.codeRetour ?? null, remembered) &&
-        !(refusedFinalDue(expirePhase, remembered) || validRejectionDue(inspectionPhase, remembered) || retourDecide));
+        !(refusedFinalDue(expirePhase, remembered) || validRejectionDue(inspectionPhase, remembered) || retourDecide || retourDejaDecide));
   useEffect(() => {
     const ouverte = porteOuverteA.current;
     if (!porteOuverte || dwellOrderId === null) porteOuverteA.current = null;
@@ -1885,6 +1926,38 @@ export default function App() {
     [custodyActs, riderCode, liveAssignment, runAct, attemptFor, bornesPorte],
   );
 
+  /**
+   * Card B (founder): absent, she came back inside her window and no longer
+   * wants it. Her refusal is her inspection (`buyer_risk`, never final on a
+   * single order): custody puts her change of mind in the absence's place,
+   * same window end, and the window is the rider's screen again.
+   */
+  const sendChangementAvisFenetre = useCallback(() => {
+    if (riderCode === null || liveAssignment === null) return;
+    const attempt = attemptFor(`door-inspection|${liveAssignment.orderId}|changement-avis-fenetre`);
+    const porte = bornesPorte(attempt.id);
+    runAct(setInspectionPhase, async () => {
+      const answer = await custodyActs.recordDoorInspection(
+        {
+          commandId: attempt.id,
+          orderId: liveAssignment.orderId,
+          inspectionCategory: CATEGORIE_CONSERVATRICE,
+          packageOpened: false,
+          manufacturerSealOpened: false,
+          custodySealIntact: true,
+          buyerAccepts: false,
+          refusalColumn: 'buyer_risk',
+          startedAt: porte.startedAt,
+          completedAt: porte.completedAt,
+          evidenceBundleId: `${SANS_PHOTO}-porte-${liveAssignment.orderId}`,
+        },
+        riderCode,
+      );
+      if (answer.kind === 'recorded' && answer.body['kind'] === 'invalid_rejection') setReessaiEnCours(false);
+      return answer;
+    });
+  }, [custodyActs, riderCode, liveAssignment, runAct, attemptFor, bornesPorte]);
+
   /** The hour custody promised the buyer, from the ledger's answer — never
    *  from this phone's clock. Null when the answer carried none. */
   const fenetreJusqua = (() => {
@@ -1935,6 +2008,30 @@ export default function App() {
         </>
       );
     }
+    if (windowIsOpen(refusalPhase) && expirePhase.kind === 'answered' && payeeDansFenetre) {
+      // She paid inside the window: there is no expiry left to ask, and her
+      // code, on the card above, finishes the delivery.
+      const o = expireOutcome(expirePhase.answer);
+      return (
+        <>
+          <FasoStatusChip tone="ok" label={t(o.title)} />
+          {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
+          {/* Paying does not take away her change of mind (founder, card A).
+              Custody renames the open window on it, same end; the expiry
+              then asked again is a new question, so both ids are fresh. */}
+          <FasoGhostButton
+            label={t('reason.change_of_mind')}
+            onPress={() => {
+              if (liveAssignment === null) return;
+              oublierTentative(`door-refusal|${liveAssignment.orderId}|change_of_mind`);
+              oublierTentative(`door-expire|${liveAssignment.orderId}`);
+              setExpirePhase(ACT_IDLE);
+              sendRefusal('change_of_mind');
+            }}
+          />
+        </>
+      );
+    }
     if (windowIsOpen(refusalPhase)) {
       return (
         <>
@@ -1955,6 +2052,16 @@ export default function App() {
                 </>
               );
             })()
+          ) : null}
+          {ArriveeAReprendre(expirePhase)}
+          {/* Card B: back inside the window opened for her absence, she no
+              longer wants it — never offered on any other window. */}
+          {colis === null && absenceWindow(refusalPhase) && !buyerRefusalRecorded(inspectionPhase) ? (
+            <FasoGhostButton
+              label={t(inspectionPhase.kind === 'working' ? 'acts.sending' : 'reason.change_of_mind')}
+              disabled={inspectionPhase.kind === 'working'}
+              onPress={sendChangementAvisFenetre}
+            />
           ) : null}
         </>
       );
@@ -1981,6 +2088,7 @@ export default function App() {
             );
           })()
         ) : null}
+        {ArriveeAReprendre(refusalPhase)}
         {avecRefusValide ? (
           <FasoGhostButton label={t('reject.action')} onPress={() => setRefusValideOuvert(true)} />
         ) : null}
@@ -1991,7 +2099,7 @@ export default function App() {
         />
       </>
     );
-  }, [refusalPhase, expirePhase, fenetreJusqua, refusValideOuvert, sendExpire, sendValidRejection, ladderSpent, clientRevenu]);
+  }, [refusalPhase, expirePhase, fenetreJusqua, refusValideOuvert, sendExpire, sendValidRejection, ladderSpent, clientRevenu, payeeDansFenetre, ArriveeAReprendre, liveAssignment, oublierTentative, sendRefusal, colis, inspectionPhase, sendChangementAvisFenetre]);
 
   /**
    * ═══ COLIS-FOURNISSEUR-1 — THE PACKAGE'S DOOR (decision c) ═══
@@ -2087,6 +2195,7 @@ export default function App() {
               {issue.hint === undefined ? null : <FasoBody>{t(issue.hint)}</FasoBody>}
             </>
           ) : null}
+          {noteLa === undefined ? null : ArriveeAReprendre(noteLa.phase)}
           {aucunChoixColis ? PorteSoucis(false) : null}
         </>
       );
@@ -3267,7 +3376,7 @@ export default function App() {
                               </>
                             )}
                           </>
-                        ) : refusedFinalDue(expirePhase, remembered) || validRejectionDue(inspectionPhase, remembered) || retourDecide ? (
+                        ) : refusedFinalDue(expirePhase, remembered) || validRejectionDue(inspectionPhase, remembered) || retourDecide || retourDejaDecide ? (
                           /**
                            * ═══ RETOUR-VIVANT-1 — R12's refused_final arm and
                            * the buyer's VALID refusal, both ending in « Préparer
@@ -3302,6 +3411,10 @@ export default function App() {
                                 <FasoPosterTitle>{t('retour.decide_titre')}</FasoPosterTitle>
                                 <FasoBody>{t('retour.decide_body')}</FasoBody>
                               </>
+                            ) : retourDejaDecide && !refusedFinalDue(expirePhase, remembered) ? (
+                              /* Custody's word that the return is decided, and
+                                 nothing more: this phone never heard how. */
+                              <FasoPosterTitle>{t('retour.deja_decide')}</FasoPosterTitle>
                             ) : (
                               <>
                                 <FasoPosterTitle>{t('refused_final.status')}</FasoPosterTitle>
@@ -3342,6 +3455,7 @@ export default function App() {
                                 );
                               })()
                             ) : null}
+                            {ArriveeAReprendre(returnOpenPhase)}
                           </>
                         ) : rescheduleDue(expirePhase, remembered, passageCourant) && !clientRevenu ? (
                           /**
@@ -3373,7 +3487,7 @@ export default function App() {
                               }}
                             />
                           </>
-                        ) : windowIsOpen(refusalPhase) && !reessaiEnCours && passageCourant < 2 ? (
+                        ) : windowIsOpen(refusalPhase) && !reessaiEnCours && passageCourant < 2 && !payeeDansFenetre ? (
                           /**
                            * R12's retry arm, LIVE: the ONE window custody
                            * opened, its hour from the LEDGER's answer (never
@@ -3406,6 +3520,7 @@ export default function App() {
                                 );
                               })()
                             ) : null}
+                            {ArriveeAReprendre(expirePhase)}
                           </>
                         ) : raisonOuverte ? (
                           /**
@@ -3415,7 +3530,7 @@ export default function App() {
                            */
                           <>
                             <FasoPosterTitle>{t('reason.title')}</FasoPosterTitle>
-                            {FAILURE_REASON_IDS.map((id) => (
+                            {reasonIdsFor(liveAssignment.paymentMode).map((id) => (
                               <FasoGhostButton key={id} label={t(`reason.${id}`)} onPress={() => sendRefusal(id)} />
                             ))}
                             <FasoSecondaryButton label={t('nav.retour')} onPress={() => setRaisonOuverte(false)} />
@@ -3461,6 +3576,7 @@ export default function App() {
                                           button below is real. */}
                                       {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
                                     </FasoCard>
+                                    {ArriveeAReprendre(evidencePhase)}
                                     {/**
                                       * ⚠ THE DOOR'S ACT IS AUTOMATIC, SO THIS
                                       * ARM IS THE ONLY WAY OUT — and « offered
@@ -3559,6 +3675,7 @@ export default function App() {
                                 );
                               })()
                             ) : null}
+                            {ArriveeAReprendre(inspectionPhase)}
                             {/* RETOUR-VIVANT-1 — the door's secondary road:
                                 her valid refusal, or « Un souci ? ». */}
                             {PorteSoucis(true)}
@@ -3590,10 +3707,32 @@ export default function App() {
                               // the space the keyboard left.
                               onFocus={() => scrollRef.current?.scrollToEnd({ animated: true })}
                             />
+                            {/* What custody answered to an inspection act sent
+                                from here: her accord already noted (door mode),
+                                or her refusal on a prepaid order that did not
+                                land — said, with its way out. A recorded answer
+                                has moved the screen already. */}
+                            {inspectionPhase.kind === 'answered' && inspectionPhase.answer.kind !== 'recorded' ? (
+                              (() => {
+                                const o = inspectionOutcome(inspectionPhase.answer);
+                                return (
+                                  <>
+                                    <FasoStatusChip
+                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
+                                      label={t(o.title)}
+                                    />
+                                    {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
+                                  </>
+                                );
+                              })()
+                            ) : null}
+                            {ArriveeAReprendre(inspectionPhase)}
                             {/* RETOUR-VIVANT-1 — « Un souci ? » under the code
                                 card: the ladder's door on every mode. Inside
-                                an open window it is the window itself. */}
-                            {PorteSoucis(false)}
+                                an open window it is the window itself. A
+                                prepaid order has no accord step before this
+                                card, so her valid refusal is offered here. */}
+                            {PorteSoucis(liveAssignment.paymentMode !== MODE_PORTE)}
                           </>
                         )}
                       </>

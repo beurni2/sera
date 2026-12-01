@@ -13,9 +13,11 @@ const T = '2026-11-27T09:00:00.000Z';
 const T2 = '2026-11-27T09:30:00.000Z';
 const CHAIN = { order_id: 'order-perdu-1', task_id: 'task-perdu-1', package_id: 'pkg-perdu-1', correlation_id: 'corr-perdu-1' };
 const allPass = Object.fromEntries(PICKUP_VERIFICATION_POLICY_V1.checks.map((c) => [c, true]));
+/** A money reason is a door-payment reason: only a door-payment order owes money at the door. */
+const DOOR = 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' as const;
 
-function verified(): CustodySpine {
-  const spine = new CustodySpine(CHAIN, 'sup-1');
+function verified(paymentMode: 'FULL_PREPAY' | typeof DOOR = 'FULL_PREPAY'): CustodySpine {
+  const spine = new CustodySpine(CHAIN, 'sup-1', paymentMode);
   expect(spine.secrets.register('pickup_verification_code', CHAIN.order_id, 'pvc-1')).toEqual({ ok: true });
   spine.establishSellerCustody(T);
   const v = spine.verifyPickup({ orderId: CHAIN.order_id, riderId: 'r-1', checkResults: allPass, dwellSec: 150, evidenceBundleId: 'sans-photo' }, 'pvc-1', T);
@@ -23,8 +25,8 @@ function verified(): CustodySpine {
   return spine;
 }
 
-function sealed(): CustodySpine {
-  const spine = verified();
+function sealed(paymentMode: 'FULL_PREPAY' | typeof DOOR = 'FULL_PREPAY'): CustodySpine {
+  const spine = verified(paymentMode);
   const c = spine.beginCustody({ riderId: 'r-1', verificationOrderId: CHAIN.order_id, custodySealId: 'seal-1', sealPhotoRefs: [], at: T });
   if (!c.ok) throw new Error('setup custody');
   return spine;
@@ -64,7 +66,7 @@ describe('the founder declares a parcel lost on the road — the custody spine',
   });
 
   it('after it: every door act and the expired window answer by name and move nothing', () => {
-    const spine = sealed();
+    const spine = sealed(DOOR);
     expect(spine.recordDoorRefusal('insufficient_balance', T).ok).toBe(true);
     expect(spine.declareLost(5_000, T2)).toEqual({ ok: true, already: false });
     expect(spine.escalateExpiredWindow('2026-11-27T10:00:00.000Z')).toEqual({ ok: false, reason: 'colis_declare_perdu' });
@@ -76,7 +78,7 @@ describe('the founder declares a parcel lost on the road — the custody spine',
   });
 
   it('a liability claim on a file already lost:sera is refused colis_declare_perdu — the declaration carries its one claim', () => {
-    const spine = sealed();
+    const spine = sealed(DOOR);
     expect(spine.recordDoorRefusal('insufficient_balance', T).ok).toBe(true);
     expect(spine.escalateExpiredWindow('2026-11-27T09:20:00.000Z').ok).toBe(true);
     expect(spine.openReturn({ returnSealId: 'rs-1', at: T2 }).ok).toBe(true);

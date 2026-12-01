@@ -26,7 +26,19 @@ import { __modeChargement } from './doubles/expo-audio';
  * open` · `window_not_expired` · `window_expired` into `return` or
  * `reschedule` by the canon escalation split · `no_valid_rejection` ·
  * `return_not_open` · `return_two_key_refused` burning nothing); the handover
- * opens ONLY on the exact pair the test armed as logistics would. What it does
+ * opens ONLY on the exact pair the test armed as logistics would. The door
+ * rules custody keeps (porte-verite.e2e drives them on the real Worker): a
+ * door act before custody holds the arrival — evidence, inspection, refusal,
+ * the window's expiry, the opening of a return decided at her door (never the
+ * dispatcher's) — is `not_arrived` and is not logged; a window that already
+ * ended answers a second expiry `attempt_out_of_sequence`; the attempt's one
+ * inspection answers a repeat with what was
+ * recorded and refuses a contrary one by name (`inspection_already_accepted`,
+ * `inspection_already_refused_valid`); a prepaid file refuses the money
+ * reasons (`nothing_due_at_door`); after her inspection the absence reasons
+ * are `buyer_was_present`; a return decided or opened refuses the inspection
+ * — also after one was recorded — and the drop (`return_in_progress`); a
+ * reschedule ends the attempt. What it does
  * NOT model (the standing rendu-course bound): the wires between the two
  * Workers — the cross-Worker seam test in logistics-service/test owns those.
  */
@@ -110,8 +122,12 @@ function logistics(state: CourseState): Route {
 }
 
 interface RetourWorld {
+  /** Custody holds the rider's arrival (the « Je suis arrivé » act landed). */
+  arrivee: boolean;
+  /** The attempt's one inspection: her accord, or her valid refusal (and whose fault). */
   inspectionRecorded: boolean;
   validRejection: boolean;
+  faute: 'seller' | 'sera' | null;
   /** The ONE window, by its reason — null until a refusal was recorded. */
   ladder: { reason: string } | null;
   /** Custody's clock says the window has passed. The TEST moves it, as time would. */
@@ -131,7 +147,7 @@ interface RetourWorld {
   recorded: Map<string, { status: number; json: Record<string, unknown> }>;
 }
 
-function custody(world: RetourWorld): Route {
+function custody(world: RetourWorld, course: CourseState): Route {
   const commit = (id: string, answer: { status: number; json: Record<string, unknown> }) => {
     world.recorded.set(id, answer);
     return answer;
@@ -146,8 +162,15 @@ function custody(world: RetourWorld): Route {
       return { status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-retour-1', package_id: 'pkg-retour-1' } } };
     }
     if (path === '/rider/transit/depart') return { status: 200, json: { ok: true, status: 'departed' } };
-    if (path === '/rider/transit/arrive') return { status: 200, json: { ok: true, status: 'arrived' } };
+    if (path === '/rider/transit/arrive') {
+      world.arrivee = true;
+      return { status: 200, json: { ok: true, status: 'arrived' } };
+    }
+    // custody-do: a door act through the rider's door before custody holds
+    // his arrival is refused at the route, and nothing is logged.
+    const pasArrive = { status: 409, json: { ok: false, reason: 'not_arrived' } };
     if (path === '/rider/delivery/evidence') {
+      if (!world.arrivee) return pasArrive;
       // custody-spine.ts: `evidence_already_submitted` is judged FIRST — a
       // held bundle answers so whatever ids the second submission names.
       if (world.preuveTenue) return { status: 409, json: { ok: false, reason: 'evidence_already_submitted' } };
@@ -158,18 +181,51 @@ function custody(world: RetourWorld): Route {
     const prior = replay(id);
     if (path === '/rider/door/inspection') {
       if (prior !== null) return prior;
-      if (world.inspectionRecorded) return commit(id, { status: 409, json: { ok: false, reason: 'inspection_already_recorded' } });
-      world.inspectionRecorded = true;
-      if (body?.['buyerAccepts'] === true) return commit(id, { status: 200, json: { ok: true, kind: 'accepted' } });
+      if (!world.arrivee) return pasArrive;
+      const accepte = body?.['buyerAccepts'] === true;
+      // The attempt's ONE inspection: the same choice again answers what was
+      // recorded; a contrary one is refused by the name of what was recorded.
+      if (world.validRejection) {
+        return commit(id, !accepte && body?.['refusalColumn'] === 'valid'
+          ? { status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: world.faute, duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'inspection_already_refused_valid' } });
+      }
+      // A return the window or the dispatcher decided after her accord stays decided.
+      if (world.inspectionRecorded && (world.expiredInto === 'return' || world.returnDecided)) {
+        return commit(id, { status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
+      if (world.inspectionRecorded) {
+        return commit(id, accepte
+          ? { status: 200, json: { ok: true, kind: 'accepted', duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'inspection_already_accepted' } });
+      }
+      // A return opened, or decided (the window's or the dispatcher's), stays decided.
+      if (world.returnOpen || world.expiredInto === 'return' || world.returnDecided) {
+        return commit(id, { status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
+      if (accepte) {
+        world.inspectionRecorded = true;
+        return commit(id, { status: 200, json: { ok: true, kind: 'accepted' } });
+      }
       if (body?.['refusalColumn'] !== 'valid') return commit(id, { status: 409, json: { ok: false, reason: 'refusal_column_missing' } });
       world.validRejection = true;
       // door-flow.ts: seal broken → Séra's fault, intact → the seller's.
-      return commit(id, { status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: body?.['custodySealIntact'] === true ? 'seller' : 'sera' } });
+      world.faute = body?.['custodySealIntact'] === true ? 'seller' : 'sera';
+      return commit(id, { status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: world.faute } });
     }
     if (path === '/rider/door/refusal') {
       if (prior !== null) return prior;
+      if (!world.arrivee) return pasArrive;
       const reason = String(body?.['reasonCode']);
       if (!TAXONOMY.includes(reason)) return commit(id, { status: 409, json: { ok: false, reason: 'reason_not_in_taxonomy' } });
+      if (world.validRejection || world.returnOpen) return commit(id, { status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      // Nothing is owed at a prepaid door; and after her inspection she was there.
+      if (course.paymentMode === 'FULL_PREPAY' && ['insufficient_balance', 'provider_failure'].includes(reason)) {
+        return commit(id, { status: 409, json: { ok: false, reason: 'nothing_due_at_door' } });
+      }
+      if (world.inspectionRecorded && ['honest_absence', 'unusable_location'].includes(reason)) {
+        return commit(id, { status: 409, json: { ok: false, reason: 'buyer_was_present' } });
+      }
       if (world.ladder !== null) return commit(id, { status: 409, json: { ok: false, reason: 'ladder_already_open' } });
       world.ladder = { reason };
       return commit(id, {
@@ -179,10 +235,15 @@ function custody(world: RetourWorld): Route {
     }
     if (path === '/rider/door/expire') {
       if (prior !== null) return prior;
+      if (!world.arrivee) return pasArrive;
+      if (world.validRejection || world.returnOpen) return commit(id, { status: 409, json: { ok: false, reason: 'return_in_progress' } });
       if (world.ladder === null) return commit(id, { status: 409, json: { ok: false, reason: 'no_buyer_fault_refusal' } });
+      if (world.expiredInto !== null || world.returnDecided) return commit(id, { status: 409, json: { ok: false, reason: 'attempt_out_of_sequence' } });
       if (!world.expired) return commit(id, { status: 409, json: { ok: false, reason: 'window_not_expired' } });
       const family = ESCALATING.includes(world.ladder.reason) ? 'return' : 'reschedule';
       world.expiredInto = family;
+      // A reschedule ends the attempt: the next passage gets its own one inspection.
+      if (family === 'reschedule') world.inspectionRecorded = false;
       return commit(id, {
         status: 200,
         json: { ok: true, kind: 'window_expired', outcome: { family, reasonCode: world.ladder.reason, faultClass: 'buyer', attempt: { number: 2 } } },
@@ -190,6 +251,8 @@ function custody(world: RetourWorld): Route {
     }
     if (path === '/rider/return/open') {
       if (prior !== null) return prior;
+      const retourDePorte = !world.returnOpen && !world.returnDecided && (world.validRejection || world.expiredInto === 'return');
+      if (retourDePorte && !world.arrivee) return pasArrive;
       if (!world.validRejection && world.expiredInto !== 'return' && !world.returnDecided) return commit(id, { status: 409, json: { ok: false, reason: 'no_valid_rejection' } });
       world.returnOpen = true;
       return commit(id, { status: 200, json: { ok: true, kind: 'return_opened' } });
@@ -208,6 +271,9 @@ function custody(world: RetourWorld): Route {
     if (path === '/rider/delivery/drop') {
       if (prior !== null) return prior;
       if (world.returned) return commit(id, { status: 409, json: { ok: false, reason: 'custody_not_with_courier' } });
+      if (world.validRejection || world.returnOpen || world.expiredInto === 'return' || world.returnDecided) {
+        return commit(id, { status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
       return commit(id, { status: 200, json: { ok: true, status: 'custody_with_customer' } });
     }
     return null;
@@ -215,7 +281,7 @@ function custody(world: RetourWorld): Route {
 }
 
 const freshWorld = (): RetourWorld => ({
-  inspectionRecorded: false, validRejection: false, ladder: null, expired: false, expiredInto: null,
+  arrivee: false, inspectionRecorded: false, validRejection: false, faute: null, ladder: null, expired: false, expiredInto: null,
   returnDecided: false, returnOpen: false, preuveTenue: false, armed: null, returned: false, recorded: new Map(),
 });
 const courseInMode = (paymentMode: string): CourseState => ({
@@ -261,9 +327,11 @@ function secondesALaPorte(w: ReturnType<typeof wire>): number {
 
 describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road home on two machine-carried keys', () => {
   it('« Un souci ? » → a reason → the live window → retry at the door → expiry refused by the clock, then landed → « Préparer le retour » → the keys arrive on the session → both open the handover → « Colis rendu » → back in service', async () => {
-    const state = courseInMode('FULL_PREPAY');
+    // A pay-at-door course: « Argent pas prêt » is a reason only where money is owed at her door.
+    const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
+    await s.press("La cliente est d'accord");
 
     // The code card is on screen, and the ladder's door WHISPERS beside it.
     expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -389,7 +457,7 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
   it('a second reason inside the window is refused as the window it already has — never a second window', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Client absent');
     expect(s.shows('On attend un peu.')).toBe(true);
@@ -422,9 +490,10 @@ async function relaunch(s: Awaited<ReturnType<typeof mountRider>>, routes: reado
 
 describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER, closed)', () => {
   it('killed AFTER the return opened: relaunch lands on the return screen with the rider’s key — never the code card — and the handover still finishes', async () => {
-    const state = courseInMode('FULL_PREPAY');
+    // A pay-at-door course: « Argent pas prêt » is a reason only where money is owed at her door.
+    const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
-    const first = await toTheDoor([logistics(state), custody(world)]);
+    const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('Argent pas prêt');
     world.expired = true;
@@ -434,7 +503,7 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     // The fifth wire landed while the phone was in his pocket.
     state.codeRetour = CLE_COURSIER;
 
-    const { s, w } = await relaunch(first.s, [logistics(state), custody(world)]);
+    const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('Rendre le colis au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows(CLE_COURSIER), 'his return key must be back on screen').toBe(true);
     expect(s.shows('Le code de la cliente'), 'the buyer’s code card must NOT come back over an open return').toBe(false);
@@ -453,14 +522,14 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
   it('killed BETWEEN the expiry and « Préparer le retour »: relaunch lands on « La livraison s’arrête ici » and the return can still be opened', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const first = await toTheDoor([logistics(state), custody(world)]);
+    const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('Le client ne veut plus');
     world.expired = true;
     await first.s.press('Le temps est passé');
     expect(first.s.shows("La livraison s'arrête ici.")).toBe(true);
 
-    const { s, w } = await relaunch(first.s, [logistics(state), custody(world)]);
+    const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows("La livraison s'arrête ici."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('Préparer le retour'), 'the way home must survive the kill').toBe(true);
     expect(s.shows('Le code de la cliente')).toBe(false);
@@ -472,12 +541,12 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
   it('killed after a VALID refusal at the door: relaunch lands on her refusal, not on « La cliente est d’accord »', async () => {
     const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
-    const first = await toTheDoor([logistics(state), custody(world)]);
+    const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('La cliente refuse le colis');
     await first.s.press('Non, abîmé');
     expect(first.s.shows("La cliente refuse le colis. C'est son droit.")).toBe(true);
 
-    const { s, w } = await relaunch(first.s, [logistics(state), custody(world)]);
+    const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows("La cliente refuse le colis. C'est son droit."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Aucun frais pour la cliente.')).toBe(true);
     expect(s.shows("La cliente est d'accord"), 'the accept must not be re-offered over a recorded refusal').toBe(false);
@@ -490,12 +559,12 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
   it('killed after the window expired into RESCHEDULE: relaunch says « On repasse un autre jour », not the code card', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const first = await toTheDoor([logistics(state), custody(world)]);
+    const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('Client absent');
     world.expired = true;
     await first.s.press('Le temps est passé');
-    const { s } = await relaunch(first.s, [logistics(state), custody(world)]);
+    const { s } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Le code de la cliente')).toBe(false);
   });
@@ -505,7 +574,7 @@ describe('⚠ RETOUR-VIVANT — the non-escalating arm: honest absence reschedul
   it('« Client absent » → the window expires into « On repasse un autre jour » — the rider keeps the package, and no return act exists', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Client absent');
     world.expired = true;
@@ -523,7 +592,7 @@ describe('⚠ RETOUR-VIVANT — the buyer’s VALID refusal at a pay-at-door ins
   it('« La cliente refuse le colis » → the one seal question → the inspection act carries the valid column → her right, the fault named, no fee → « Préparer le retour » opens the return', async () => {
     const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     expect(s.shows('La cliente regarde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress("La cliente est d'accord")).toBe(true);
     expect(s.canPress('La cliente refuse le colis'), 'her refusal must be as reachable as her accord').toBe(true);
@@ -569,7 +638,7 @@ describe('⚠ RETOUR-VIVANT — the buyer’s VALID refusal at a pay-at-door ins
   it('with the seal intact, the fault is the seller’s — and the accept road still sends no refusal column', async () => {
     const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('La cliente refuse le colis');
     await s.press('Oui, intact');
     expect(w.calls.find((c) => c.path === '/rider/door/inspection')?.body).toMatchObject({ custodySealIntact: true, buyerAccepts: false, refusalColumn: 'valid' });
@@ -594,7 +663,7 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
   it('« Client absent » → expiry → the poster says the next passage will show HERE → the founder fixes it (the poll brings it) → « 2e passage » with the window → no second ladder, the phone line instead → the code card is back → the buyer’s code lands the delivery', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Client absent');
     world.expired = true;
@@ -629,7 +698,7 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
   it('killed between the expiry and the 2e passage (another day, a relaunched app): relaunch lands on the door with « 2e passage » — the evidence composes from the SESSION’s chain ids, is told it is held, and the delivery finishes', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const first = await toTheDoor([logistics(state), custody(world)]);
+    const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('Client absent');
     world.expired = true;
@@ -638,7 +707,7 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     expect(world.preuveTenue, 'the first passage held the evidence').toBe(true);
 
     passageFixe(state);
-    const { s, w } = await relaunch(first.s, [logistics(state), custody(world)]);
+    const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('2e passage'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows(fenetreAttendue())).toBe(true);
     expect(s.shows('On repasse un autre jour.')).toBe(false);
@@ -659,7 +728,7 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
   it('door mode: the buyer was absent, so no accord was recorded at passage 1 — at the 2e passage her accord is asked again, her VALID refusal stays reachable, the ladder is not, and the accord opens the code card', async () => {
     const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     expect(s.shows('La cliente regarde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.poll(30); // ten minutes waiting for a buyer who never comes
     await s.press('Un souci ?');
@@ -686,7 +755,7 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
   it('a session that carries NO chain ids after a relaunch keeps the honest card — nothing is guessed', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const first = await toTheDoor([logistics(state), custody(world)]);
+    const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('Client absent');
     world.expired = true;
@@ -694,7 +763,7 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     state.passage = 2;
     state.window = PASSAGE_2;
     // chaine stays null: an older logistics Worker.
-    const { s, w } = await relaunch(first.s, [logistics(state), custody(world)]);
+    const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('2e passage')).toBe(true);
     expect(w.calls.some((c) => c.path === '/rider/delivery/evidence')).toBe(false);
     expect(s.shows('Le code de la cliente')).toBe(false);
@@ -735,7 +804,7 @@ describe('⚠ REPROGRAMMATION-2 — « Le client est là »: the buyer comes bac
   it('« Client absent » → expiry → the poster offers « Le client est là » → the door road NOW, no second ladder → the buyer’s code lands the delivery on the SAME course', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Client absent');
     world.expired = true;
@@ -764,7 +833,7 @@ describe('⚠ REPROGRAMMATION-2 — « Le client est là »: the buyer comes bac
   it('a mis-tap has a way back (verifier MINOR, closed): « Le client n’est pas là » returns to the poster without a kill, and the poster offers the door again', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Client absent');
     world.expired = true;
@@ -783,7 +852,7 @@ describe('⚠ REPROGRAMMATION-2 — « Le client est là »: the buyer comes bac
   it('killed after the expiry, then « Le client est là » on the relaunched poster (verifier MINOR, closed): the ledger’s one window is remembered as spent — no « Un souci ? » is offered over it, the phone line is', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const first = await toTheDoor([logistics(state), custody(world)]);
+    const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('Client absent');
     world.expired = true;
@@ -791,7 +860,7 @@ describe('⚠ REPROGRAMMATION-2 — « Le client est là »: the buyer comes bac
     // Logistics carries the chain ids for a live course (what the remise
     // composes from after a relaunch — REPROGRAMMATION-1's D3).
     state.chaine = CHAINE;
-    const { s, w } = await relaunch(first.s, [logistics(state), custody(world)]);
+    const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Le client est là');
     expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -806,7 +875,7 @@ describe('⚠ REPROGRAMMATION-2 — « Le client est là »: the buyer comes bac
   it('door mode: the buyer came back — her accord is asked again before the code card, her valid refusal stays reachable', async () => {
     const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.poll(30); // ten minutes waiting for her
     await s.press('Un souci ?');
     await s.press('Client absent');
@@ -826,7 +895,7 @@ describe('⚠ REPROGRAMMATION-2 — « Le client est là »: the buyer comes bac
   it('door mode: « Réessayer » inside the window, and she opens: the inspection counts from the new try, not from the first knock', async () => {
     const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.poll(30); // ten minutes knocking
     await s.press('Un souci ?');
     await s.press('Client absent');
@@ -845,7 +914,7 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
   it('before any passage is fixed: the poll brings the decision → « Séra renvoie le colis au vendeur » with NO fee sentence → « Préparer le retour » opens the return on custody → the keys → « Colis rendu »', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Client absent');
     world.expired = true;
@@ -869,7 +938,7 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
   it('at the 2e passage (code card on screen): the decision replaces the door road — the code card leaves, the return road opens', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const { s, w } = await toTheDoor([logistics(state), custody(world)]);
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Client absent');
     world.expired = true;
@@ -889,14 +958,14 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
   it('killed after the decision: relaunch lands on « Séra renvoie le colis au vendeur » off the SESSION — never the code card, nothing re-opened', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
-    const first = await toTheDoor([logistics(state), custody(world)]);
+    const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('Client absent');
     world.expired = true;
     await first.s.press('Le temps est passé');
     retourDecide(state, world);
 
-    const { s, w } = await relaunch(first.s, [logistics(state), custody(world)]);
+    const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('Séra renvoie le colis au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Aucun frais pour le client.')).toBe(true);
     expect(s.shows('Le code de la cliente')).toBe(false);

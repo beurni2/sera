@@ -40,7 +40,12 @@ import { __modeChargement } from './doubles/expo-audio';
  *     (custody-spine `completeReturnHandover`, custody-do `/return/handover`);
  *     on a file already handed back: `409 {ok:false, reason:'return_not_open'}`.
  * Custody is ONE LEDGER PER ORDER, and a command id is remembered per order
- * with its answer replayed, as custody-do keeps them.
+ * with its answer replayed, as custody-do keeps them. Its door rules
+ * (porte-verite.e2e drives them on the real Worker): a door act before
+ * custody holds the arrival — the opening of a return decided at her door
+ * among them — is `not_arrived` and is not logged; her valid
+ * refusal sent again is answered as recorded, `duplicate: true`, and a
+ * contrary act is refused `inspection_already_refused_valid`.
  */
 
 const CODE = 'SR-ABCD-EFGH-JKMN';
@@ -123,8 +128,11 @@ interface Ledger {
   pickupUsed: boolean;
   verified: boolean;
   sealed: boolean;
+  /** Custody holds the rider's arrival on this order's file. */
+  arrivee: boolean;
   evidence: boolean;
   refused: boolean;
+  faute: 'seller' | 'sera' | null;
   returnOpen: boolean;
   /** The two keys logistics armed on THIS order's file, as custody holds them. */
   cles: { rider: string; seller: string } | null;
@@ -137,7 +145,8 @@ interface World {
 }
 
 const freshLedger = (): Ledger => ({
-  pickupUsed: false, verified: false, sealed: false, evidence: false, refused: false, returnOpen: false, cles: null, returned: false,
+  pickupUsed: false, verified: false, sealed: false, arrivee: false, evidence: false, refused: false, faute: null, returnOpen: false, cles: null,
+  returned: false,
 });
 const freshWorld = (): World => ({ ledgers: { [A]: freshLedger(), [B]: freshLedger() }, recorded: new Map() });
 
@@ -168,7 +177,15 @@ function custody(world: World): Route {
       return commit({ status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: TASK, package_id: `pkg-${orderId}` } } });
     }
     if (path === '/rider/transit/depart') return commit({ status: 200, json: { ok: true, status: l.sealed ? 'departed' : 'refused' } });
-    if (path === '/rider/transit/arrive') return commit({ status: 200, json: { ok: true, status: 'arrived' } });
+    if (path === '/rider/transit/arrive') {
+      l.arrivee = true;
+      return commit({ status: 200, json: { ok: true, status: 'arrived' } });
+    }
+    // custody-do: refused at the route before the act reaches the file — nothing is logged.
+    // Opening a return asks for it only when the return was decided at her door.
+    const porte = path === '/rider/delivery/evidence' || path === '/rider/door/inspection' || path === '/rider/door/refusal' ||
+      (path === '/rider/return/open' && l.refused && !l.returnOpen);
+    if (porte && !l.arrivee) return { status: 409, json: { ok: false, reason: 'not_arrived' } };
     if (path === '/rider/delivery/evidence') {
       if (l.evidence) return commit({ status: 409, json: { ok: false, reason: 'evidence_already_submitted' } });
       const bundle = body?.['bundle'] as Record<string, unknown> | undefined;
@@ -179,10 +196,16 @@ function custody(world: World): Route {
       return commit({ status: 200, json: { ok: true, status: 'evidence_recorded' } });
     }
     if (path === '/rider/door/inspection') {
-      if (l.refused) return commit({ status: 409, json: { ok: false, reason: 'inspection_already_recorded' } });
-      if (body?.['buyerAccepts'] !== false || body?.['refusalColumn'] !== 'valid') return commit({ status: 409, json: { ok: false, reason: 'refusal_column_missing' } });
+      const valide = body?.['buyerAccepts'] === false && body?.['refusalColumn'] === 'valid';
+      if (l.refused) {
+        return commit(valide
+          ? { status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: l.faute, duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'inspection_already_refused_valid' } });
+      }
+      if (!valide) return commit({ status: 409, json: { ok: false, reason: 'refusal_column_missing' } });
       l.refused = true;
-      return commit({ status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: body?.['custodySealIntact'] === true ? 'seller' : 'sera' } });
+      l.faute = body?.['custodySealIntact'] === true ? 'seller' : 'sera';
+      return commit({ status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: l.faute } });
     }
     if (path === '/rider/return/open') {
       if (!l.refused) return commit({ status: 409, json: { ok: false, reason: 'no_valid_rejection' } });

@@ -41,10 +41,12 @@ const CHAIN = { order_id: 'order-decide-1', task_id: 'task-decide-1', package_id
 const allPass = Object.fromEntries(PICKUP_VERIFICATION_POLICY_V1.checks.map((c) => [c, true]));
 const ALL_PASS_V2 = { produit_conforme: true, quantite_complete: true, emballage_intact: true };
 const LOG_PREFIX = 'custody:cmd:';
+/** A payment-provider failure happens only where money is owed at the door. */
+const DOOR = 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' as const;
 const HEAD_KEY = 'custody:ledger-head:v1';
 
 function spineAvecLeCoursier(): CustodySpine {
-  const spine = new CustodySpine(CHAIN, 'sup-1');
+  const spine = new CustodySpine(CHAIN, 'sup-1', DOOR);
   expect(spine.secrets.register('pickup_verification_code', CHAIN.order_id, 'pvc-1')).toEqual({ ok: true });
   expect(spine.secrets.register('custody_seal', CHAIN.order_id, 'seal-1')).toEqual({ ok: true });
   spine.establishSellerCustody(T);
@@ -175,7 +177,7 @@ async function act(objet: CustodyDO, O: string, method: string, path: string, bo
 /** On the founder's attestation: opened, checked, sealed, refused at the door on a provider failure, the window passed. */
 async function reprogramme(objet: CustodyDO, O: string): Promise<void> {
   const pas: [string, unknown][] = [
-    ['/order/open', { orderId: O, taskId: `task-${O}`, packageId: `pkg-${O}`, correlationId: `corr-${O}`, supplierId: 'supplier-decide-1' }],
+    ['/order/open', { orderId: O, taskId: `task-${O}`, packageId: `pkg-${O}`, correlationId: `corr-${O}`, supplierId: 'supplier-decide-1', paymentMode: DOOR }],
     ['/secrets/arm', { orderId: O, command_id: 'arm-p', kind: 'pickup_verification_code', secret: 'PICK-DECIDE-1' }],
     ['/verification', { orderId: O, command_id: 'v', riderId: 'rider-decide-1', presentedPickupCode: 'PICK-DECIDE-1', checkResults: ALL_PASS_V2, dwellSec: 150, evidenceBundleId: 'ev-decide-1' }],
     ['/custody/begin', { orderId: O, command_id: 'b', riderId: 'rider-decide-1', custodySealId: 'SEAL-DECIDE-1', sealPhotoRefs: [] }],
