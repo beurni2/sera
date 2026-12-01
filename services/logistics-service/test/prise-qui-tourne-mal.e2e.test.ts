@@ -501,7 +501,7 @@ describe('checked and not sealed: the course cannot be taken back or cleared', (
     expect(JSON.stringify((await ops(hold, '/ops/board')).json)).toContain(assignmentId);
   }, LONG);
 
-  it('delivered on custody while logistics has not heard yet: the course is taken back as today', async () => {
+  it('delivered on custody while logistics has not heard yet: custody has begun, so the take-back is refused by name and nothing moves', async () => {
     const hold = both();
     const O = 'ord-livree-pas-entendu';
     const { code, assignmentId, scelle } = await verifieeNonScellee(hold, O, 'rider-livree-pe');
@@ -511,12 +511,16 @@ describe('checked and not sealed: the course cannot be taken back or cleared', (
     await livrer(hold, code, O, scelle, (sceau as { body: Json }).body['chain'] as Json, 'lpe');
     expect(String(await courant(hold, O))).not.toMatch(/^courier:/);
     expect((await vue(hold, code))?.['assignmentId'], 'logistics still has the course').toBe(assignmentId);
+    const sessionAvant = await vue(hold, code);
+    const gardien = await courant(hold, O);
     const repris = await ops(hold, '/ops/assignment/take-back', { command_id: 'tb-lpe', assignmentId, custodyNotBegun: true });
-    expect(repris.status, JSON.stringify(repris.json)).toBe(200);
+    expect(repris).toEqual({ status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [O] } });
+    expect(await vue(hold, code), 'the course and his session are as they were').toEqual(sessionAvant);
+    expect(await courant(hold, O)).toBe(gardien);
   }, LONG);
 
   for (const porte of ['take-back', 'retirer colisEntier'] as const) {
-    it(`a package with one article delivered and the other still riding: ${porte === 'take-back' ? 'the take-back goes through as today' : '« Retirer » on the whole bag is refused, naming only the paid article still riding'}`, async () => {
+    it(`a package with one article delivered and the other still riding: ${porte === 'take-back' ? 'the take-back is refused by name, naming both articles custody has begun, and nothing moves' : '« Retirer » on the whole bag is refused, naming only the paid article still riding'}`, async () => {
       const hold = both();
       const A = `ord-colis-${porte === 'take-back' ? 'tb' : 'ret'}-a`;
       const B = `ord-colis-${porte === 'take-back' ? 'tb' : 'ret'}-b`;
@@ -549,6 +553,8 @@ describe('checked and not sealed: the course cannot be taken back or cleared', (
         'course-livree(A) never reached the package',
       );
       expect((await vue(hold, code))?.['assignmentId'], 'B still rides: the course is open').toBe(assignmentId);
+      const sessionAvant = await vue(hold, code);
+      const gardiens = [await courant(hold, A), await courant(hold, B)];
       const fin = porte === 'take-back'
         ? await ops(hold, '/ops/assignment/take-back', { command_id: `tb-${A}`, assignmentId, custodyNotBegun: true })
         : await ops(hold, '/ops/order/retirer', { command_id: `ret-${A}`, orderId: A, colisEntier: true });
@@ -558,11 +564,13 @@ describe('checked and not sealed: the course cannot be taken back or cleared', (
         expect((await vue(hold, code))?.['assignmentId'], 'B still rides').toBe(assignmentId);
         return;
       }
-      expect(fin.status, JSON.stringify(fin.json)).toBe(200);
+      expect(fin).toEqual({ status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [A, B] } });
+      expect(await vue(hold, code), 'the course and his session are as they were').toEqual(sessionAvant);
+      expect([await courant(hold, A), await courant(hold, B)]).toEqual(gardiens);
     }, LONG);
   }
 
-  it('a course not yet accepted, or already sealed, is taken back exactly as today', async () => {
+  it('a course not yet accepted is taken back exactly as today; an already sealed one is refused by name and stays the rider\'s', async () => {
     const hold = both();
     const O1 = 'ord-offre';
     const t1 = await commande(hold, O1);
@@ -574,8 +582,13 @@ describe('checked and not sealed: the course cannot be taken back or cleared', (
     const O2 = 'ord-scellee';
     const { code, assignmentId, scelle } = await verifieeNonScellee(hold, O2, 'rider-scellee');
     expect((await sceller(hold, code, O2, scelle, 's')).kind).toBe('recorded');
-    // After the seal the typed assertion is still the founder's word (a later ruling, not this one).
-    expect((await ops(hold, '/ops/assignment/take-back', { command_id: 'tb-s', assignmentId, custodyNotBegun: true })).json['ok']).toBe(true);
+    // After the seal custody's word decides, whatever was typed (founder ruling 2026-12-01, « Séra refuses it »).
+    const sessionAvant = await vue(hold, code);
+    expect(await ops(hold, '/ops/assignment/take-back', { command_id: 'tb-s', assignmentId, custodyNotBegun: true })).toEqual({
+      status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [O2] },
+    });
+    expect(await vue(hold, code)).toEqual(sessionAvant);
+    expect(await courant(hold, O2)).toBe('courier:rider-scellee');
   }, LONG);
 });
 

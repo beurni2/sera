@@ -12,7 +12,9 @@ type Json = Record<string, unknown>;
  * sent, the object's name in `X-Custody-Object`, and no rider header, so the
  * act is founder-attested exactly as on the founder's door — through
  * Miniflare's own handle on the `CUSTODY` namespace. Nothing here answers in
- * the object's place, and no deployed Worker has this road.
+ * the object's place, and no deployed Worker has this road: the router's
+ * founder door refuses these acts by name (`404 not_found`) and opens only
+ * the file's reads, the buyer-code unlock and « Colis perdu ».
  */
 export async function objetCustody(mf: Miniflare, method: string, path: string, body?: unknown): Promise<{ status: number; text: string; json: Json }> {
   const url = new URL(`https://custody${path}`);

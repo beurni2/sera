@@ -1,6 +1,8 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { deserialize } from 'node:v8';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
 import { objetCustody } from './objet-custody';
@@ -53,15 +55,18 @@ afterEach(async () => {
 interface Hold {
   custody?: Miniflare;
   logistics?: Miniflare;
+  /** Custody's object store, so a test can read a stored row. */
+  custodyDir?: string;
 }
 
 function spawnCustody(hold: Hold): Miniflare {
+  hold.custodyDir = mkdtempSync(join(tmpdir(), 'retour-vivant-custody-'));
   const mf = new Miniflare({
     modules: [{ type: 'ESModule', path: 'custody-worker.mjs', contents: readFileSync(CUSTODY_SCRIPT, 'utf8') }],
     compatibilityDate: '2025-07-05',
     compatibilityFlags: ['nodejs_compat'],
     durableObjects: { CUSTODY: 'CustodyDO', PACKAGE_CLAIM: 'PackageClaimDO' },
-    durableObjectsPersist: mkdtempSync(join(tmpdir(), 'retour-vivant-custody-')),
+    durableObjectsPersist: hold.custodyDir,
     serviceBindings: {
       LOGISTICS: (request: Request) => hold.logistics!.dispatchFetch(request.url, request as never) as never,
     },
@@ -378,7 +383,7 @@ describe('RETOUR-VIVANT-1 — the road home crosses BOTH real Workers', () => {
     expect(await moiAssignment(logistics, again.code)).toMatchObject({ assignmentId: again.assignmentId, codeRetour: null });
   }, 120_000);
 
-  it('the doors: the supplier’s verdict door is the intake key’s alone; the two produce doors are custody’s key’s alone and settle unknown orders by name; the rider road opens none of them', async () => {
+  it('the doors: the supplier’s verdict door is the intake key’s alone; the two produce doors are custody’s key’s alone and answer unknown orders by name — a return no course carries is kept for later; the rider road opens none of them', async () => {
     const hold: Hold = {};
     spawnLogistics(hold);
     spawnCustody(hold);
@@ -396,8 +401,10 @@ describe('RETOUR-VIVANT-1 — the road home crosses BOTH real Workers', () => {
       expect((await produceDoor(logistics, path, 'not-the-key', { orderId: 'o', command_id: 'c', at: T })).status).toBe(401);
       expect((await produceDoor(logistics, path, INTAKE, { orderId: 'o', command_id: 'c', at: T })).status).toBe(401);
       const unknown = await produceDoor(logistics, path, LIVREE_KEY, { orderId: 'ord-jamais-vu', command_id: 'c', at: T });
-      expect(unknown.status).toBe(200);
-      expect(unknown.json).toEqual({ ok: true, status: 'aucune_course' });
+      // A return opened while no course carries the order is not settled: custody keeps its message and sends it again.
+      expect(unknown).toEqual(path === '/produce/retour-ouvert'
+        ? { status: 409, json: { ok: false, reason: 'aucune_course' } }
+        : { status: 200, json: { ok: true, status: 'aucune_course' } });
       expect((await produceDoor(logistics, path, LIVREE_KEY, { orderId: 'o', command_id: 'c' })).status).toBe(400);
     }
 
@@ -478,4 +485,165 @@ describe('the arm flush cannot erase the supplier’s confirmation', () => {
     const apres = await moiAssignment(logistics, code);
     expect(apres!['retourConfirmeAt']).toBe(confirme!['retourConfirmeAt']);
   }, 60_000);
+});
+
+/** A row of custody's object store, decoded — custody's own word on a message it owes logistics. */
+function ligneCustody(dir: string, key: string): Json | undefined {
+  const files: string[] = [];
+  const walk = (d: string): void => {
+    for (const name of readdirSync(d)) {
+      const p = join(d, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (p.endsWith('.sqlite') && !p.includes('metadata')) files.push(p);
+    }
+  };
+  walk(dir);
+  for (const file of files) {
+    const db = new DatabaseSync(file, { readOnly: true });
+    try {
+      const rows = db.prepare('select key, value from _cf_KV').all() as unknown as { key: Uint8Array; value: Uint8Array }[];
+      for (const row of rows) {
+        if (Buffer.from(row.key).toString('latin1') === key) return deserialize(Buffer.from(row.value)) as Json;
+      }
+    } finally {
+      db.close();
+    }
+  }
+  return undefined;
+}
+const RETOUR_OUVERT_ROW = 'custody:retour-ouvert-outbox:v1';
+
+async function attendreLigne(hold: Hold, done: (row: Json | undefined) => boolean, why: string, ms: number): Promise<Json | undefined> {
+  let row: Json | undefined;
+  for (const fin = Date.now() + ms; Date.now() < fin; ) {
+    row = ligneCustody(hold.custodyDir!, RETOUR_OUVERT_ROW);
+    if (done(row)) return row;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`${why} — last row: ${JSON.stringify(row)}`);
+}
+
+/**
+ * ═══ « REPRENDRE » FOLLOWS CUSTODY'S PARCEL RECORD ═══
+ *
+ * Founder ruling (2026-12-01, « Séra refuses it »): « If Séra's parcel record
+ * says the rider already has the parcel, « Reprendre » is refused whatever
+ * you pressed, and the screen says what to do instead. » The take-back door
+ * asks custody's own record (the produce door's custodian read) and refuses,
+ * by name and naming the articles, when custody has begun on any of them —
+ * so the course, the rider's session and the ledger stay as they were, and
+ * the road home still runs on the two keys. And custody's « a return
+ * opened » message is never answered as settled while no course carries the
+ * order: custody keeps it and sends it again.
+ */
+describe('« Reprendre » follows custody\'s parcel record, and an opened return is never lost', () => {
+  it('a sealed course: the take-back is refused by name whatever was pressed, the course, the rider\'s session and the ledger stay as they were; a valid rejection at the door then takes the parcel home on the two keys', async () => {
+    const hold: Hold = {};
+    spawnLogistics(hold);
+    spawnCustody(hold);
+    const logistics = hold.logistics!;
+    const custody = hold.custody!;
+    const O = 'ord-reprise-tenue-1';
+    const RIDER = 'rider-reprise-tenue-1';
+    const { code, assignmentId } = await courseConfiee(logistics, O, RIDER, 'rt1');
+    await jusquaLaPorte(custody, logistics, O, code, 'rt1');
+    expect(await custodian(custody, O)).toBe(`courier:${RIDER}`);
+    const sessionAvant = await moiAssignment(logistics, code);
+    const courseAvant = ((await ops(logistics, '/ops/board'))['board'] as { assignments: Json[] }).assignments.find((a) => a['assignmentId'] === assignmentId);
+    expect(courseAvant).toMatchObject({ riderId: RIDER, status: 'acknowledged' });
+
+    const res = await logistics.dispatchFetch('http://logistics/ops/assignment/take-back', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${OPS}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command_id: 'rt1-tb', assignmentId, custodyNotBegun: true }),
+    });
+    expect({ status: res.status, json: await res.json() }).toEqual({ status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [O] } });
+
+    // Nothing moved: the course is still his, his session is as it was, the ledger still names him.
+    const courseApres = ((await ops(logistics, '/ops/board'))['board'] as { assignments: Json[] }).assignments.find((a) => a['assignmentId'] === assignmentId);
+    expect(courseApres).toEqual(courseAvant);
+    expect(await moiAssignment(logistics, code)).toEqual(sessionAvant);
+    expect(await custodian(custody, O)).toBe(`courier:${RIDER}`);
+
+    // The road home still runs: a valid rejection at the door, the return opened, the two keys.
+    const inspection = await riderCustody(custody, '/rider/door/inspection', code, {
+      orderId: O, command_id: 'rt1-i', inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+      custodySealIntact: true, buyerAccepts: false, refusalColumn: 'valid', startedAt: T, completedAt: T, evidenceBundleId: 'eb-rt1',
+    });
+    expect(inspection.json, JSON.stringify(inspection.json)).toMatchObject({ ok: true, kind: 'valid_rejection' });
+    const scelleRetour = (await moiAssignment(logistics, code))!['codeScelleRetour'] as string;
+    const opened = await riderCustody(custody, '/rider/return/open', code, { orderId: O, command_id: 'rt1-ret', returnSealId: scelleRetour });
+    expect(opened.json, JSON.stringify(opened.json)).toMatchObject({ ok: true, kind: 'return_opened' });
+    const ouvert = await attendreMoi(logistics, code, (a) => a !== null && typeof a['codeRetour'] === 'string', 'the return never reached logistics');
+    const codeRetour = ouvert!['codeRetour'] as string;
+    expect((await supplierTypes(logistics, INTAKE, { command_id: 'rt1-sv', orderId: O, code: codeRetour })).json).toEqual({ ok: true, verdict: 'confirme', orderIds: [O] });
+    const codeFournisseur = (await moiAssignment(logistics, code))!['codeRetourFournisseur'] as string;
+    let home: { status: number; json: Json } = { status: 0, json: {} };
+    for (let i = 0; i < 40; i += 1) {
+      home = await riderCustody(custody, '/rider/return/handover', code, { orderId: O, command_id: `rt1-ho-${i}`, sellerKey: codeFournisseur, riderKey: codeRetour });
+      if (home.status === 200) break;
+      expect(home.json).toMatchObject({ ok: false, reason: 'return_two_key_refused' });
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(home.json, JSON.stringify(home.json)).toMatchObject({ ok: true, kind: 'returned_to_supplier' });
+    expect(await custodian(custody, O)).toBe(`seller:${SUPPLIER}`);
+
+    // Once the course has closed, a late « return opened » settles by name: its road has ended.
+    await attendreMoi(logistics, code, (a) => a === null, 'the returned course never closed');
+    expect(await produceDoor(logistics, '/produce/retour-ouvert', LIVREE_KEY, { orderId: O, command_id: 'rt1-ro-tard', at: T })).toEqual({
+      status: 200, json: { ok: true, status: 'aucune_course' },
+    });
+  }, 120_000);
+
+  it('custody says a return opened while no course carries the order: logistics does not answer it as settled, custody keeps the message, and once a course carries the order the next send opens the return', async () => {
+    const hold: Hold = {};
+    spawnLogistics(hold);
+    spawnCustody(hold);
+    const logistics = hold.logistics!;
+    const custody = hold.custody!;
+    const O = 'ord-retour-sans-course-1';
+    const RIDER = 'rider-retour-sans-course-1';
+
+    // The order is paid, ready and composed — and no course carries it yet.
+    await intake(logistics, '/intake/funding', { orderId: O, status: 'funded', paymentMode: DOOR, asOf: T });
+    await intake(logistics, '/intake/readiness', { orderId: O, ready: true, asOf: T, supplierRef: SUPPLIER });
+    const composed = await ops(logistics, '/ops/task', { command_id: 'rsc-t', orderId: O, location: LOC, window: WIN });
+    expect(composed['ok'], JSON.stringify(composed)).toBe(true);
+
+    // Custody's file reaches an opened return founder-attested, on the test harness's road to the object —
+    // the chain exactly as logistics will open it.
+    const objet = async (path: string, body: Json): Promise<Json> => {
+      const r = await objetCustody(custody, 'POST', path, body);
+      expect(r.status, `${path} ${r.text}`).toBe(200);
+      return r.json;
+    };
+    await objet('/order/open', { orderId: O, taskId: composed['taskId'], packageId: `pkg-${O}`, correlationId: `corr-${O}`, supplierId: SUPPLIER, paymentMode: DOOR });
+    await objet('/secrets/arm', { orderId: O, command_id: 'rsc-arm-p', kind: 'pickup_verification_code', secret: 'PICKUP-RSC' });
+    await objet('/verification', { orderId: O, command_id: 'rsc-v', riderId: RIDER, presentedPickupCode: 'PICKUP-RSC', checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-rsc', at: T });
+    await objet('/custody/begin', { orderId: O, command_id: 'rsc-b', riderId: RIDER, custodySealId: 'SEAL-RSC', sealPhotoRefs: [], at: T });
+    await objet('/delivery/evidence', { orderId: O, command_id: 'rsc-e', at: T, bundle: { taskId: composed['taskId'], packageId: `pkg-${O}`, custodySealId: 'SEAL-RSC', artifacts: [], capturedAt: T } });
+    expect((await objet('/door/inspection', {
+      orderId: O, command_id: 'rsc-i', inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+      custodySealIntact: true, buyerAccepts: false, refusalColumn: 'valid', startedAt: T, completedAt: T, evidenceBundleId: 'eb-rsc',
+    }))['kind']).toBe('valid_rejection');
+    expect((await objet('/return/open', { orderId: O, command_id: 'rsc-ret', returnSealId: 'RS-RSC', at: T }))['kind']).toBe('return_opened');
+
+    // Custody's message has been sent once and answered: custody still owes it — the row is pending, not settled.
+    const apresPremier = await attendreLigne(hold, (row) => row !== undefined && (row['attempts'] as number) >= 1, 'custody never sent the return', 20_000);
+    expect(apresPremier).toMatchObject({ status: 'pending', attempts: 1 });
+    expect(await custodian(custody, O)).toBe(`courier:${RIDER}`);
+
+    // A course now carries the order: custody's next send opens the return on it.
+    await ops(logistics, '/ops/riders', { riderId: RIDER, displayName: RIDER, phoneAlias: 'rsc' });
+    await ops(logistics, '/ops/riders/certify', { riderId: RIDER, certified: true });
+    const code = (await ops(logistics, '/ops/rider-code/mint', { riderId: RIDER }))['code'] as string;
+    const { acts } = appPorts(logistics);
+    await acts.ackPrivacy(code);
+    expect((await acts.startShift(code)).ok).toBe(true);
+    const granted = await ops(logistics, '/ops/assign', { command_id: 'rsc-a', taskId: composed['taskId'], riderId: RIDER });
+    expect(granted['ok'], JSON.stringify(granted)).toBe(true);
+    expect(await attendreLigne(hold, (row) => row?.['status'] === 'delivered', 'the next send never opened the return', 150_000)).toMatchObject({ status: 'delivered' });
+    const ouvert = await attendreMoi(logistics, code, (a) => a !== null && typeof a['codeRetour'] === 'string', 'the return never reached the course');
+    expect(ouvert).toMatchObject({ assignmentId: (granted['assignment'] as Json)['assignmentId'] });
+  }, 240_000);
 });

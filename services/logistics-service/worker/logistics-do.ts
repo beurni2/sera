@@ -1385,13 +1385,18 @@ export class LogisticsDO {
    * with no road out (SE-I05, « package never unowned »). Custody's own word,
    * read fresh per article; silence fails closed, never a guess. `null` = the
    * door may go on.
+   *
+   * `refuserSiCommencee` — the take-back's own question, asked after that
+   * one: has custody begun on any article? Then the parcel is the rider's and
+   * the course stays his (`custody_begun`, naming those articles).
    */
-  private async refusSiVerifieNonScelle(orderIds: readonly string[]): Promise<Response | null> {
+  private async refusSiVerifieNonScelle(orderIds: readonly string[], refuserSiCommencee = false): Promise<Response | null> {
     const custody = this.env.CUSTODY;
     const key = this.env.SERA_PRODUCE_SECRET ?? '';
     const muet = (): Response => Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
     if (custody === undefined || key === '') return muet();
     const verifies: string[] = [];
+    const commencees: string[] = [];
     for (const orderId of orderIds) {
       try {
         const res = await custody.fetch(
@@ -1411,12 +1416,18 @@ export class LogisticsDO {
         // A custody that does not say both (one deploy behind) is not read as « not checked ».
         if (typeof scelle !== 'boolean' || !(typeof verifiePar === 'string' || verifiePar === null)) return muet();
         if (typeof verifiePar === 'string' && !scelle) verifies.push(orderId);
+        if (refuserSiCommencee && scelle) commencees.push(orderId);
       } catch {
         return muet();
       }
     }
-    if (verifies.length === 0) return null;
-    return Response.json({ ok: false, reason: 'pickup_verified_not_sealed', orderIds: verifies }, { status: 409 });
+    if (verifies.length > 0) {
+      return Response.json({ ok: false, reason: 'pickup_verified_not_sealed', orderIds: verifies }, { status: 409 });
+    }
+    if (commencees.length > 0) {
+      return Response.json({ ok: false, reason: 'custody_begun', orderIds: commencees }, { status: 409 });
+    }
+    return null;
   }
 
   /**
@@ -2635,7 +2646,7 @@ export class LogisticsDO {
      * returns to the composable pool (`/ops/task` + `/ops/a-preparer` exempt
      * that status), and custody is untouched — this door reprises courses
      * whose custody never began; a sealed package is the custody ledger's
-     * affair, not this route's.
+     * affair, not this route's, and custody's own word refuses it below.
      */
     if (request.method === 'POST' && pathname === '/ops/assignment/take-back') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -2658,9 +2669,10 @@ export class LogisticsDO {
        * them custodian: the package would have NO discharge path until the
        * same rider is re-assigned the same order. This door therefore refuses
        * unless the dispatcher ASSERTS the bound — a sentence typed on
-       * purpose, never an accident of a generic button. (Whether this door
-       * should one day ask the custody ledger itself, over a service binding,
-       * is an open founder decision — flagged, not closed, here.)
+       * purpose, never an accident of a generic button. Founder ruling
+       * (2026-12-01, « Séra refuses it »): « If Séra's parcel record says the
+       * rider already has the parcel, « Reprendre » is refused whatever you
+       * pressed » — so the door also asks custody itself, below.
        *
        * `command_id` is REQUIRED for shape-consistency with every ops door
        * and is deliberately UNUSED: idempotency here is by state (a repeat
@@ -2695,10 +2707,10 @@ export class LogisticsDO {
         }
         if (ferme !== undefined) return Response.json({ ok: false, reason: 'not_active' }, { status: 409 });
       }
-      // Only an accepted course can hold a checked pickup: the code reaches no one before.
+      // Only an accepted course can hold a checked pickup or a sealed parcel: the code reaches no one before.
       const enCours = this.book.get((body['assignmentId'] as string).trim());
       if (enCours !== undefined && enCours.status === 'acknowledged') {
-        const refus = await this.refusSiVerifieNonScelle(this.ordresDeCourse(enCours));
+        const refus = await this.refusSiVerifieNonScelle(this.ordresDeCourse(enCours), true);
         if (refus !== null) return refus;
       }
       const outcome = await this.dispatch.takeBack(
@@ -3483,6 +3495,10 @@ export class LogisticsDO {
      * handover keys ONCE for the active course, show the rider's on his
      * session, and arm both on custody from the alarm. Every settled
      * condition answers 200 by name so the at-least-once sender can stop.
+     * An order no course carries is not settled — the return would be lost
+     * with no key minted — so it answers 409 `aucune_course`: custody keeps
+     * its message and sends it again until a course carries the order. A
+     * course already closed answers 200 as before: its road has ended.
      */
     if (request.method === 'POST' && pathname === '/produce/retour-ouvert') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -3491,7 +3507,10 @@ export class LogisticsDO {
       }
       const orderId = (body['orderId'] as string).trim();
       const active = this.courseDe(orderId);
-      if (active === undefined) return Response.json({ ok: true, status: 'aucune_course' });
+      if (active === undefined) {
+        if ((await this.archiveDe(orderId)) !== undefined) return Response.json({ ok: true, status: 'aucune_course' });
+        return Response.json({ ok: false, reason: 'aucune_course' }, { status: 409 });
+      }
       const ouvert = this.retours[active.assignmentId];
       if (ouvert !== undefined) {
         /**

@@ -295,12 +295,19 @@ describe('a rider act is dated by Séra’s clock, whatever time the request car
     expect(within(row?.['at'], inspection.before, inspection.after), `inspection row at=${String(row?.['at'])}`).toBe(true);
   }, 60_000);
 
-  it('a founder-attested act, with no rider header, keeps the instant he attests', async () => {
+  it('a founder-attested act, with no rider header, keeps the instant he attests; the founder\'s door refuses it by name and writes nothing', async () => {
     const world: LogisticsWorld = { livree: [] };
     const mf = boot(freshDir('ops'), world);
     const O = 'ord-heure-ops';
     await opened(mf, O, 'PICKUP-H3', 'DROP-H3');
-    const before = (await recorded(mf, O)).entries.length;
+    const prior = await recorded(mf, O);
+    const before = prior.entries.length;
+    const refused = await call(mf, 'POST', '/ops/verification', OPS, {
+      orderId: O, command_id: 'v-h3-cle', riderId: RIDER, presentedPickupCode: 'PICKUP-H3',
+      checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-h3', at: T,
+    });
+    expect(refused).toEqual({ status: 404, json: { ok: false, reason: 'not_found' } });
+    expect(await recorded(mf, O)).toEqual(prior);
     expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: O, command_id: 'v-h3', riderId: RIDER, presentedPickupCode: 'PICKUP-H3',
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-h3', at: T,

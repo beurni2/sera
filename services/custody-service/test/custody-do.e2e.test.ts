@@ -149,8 +149,9 @@ describe('the outer door refuses an order id it cannot carry', () => {
     ['null byte', 'ORD-a\u0000b'],
   ] as const) {
     it(`a ${label} in the order id is a structured 400, never a crash`, async () => {
-      const res = await call('POST', '/ops/secrets/arm', opsAuth, {
-        orderId: bad, command_id: 'c-bad', kind: 'custody_seal', secret: 'X',
+      // A body the door must resolve, on a route the founder's door still opens.
+      const res = await call('POST', '/ops/drop-code/unlock', opsAuth, {
+        orderId: bad, command_id: 'c-bad',
       });
       expect(res.status).toBe(400);
       expect(res.json).toMatchObject({ ok: false, reason: 'order_id_not_usable' });
@@ -1075,12 +1076,22 @@ describe('DURABILITY — the whole point of this slice, across a real process de
  * « evidence supports, never releases » · SE-I09: the signal carries an
  * IDENTITY (supplier_ref), never an amount.
  *
+ * Walked on the live roads (CLE-GARDE-1): logistics' key opens the file and
+ * arms the pickup code, Shop+'s key arms the buyer's code, and the rider acts
+ * on his own code — his seal binds at the begin. The decision is the
+ * object's own policy, run when the evidence lands; asked again here on the
+ * test harness's road, since no door carries it. The founder's door refuses
+ * the drop by name.
+ *
  * The receiver below is a CONTRACT-CERTIFIED stand-in for Shop+'s
  * `/fulfillment/progress` door, certified against the REAL door's proven
  * behavior (shop-plus `sandbox-payment-confirm.e2e.test.ts`, SE-LIVE-5b
  * describe): Bearer PROGRESS_WRITE_SECRET or a uniform 401; a canonical
  * `delivery.validated.v1` answers `200 {ok, status:'recorded'}`. Any drift
- * in the real door must be mirrored here BY HAND, eyes open.
+ * in the real door must be mirrored here BY HAND, eyes open. The logistics
+ * stand-in answers the rider-code check as `porte-holder.e2e.test.ts`
+ * certifies it: `{ok:true, riderId}` for the one code behind the verify key,
+ * with the course question answered when an order is named; 401 otherwise.
  */
 describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal is DELIVERED', () => {
   const D_ORDER = 'ord-custody-livraison';
@@ -1092,6 +1103,12 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
   const SEAL = 'SEAL-LIV-0001';
   const DROP = 'DROP-LIV-9042';
   const SHOP_SECRET = 'test-progress-write-secret-sp001';
+  const PRODUCE_KEY = 'test-produce-secret-liv-0001';
+  const SHOP_ARM_KEY = 'test-shop-arm-secret-liv-0001';
+  const VERIFY_KEY = 'test-rider-verify-secret-liv-01';
+  const RIDER = 'rider-liv';
+  const RIDER_CODE = 'SR-LIV-PERSONAL-0001';
+  const auth = (key: string) => ({ Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' });
   const bundle = {
     taskId: 'task-liv', packageId: 'pkg-liv', custodySealId: SEAL,
     artifacts: [{ ref: 'photo-liv-1', sha256: 'a'.repeat(64), mimeType: 'image/jpeg' }],
@@ -1099,13 +1116,18 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
   };
   const received: { auth: string | null; body: Json }[] = [];
 
-  it('walks the whole road on the REAL Worker; every refusal is BY NAME; the eligibility event reaches the certified door with the supplier on it', async () => {
+  it('walks the whole road on the REAL Worker\'s own doors; every refusal is BY NAME; the founder\'s door cannot drop; the eligibility event reaches the certified door with the supplier on it', async () => {
     // The receiver is a SERVICE BINDING now, exactly as the deployed wrangler
     // binds Shop+'s Worker (the SUPPLY_BASE / error-1042 lesson: never a
     // public-URL Worker-to-Worker fetch). Same certified clauses as before —
     // gate first, uniform 401, canonical 200 {ok, status:'recorded'}.
     await mf.dispose();
-    mf = boot(persist, { SHOP_PROGRESS_SECRET: SHOP_SECRET }, {
+    mf = boot(persist, {
+      SHOP_PROGRESS_SECRET: SHOP_SECRET,
+      SERA_PRODUCE_SECRET: PRODUCE_KEY,
+      SHOP_ARM_SECRET: SHOP_ARM_KEY,
+      SERA_RIDER_VERIFY_SECRET: VERIFY_KEY,
+    }, {
       SHOP_PROGRESS: async (request: Request) => {
         const auth = request.headers.get('Authorization');
         if (auth !== `Bearer ${SHOP_SECRET}`) {
@@ -1115,33 +1137,45 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
         received.push({ auth, body });
         return Response.json({ ok: true, status: 'recorded' });
       },
+      LOGISTICS: async (request: Request) => {
+        if (new URL(request.url).pathname !== '/verify/rider-code') {
+          return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
+        }
+        if (request.headers.get('Authorization') !== `Bearer ${VERIFY_KEY}`) {
+          return Response.json({ error: 'unauthorized' }, { status: 401 });
+        }
+        const body = (await request.json().catch(() => null)) as Json | null;
+        if (body?.['code'] !== RIDER_CODE) return Response.json({ error: 'unauthorized' }, { status: 401 });
+        return Response.json(body['orderId'] === undefined ? { ok: true, riderId: RIDER } : { ok: true, riderId: RIDER, courseAcceptee: true });
+      },
     });
 
-    // ── the custody file, armed and in courier custody ─────────────────────
-    expect((await objetCustody(mf, 'POST', '/order/open', D_CHAIN)).status).toBe(200);
-    for (const [kind, secret, cid] of [
-      ['pickup_verification_code', PICKUP2, 'cmd-liv-arm-p'],
-      ['custody_seal', SEAL, 'cmd-liv-arm-s'],
-      ['buyer_drop_code', DROP, 'cmd-liv-arm-d'],
-    ] as const) {
-      const armed = await objetCustody(mf, 'POST', '/secrets/arm', {
-        orderId: D_ORDER, command_id: cid, kind, secret,
-      });
-      expect(armed.status, kind).toBe(200);
-    }
-    expect((await objetCustody(mf, 'POST', '/verification', {
-      orderId: D_ORDER, command_id: 'cmd-liv-verify', riderId: 'rider-liv',
+    // ── the custody file, armed by its producers and in courier custody ────
+    expect((await call('POST', '/produce/order/open', auth(PRODUCE_KEY), D_CHAIN)).status).toBe(200);
+    const pickupArmed = await call('POST', '/produce/secrets/arm', auth(PRODUCE_KEY), {
+      orderId: D_ORDER, command_id: 'cmd-liv-arm-p', kind: 'pickup_verification_code', secret: PICKUP2,
+    });
+    expect(pickupArmed.status, JSON.stringify(pickupArmed.json)).toBe(200);
+    const dropArmed = await call('POST', '/produce-shop/secrets/arm', auth(SHOP_ARM_KEY), {
+      orderId: D_ORDER, command_id: 'cmd-liv-arm-d', kind: 'buyer_drop_code', secret: DROP,
+    });
+    expect(dropArmed.status, JSON.stringify(dropArmed.json)).toBe(200);
+    const verified = await call('POST', '/rider/verification', auth(RIDER_CODE), {
+      orderId: D_ORDER, command_id: 'cmd-liv-verify',
       presentedPickupCode: PICKUP2, checkResults: ALL_PASS, dwellSec: 150,
-      evidenceBundleId: 'ev-liv', at: T,
-    })).status).toBe(200);
-    expect((await objetCustody(mf, 'POST', '/custody/begin', {
-      orderId: D_ORDER, command_id: 'cmd-liv-begin', riderId: 'rider-liv',
-      custodySealId: SEAL, sealPhotoRefs: ['seal-photo-liv-1'], at: T,
-    })).status).toBe(200);
+      evidenceBundleId: 'ev-liv',
+    });
+    expect(verified.status, JSON.stringify(verified.json)).toBe(200);
+    const begun = await call('POST', '/rider/custody/begin', auth(RIDER_CODE), {
+      orderId: D_ORDER, command_id: 'cmd-liv-begin',
+      custodySealId: SEAL, sealPhotoRefs: ['seal-photo-liv-1'],
+    });
+    expect(begun.status, JSON.stringify(begun.json)).toBe(200);
+    expect((await call('GET', `/ops/ledger?orderId=${D_ORDER}`, opsAuth)).json['currentCustodian']).toBe(`courier:${RIDER}`);
 
     // ── ORDER OF OPERATIONS, refused by name at every early door ───────────
-    const earlyDrop = await objetCustody(mf, 'POST', '/delivery/drop', {
-      orderId: D_ORDER, command_id: 'cmd-liv-drop-early', dropCode: DROP, at: T,
+    const earlyDrop = await call('POST', '/rider/delivery/drop', auth(RIDER_CODE), {
+      orderId: D_ORDER, command_id: 'cmd-liv-drop-early', dropCode: DROP,
     });
     expect(earlyDrop.status).toBe(409);
     expect(earlyDrop.json).toMatchObject({ reason: 'not_validated' });
@@ -1152,13 +1186,13 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
     expect(earlyDecide.json).toMatchObject({ reason: 'validation_before_evidence' });
 
     // ── evidence (bound to chain + seal), once ─────────────────────────────
-    const ev = await objetCustody(mf, 'POST', '/delivery/evidence', {
-      orderId: D_ORDER, command_id: 'cmd-liv-evidence', bundle, at: T,
+    const ev = await call('POST', '/rider/delivery/evidence', auth(RIDER_CODE), {
+      orderId: D_ORDER, command_id: 'cmd-liv-evidence', bundle,
     });
     expect(ev.status).toBe(200);
     expect(ev.json).toMatchObject({ ok: true, status: 'evidence_recorded' });
-    const evAgain = await objetCustody(mf, 'POST', '/delivery/evidence', {
-      orderId: D_ORDER, command_id: 'cmd-liv-evidence-2', bundle, at: T,
+    const evAgain = await call('POST', '/rider/delivery/evidence', auth(RIDER_CODE), {
+      orderId: D_ORDER, command_id: 'cmd-liv-evidence-2', bundle,
     });
     expect(evAgain.status).toBe(409);
     expect(evAgain.json).toMatchObject({ reason: 'evidence_already_submitted' });
@@ -1170,26 +1204,36 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
     expect(decide.status).toBe(200);
     expect(decide.json).toMatchObject({ ok: true, result: 'validated' });
 
-    // ── the drop code, LAST — wrong refused (and not burned), right transfers
-    const wrongDrop = await objetCustody(mf, 'POST', '/delivery/drop', {
-      orderId: D_ORDER, command_id: 'cmd-liv-drop-wrong', dropCode: 'NOT-THE-CODE', at: T,
+    // ── the founder's door: no decision, no drop — refused by name, nothing written
+    const avant = JSON.stringify((await call('GET', `/ops/ledger?orderId=${D_ORDER}`, opsAuth)).json);
+    const opsDecide = await call('POST', '/ops/delivery/decide', opsAuth, { orderId: D_ORDER, command_id: 'cmd-liv-decide-ops', at: T });
+    const opsDrop = await call('POST', '/ops/delivery/drop', opsAuth, { orderId: D_ORDER, command_id: 'cmd-liv-drop-ops', dropCode: DROP, at: T });
+    expect({ opsDecide, opsDrop }).toEqual({
+      opsDecide: { status: 404, json: { ok: false, reason: 'not_found' } },
+      opsDrop: { status: 404, json: { ok: false, reason: 'not_found' } },
+    });
+    expect(JSON.stringify((await call('GET', `/ops/ledger?orderId=${D_ORDER}`, opsAuth)).json)).toBe(avant);
+
+    // ── the drop code, LAST, on the rider's road — wrong refused (and not burned), right transfers
+    const wrongDrop = await call('POST', '/rider/delivery/drop', auth(RIDER_CODE), {
+      orderId: D_ORDER, command_id: 'cmd-liv-drop-wrong', dropCode: 'NOT-THE-CODE',
     });
     expect(wrongDrop.status).toBe(409);
     expect(wrongDrop.json).toMatchObject({ reason: 'drop_code_refused' });
-    const drop = await objetCustody(mf, 'POST', '/delivery/drop', {
-      orderId: D_ORDER, command_id: 'cmd-liv-drop', dropCode: DROP, at: T,
+    const drop = await call('POST', '/rider/delivery/drop', auth(RIDER_CODE), {
+      orderId: D_ORDER, command_id: 'cmd-liv-drop', dropCode: DROP,
     });
     expect(drop.status).toBe(200);
     expect(drop.json).toMatchObject({ ok: true, status: 'custody_with_customer' });
 
     // ── exactly once: the same command replays; a NEW drop says déjà ───────
-    const replay = await objetCustody(mf, 'POST', '/delivery/drop', {
-      orderId: D_ORDER, command_id: 'cmd-liv-drop', dropCode: DROP, at: T,
+    const replay = await call('POST', '/rider/delivery/drop', auth(RIDER_CODE), {
+      orderId: D_ORDER, command_id: 'cmd-liv-drop', dropCode: DROP,
     });
     expect(replay.status).toBe(200);
     expect(replay.json).toMatchObject({ status: 'custody_with_customer' });
-    const second = await objetCustody(mf, 'POST', '/delivery/drop', {
-      orderId: D_ORDER, command_id: 'cmd-liv-drop-again', dropCode: DROP, at: T,
+    const second = await call('POST', '/rider/delivery/drop', auth(RIDER_CODE), {
+      orderId: D_ORDER, command_id: 'cmd-liv-drop-again', dropCode: DROP,
     });
     expect(second.status).toBe(200);
     expect(second.json).toMatchObject({ status: 'deja_livree' });

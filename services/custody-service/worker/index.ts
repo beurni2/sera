@@ -11,9 +11,10 @@ export { CustodyDO, PackageClaimDO };
  *
  * TWO DOORS, as of SE-LIVE-4b-ii. Everything except GET /health is gated:
  *
- *   · `/ops/*`   — the founder's `SERA_CUSTODY_OPS_SECRET`, opening EVERY
- *                  route on the object. A `riderId` he supplies is his
- *                  ATTESTATION of who acted, and is recorded as exactly that.
+ *   · `/ops/*`   — the founder's `SERA_CUSTODY_OPS_SECRET`, opening the
+ *                  file's reads, the buyer-code unlock and « Colis perdu »
+ *                  only. See OPS_ROUTES below — that allowlist is
+ *                  load-bearing too. His acts there are recorded as his.
  *   · `/rider/*` — the rider's OWN personal code, resolved against the
  *                  logistics Worker (the one book that mints and revokes it),
  *                  opening ONLY the two acts SE-I05 gives a rider. See
@@ -254,6 +255,20 @@ const PRODUCE_ROUTES: ReadonlySet<string> = new Set([
 const PRODUCE_SHOP_ROUTES: ReadonlySet<string> = new Set(['POST /secrets/arm', 'POST /door-signal', 'POST /door-reference']);
 
 /**
+ * CLE-GARDE-1 (founder, 2026-12-01, « Reading, unlock, lost only ») — the
+ * founder's door: « It keeps reading files; unlocking a code and « Déclaré
+ * perdu » still work from your consoles. It can no longer finish a delivery,
+ * say a buyer paid at the door, or set codes. » Every other act has its own
+ * door and its own hand: the producers arm, Shop+ carries the provider's
+ * word, the rider acts on his own code (SE-I05, SE-I09, §5.6).
+ */
+const OPS_ROUTES: ReadonlySet<string> = new Set([
+  'GET /ledger', 'GET /ledger/verify', 'GET /attestations', 'GET /events', 'GET /custodian',
+  'GET /drop-code/lock', 'GET /liability-claims',
+  'POST /drop-code/unlock', 'POST /colis/perdu',
+]);
+
+/**
  * MESSAGES-PARTAGES-1 (canon 3.30.0) — the message Shop+ sends on each of its
  * three routes, in its one strict canon shape. Read here, after the router's
  * own checks (the route, the key, the JSON, the order id, the armable kind),
@@ -285,7 +300,8 @@ const SERVICE_NAME = 'custody-service';
 /** The Shop+ logger's own cap, kept here so a caller's header cannot fill a line. */
 const CORRELATION_ID_MAX = 64;
 
-/** The object's own routes, each opened on the founder's door. */
+/** The object's own routes, each named under the founder's door — a line names
+ *  the path even where that door refuses it (see OPS_ROUTES). */
 const ROUTES_OBJET = [
   '/attestations', '/colis/perdu', '/custodian', '/custody/begin', '/delivery/decide', '/delivery/drop',
   '/delivery/evidence', '/door-reference', '/door-signal', '/door/expire', '/door/inspection', '/door/refusal',
@@ -582,6 +598,10 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
       return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
     } else if (!(await authorized(request, env.SERA_CUSTODY_OPS_SECRET, env.SERA_CUSTODY_OPS_SECRET_NEXT))) {
       return unauthorized();
+    } else if (!OPS_ROUTES.has(`${request.method} ${url.pathname.replace(/^\/ops/, '')}`)) {
+      // After the key, not before: without it every path answers the same
+      // 401, so the list is never told to a caller who has no key.
+      return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
     }
 
     // The body is read ONCE here (a Request body cannot be read twice) and

@@ -434,13 +434,11 @@ describe('a custody object that escapes its own catch is still answered by the d
     const dir = freshDir('throwing-custody');
     const mf = bootWithThrowingCustody(dir);
 
-    const res = await mf.dispatchFetch('http://custody/ops/order/open', {
+    // Any route the founder's door forwards reaches the object; this one carries a body.
+    const res = await mf.dispatchFetch('http://custody/ops/drop-code/unlock', {
       method: 'POST',
       headers: opsAuth,
-      body: JSON.stringify({
-        orderId: 'ord-door-throw', taskId: 't', packageId: 'pkg-door-throw',
-        correlationId: 'c', supplierId: 'sup-door-0001',
-      }),
+      body: JSON.stringify({ orderId: 'ord-door-throw', command_id: 'c-door-throw' }),
     });
     const text = await res.text();
 
