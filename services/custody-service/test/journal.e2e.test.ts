@@ -7,6 +7,7 @@ import { deserialize } from 'node:v8';
 import { Miniflare } from 'miniflare';
 import { unstable_readConfig } from 'wrangler';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ JOURNAL-SERVICE — the custody service keeps a log: one line per request
@@ -209,14 +210,15 @@ const poste = (body: unknown, key: string, h: Record<string, string> = {}): Requ
   body: JSON.stringify(body),
 });
 
-/** A whole course on the real doors: opened, both codes armed by their producers, checked, sealed, on the road, proven, dropped. */
+/** A whole course: opened on the test harness's road to the object, then on the real doors both codes armed by their producers, checked, sealed, on the road, proven, dropped. */
 async function courseEntiere(m: Miniflare, O: string, t: string): Promise<void> {
   const ok = async (path: string, init: RequestInit): Promise<Reponse> => {
     const r = await appelSur(m, path, init);
     expect(r.status, `${path} ${r.text}`).toBe(200);
     return r;
   };
-  await ok('/ops/order/open', poste({ orderId: O, taskId: `task-qxtache-${t}`, packageId: `pkg-qxcolis-${t}`, correlationId: `corr-${O}`, supplierId: `supplier-qxfourn-${t}` }, OPS));
+  const ouvert = await objetCustody(m, 'POST', '/order/open', { orderId: O, taskId: `task-qxtache-${t}`, packageId: `pkg-qxcolis-${t}`, correlationId: `corr-${O}`, supplierId: `supplier-qxfourn-${t}` });
+  expect(ouvert.status, `/order/open ${ouvert.text}`).toBe(200);
   await ok('/produce/secrets/arm', poste({ orderId: O, command_id: `qxcmd-arm-p-${t}`, kind: 'pickup_verification_code', secret: `QXPICK-${t}` }, PRODUCE));
   await ok('/produce-shop/secrets/arm', poste({ orderId: O, command_id: `qxcmd-arm-d-${t}`, kind: 'buyer_drop_code', secret: `QXDROP-${t}` }, SHOP_ARM));
   await ok('/rider/verification', poste({
@@ -463,20 +465,19 @@ describe('a delivery that does not land writes ONE line per try — and nothing 
     // A short proof window, so the proof watch raises its alert inside the test.
     mfII = boot(dir, lignesII, appelsII, { EVIDENCE_AGING_MS: '1500' });
     await courseEntiere(mfII, Oa, 'ii');
-    // Ob: sealed on the founder's door, then proven with the decision pre-empted, so it stays undecided.
-    const ok = async (path: string, body: unknown): Promise<Reponse> => {
-      const r = await appelSur(mfII, path, poste(body, OPS));
+    // Ob: sealed founder-attested on the test harness's road to the object, then proven with the decision pre-empted, so it stays undecided.
+    const ok = async (path: string, body: unknown): Promise<void> => {
+      const r = await objetCustody(mfII, 'POST', path, body);
       expect(r.status, `${path} ${r.text}`).toBe(200);
-      return r;
     };
-    await ok('/ops/order/open', { orderId: Ob, taskId: 'task-qxtache-iib', packageId: 'pkg-qxcolis-iib', correlationId: `corr-${Ob}`, supplierId: 'supplier-qxfourn-iib' });
-    await ok('/ops/secrets/arm', { orderId: Ob, command_id: 'qxcmd-arm-p-iib', kind: 'pickup_verification_code', secret: 'QXPICK-iib' });
-    await ok('/ops/secrets/arm', { orderId: Ob, command_id: 'qxcmd-arm-d-iib', kind: 'buyer_drop_code', secret: 'QXDROP-iib' });
-    await ok('/ops/verification', { orderId: Ob, command_id: 'qxcmd-v-iib', riderId: RIDER, presentedPickupCode: 'QXPICK-iib', checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-qxpreuve-iib' });
-    await ok('/ops/custody/begin', { orderId: Ob, command_id: 'qxcmd-b-iib', riderId: RIDER, custodySealId: 'QXSEAL-iib', sealPhotoRefs: [] });
-    const pre = await appelSur(mfII, '/ops/delivery/decide', poste({ orderId: Ob, command_id: `auto-decide-qxcmd-e-iib` }, OPS));
+    await ok('/order/open', { orderId: Ob, taskId: 'task-qxtache-iib', packageId: 'pkg-qxcolis-iib', correlationId: `corr-${Ob}`, supplierId: 'supplier-qxfourn-iib' });
+    await ok('/secrets/arm', { orderId: Ob, command_id: 'qxcmd-arm-p-iib', kind: 'pickup_verification_code', secret: 'QXPICK-iib' });
+    await ok('/secrets/arm', { orderId: Ob, command_id: 'qxcmd-arm-d-iib', kind: 'buyer_drop_code', secret: 'QXDROP-iib' });
+    await ok('/verification', { orderId: Ob, command_id: 'qxcmd-v-iib', riderId: RIDER, presentedPickupCode: 'QXPICK-iib', checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-qxpreuve-iib' });
+    await ok('/custody/begin', { orderId: Ob, command_id: 'qxcmd-b-iib', riderId: RIDER, custodySealId: 'QXSEAL-iib', sealPhotoRefs: [] });
+    const pre = await objetCustody(mfII, 'POST', '/delivery/decide', { orderId: Ob, command_id: `auto-decide-qxcmd-e-iib` });
     expect(pre.json).toMatchObject({ ok: false, reason: 'validation_before_evidence' });
-    await ok('/ops/delivery/evidence', {
+    await ok('/delivery/evidence', {
       orderId: Ob, command_id: 'qxcmd-e-iib',
       bundle: { taskId: 'task-qxtache-iib', packageId: 'pkg-qxcolis-iib', custodySealId: 'QXSEAL-iib', artifacts: [], capturedAt: new Date().toISOString() },
     });

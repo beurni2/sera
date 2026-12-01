@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ SE-LIVE-4b-ii — THE RIDER'S OWN HAND, NOT THE FOUNDER'S WORD ═══
@@ -113,17 +114,17 @@ async function call(mf: Miniflare, method: string, path: string, auth: string, b
 
 /** Opened, both secrets armed, pickup verified by the REAL rider. */
 async function readyForSeal(mf: Miniflare): Promise<void> {
-  expect((await call(mf, 'POST', '/ops/order/open', OPS, {
+  expect((await objetCustody(mf, 'POST', '/order/open', {
     orderId: ORDER, taskId: 't', packageId: PKG, correlationId: 'c', supplierId: SUPPLIER,
   })).status).toBe(200);
   for (const [kind, secret] of [
     ['pickup_verification_code', PICKUP_CODE], ['custody_seal', SEAL_CODE],
   ] as const) {
-    expect((await call(mf, 'POST', '/ops/secrets/arm', OPS, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: ORDER, command_id: `arm-${kind}`, kind, secret,
     })).status).toBe(200);
   }
-  expect((await call(mf, 'POST', '/ops/verification', OPS, {
+  expect((await objetCustody(mf, 'POST', '/verification', {
     orderId: ORDER, command_id: 'verify-1', riderId: RIDER,
     presentedPickupCode: PICKUP_CODE, evidenceBundleId: 'ev-1',
     dwellSec: 150, checkResults: ALL_PASS, at: T,
@@ -308,13 +309,13 @@ describe('a valid rider code opens the two rider acts and nothing else', () => {
   /** Opened and both secrets armed by the founder — NOT yet verified, so the
    *  rider acts are still ahead of us. */
   async function armedOnly(mf: Miniflare, order: string, pkg: string): Promise<void> {
-    expect((await call(mf, 'POST', '/ops/order/open', OPS, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 't', packageId: pkg, correlationId: 'c', supplierId: SUPPLIER,
     })).status).toBe(200);
     for (const [kind, secret] of [
       ['pickup_verification_code', PICKUP_CODE], ['custody_seal', SEAL_CODE],
     ] as const) {
-      expect((await call(mf, 'POST', '/ops/secrets/arm', OPS, {
+      expect((await objetCustody(mf, 'POST', '/secrets/arm', {
         orderId: order, command_id: `arm-${kind}`, kind, secret,
       })).status).toBe(200);
     }
@@ -391,7 +392,7 @@ describe('a valid rider code opens the two rider acts and nothing else', () => {
 
     // THE PROOF: the honest order still gets its custody file over that
     // package. Without the allowlist this answers `package_claimed_by_other_order`.
-    const honest = await call(mf, 'POST', '/ops/order/open', OPS, {
+    const honest = await objetCustody(mf, 'POST', '/order/open', {
       orderId: ORDER, taskId: 't', packageId: PKG, correlationId: 'c', supplierId: SUPPLIER,
     });
     expect(honest.status).toBe(200);
@@ -429,10 +430,10 @@ describe('a verification names the hand that actually presented the code', () =>
   it('ignores a riderId in the body and records logistics’ answer, attributed to the rider', async () => {
     const dir = freshDir('a2-rider');
     const mf = boot(dir, logisticsStub({ known: known() }));
-    expect((await call(mf, 'POST', '/ops/order/open', OPS, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: ORDER, taskId: 't', packageId: PKG, correlationId: 'c', supplierId: SUPPLIER,
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', OPS, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: ORDER, command_id: 'arm-p', kind: 'pickup_verification_code', secret: PICKUP_CODE,
     })).status).toBe(200);
 

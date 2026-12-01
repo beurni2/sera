@@ -14,6 +14,7 @@ import {
 } from '@platform/contracts';
 import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ MESSAGES-PARTAGES-1 — custody's messages with Shop+, in the canon's
@@ -429,7 +430,7 @@ describe('custody SENDS Shop+ each live refused course in its canon form', () =>
     await preuve(mf, ACHETEUR, 'SEAL-MP-A');
     const fenetre = await call(mf, 'POST', '/rider/door/refusal', RIDER_CODE, { orderId: ACHETEUR, command_id: 'ref-a', reasonCode: 'insufficient_balance' });
     expect(fenetre.json).toMatchObject({ ok: true, kind: 'window_opened' });
-    const expire = await call(mf, 'POST', '/ops/door/expire', OPS, {
+    const expire = await objetCustody(mf, 'POST', '/door/expire', {
       orderId: ACHETEUR, command_id: 'exp-a', at: new Date(Date.now() + 16 * 60_000).toISOString(),
     });
     expect(expire.json).toMatchObject({ ok: true, kind: 'window_expired' });

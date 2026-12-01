@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { PICKUP_VERIFICATION_POLICY_V2, runPickupVerification } from '../src/pickup-verification-policy.js';
 
 /**
@@ -244,10 +245,10 @@ describe('the object refuses to act on a record it was not told the name of', ()
     const dir = freshDir('no-anchor');
     const CODE = 'PICKUP-ANCHOR-9800';
     const mf = boot(dir);
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: 'ord-anchor', taskId: 't', packageId: 'pkg-anchor', correlationId: 'c', supplierId: 's',
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: 'ord-anchor', command_id: 'arm-x', kind: 'pickup_verification_code', secret: CODE,
     })).status).toBe(200);
 
@@ -298,7 +299,7 @@ describe('SECRETS AT REST — the spec says « single-use codes hashed », and n
     const dir = freshDir('secrets');
     let mf = boot(dir);
 
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: ORDER, taskId: 't', packageId: 'p', correlationId: 'c', supplierId: 's',
     })).status).toBe(200);
 
@@ -307,14 +308,14 @@ describe('SECRETS AT REST — the spec says « single-use codes hashed », and n
       ['custody_seal', SEAL, 'a2'],
       ['buyer_drop_code', DROP, 'a3'],
     ] as const) {
-      const res = await call(mf, 'POST', '/ops/secrets/arm', { orderId: ORDER, command_id: id, kind, secret });
+      const res = await objetCustody(mf, 'POST', '/secrets/arm', { orderId: ORDER, command_id: id, kind, secret });
       expect(res.status).toBe(200);
       // The door never echoes a secret back either.
       expect(JSON.stringify(res.json)).not.toContain(secret);
     }
 
     // A presented code is a secret too — it must not be logged in the clear.
-    await call(mf, 'POST', '/ops/verification', {
+    await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'v1', riderId: 'r1', presentedPickupCode: PICKUP,
       checkResults: ALL_PASS, dwellSec: 100, evidenceBundleId: 'ev', at: '2026-08-07T09:00:00.000Z',
     });
@@ -335,7 +336,7 @@ describe('SECRETS AT REST — the spec says « single-use codes hashed », and n
     // And the hashing did not cost the four-secrets law: the code still works
     // exactly once, and is spent afterwards.
     mf = boot(dir);
-    const reuse = await call(mf, 'POST', '/ops/verification', {
+    const reuse = await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'v2', riderId: 'r1', presentedPickupCode: PICKUP,
       checkResults: ALL_PASS, dwellSec: 100, evidenceBundleId: 'ev', at: '2026-08-07T09:00:00.000Z',
     });
@@ -347,11 +348,11 @@ describe('SECRETS AT REST — the spec says « single-use codes hashed », and n
   it('stores the log as ONE KEY PER COMMAND, not one growing value', async () => {
     const dir = freshDir('rows');
     const mf = boot(dir);
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: 'ord-rows', taskId: 't', packageId: 'p', correlationId: 'c', supplierId: 's',
     })).status).toBe(200);
     for (let i = 0; i < 3; i += 1) {
-      await call(mf, 'POST', '/ops/secrets/arm', {
+      await objetCustody(mf, 'POST', '/secrets/arm', {
         orderId: 'ord-rows', command_id: `arm-${i}`, kind: 'custody_seal', secret: `S-${i}`,
       });
     }
@@ -388,13 +389,13 @@ describe('an orphaned command log is never adopted by a new chain', () => {
     const dir = freshDir('orphan');
     let mf = boot(dir);
 
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: ORDER, taskId: 't', packageId: 'pkg-VICTIM', correlationId: 'corr-VICTIM', supplierId: 'sup-VICTIM',
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: ORDER, command_id: 'arm-o', kind: 'pickup_verification_code', secret: CODE,
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/verification', {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'v-o', riderId: 'rider-1', presentedPickupCode: CODE,
       checkResults: ALL_PASS, dwellSec: 120, evidenceBundleId: 'ev-o', at: AT,
     })).status).toBe(200);
@@ -405,7 +406,7 @@ describe('an orphaned command log is never adopted by a new chain', () => {
     expect(removed).toBe(2);
 
     mf = boot(dir);
-    const reopen = await call(mf, 'POST', '/ops/order/open', {
+    const reopen = await objetCustody(mf, 'POST', '/order/open', {
       orderId: ORDER, taskId: 't', packageId: 'pkg-ATTACKER', correlationId: 'corr-ATTACKER', supplierId: 'sup-ATTACKER',
     });
     // THE PIN: commands can only exist UNDER a chain, so a log without one is a
@@ -414,7 +415,7 @@ describe('an orphaned command log is never adopted by a new chain', () => {
     expect(reopen.json).toMatchObject({ reason: 'existing_command_log_without_chain' });
 
     // And no act can seal the attacker's version into place afterwards.
-    const act = await call(mf, 'POST', '/ops/secrets/arm', {
+    const act = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: ORDER, command_id: 'arm-after', kind: 'buyer_drop_code', secret: 'X',
     });
     expect(act.status).toBe(409);
@@ -440,13 +441,13 @@ describe('the command log is chained too — the facts that never reach the ledg
 
   async function seed(dir: string, order: string): Promise<Miniflare> {
     const mf = boot(dir);
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 't', packageId: `pkg-${order}`, correlationId: 'c', supplierId: 's',
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-b', kind: 'pickup_verification_code', secret: CODE,
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-drop', kind: 'buyer_drop_code', secret: 'BUYER-REAL-CODE-01',
     })).status).toBe(200);
     return mf;
@@ -455,7 +456,7 @@ describe('the command log is chained too — the facts that never reach the ledg
   it('WHO verified cannot be rewritten — riderId is the only attestation this slice ships', async () => {
     const dir = freshDir('bind-rider');
     let mf = await seed(dir, 'ord-bind-a');
-    expect((await call(mf, 'POST', '/ops/verification', {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: 'ord-bind-a', command_id: 'v-b', riderId: 'rider-MOUSSA-001', presentedPickupCode: CODE,
       checkResults: ALL_PASS, dwellSec: 120, evidenceBundleId: 'ev-REAL-PHOTOS-01', at: AT,
     })).status).toBe(200);
@@ -473,7 +474,7 @@ describe('the command log is chained too — the facts that never reach the ledg
   it('WHICH CHECK FAILED cannot be rewritten — a damaged package cannot become a wrong-colour one', async () => {
     const dir = freshDir('bind-fault');
     let mf = await seed(dir, 'ord-bind-b');
-    expect((await call(mf, 'POST', '/ops/verification', {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: 'ord-bind-b', command_id: 'v-b', riderId: 'rider-1', presentedPickupCode: CODE,
       checkResults: { ...ALL_PASS, emballage_intact: false }, dwellSec: 200, evidenceBundleId: 'ev-b', at: AT,
     })).json).toMatchObject({ kind: 'refused' });
@@ -550,15 +551,15 @@ describe('the chain row is bound by the head — the ids cannot be rewritten und
 
   async function seed(dir: string, order: string, withVerification: boolean): Promise<void> {
     const mf = boot(dir);
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-VICTIM', packageId: 'pkg-VICTIM',
       correlationId: 'corr-VICTIM', supplierId: 'sup-VICTIM',
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-c', kind: 'pickup_verification_code', secret: CODE,
     })).status).toBe(200);
     if (withVerification) {
-      expect((await call(mf, 'POST', '/ops/verification', {
+      expect((await objetCustody(mf, 'POST', '/verification', {
         orderId: order, command_id: 'v-c', riderId: 'rider-1', presentedPickupCode: CODE,
         checkResults: ALL_PASS, dwellSec: 120, evidenceBundleId: 'ev-c', at: AT,
       })).status).toBe(200);
@@ -589,7 +590,7 @@ describe('the chain row is bound by the head — the ids cannot be rewritten und
   it('paymentMode is inside the bound region too — flipping it at rest would arm the Option-B door-payment gate', async () => {
     const dir = freshDir('chain-mode');
     const mf0 = boot(dir);
-    expect((await call(mf0, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf0, 'POST', '/order/open', {
       orderId: 'ord-chain-mode', taskId: 't', packageId: 'p', correlationId: 'c', supplierId: 's',
       paymentMode: 'FULL_PREPAY',
     })).status).toBe(200);
@@ -655,13 +656,13 @@ describe('a custody record cannot be served from an object that is not its own',
 
     // A real custody record on VICTIM.
     let mf = boot(victimDir);
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: 'VICTIM', taskId: 't', packageId: 'pkg-V', correlationId: 'c', supplierId: 's',
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: 'VICTIM', command_id: 'arm-v', kind: 'pickup_verification_code', secret: CODE,
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/verification', {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: 'VICTIM', command_id: 'v-v', riderId: 'rider-1', presentedPickupCode: CODE,
       checkResults: ALL_PASS, dwellSec: 120, evidenceBundleId: 'ev-v', at: AT,
     })).status).toBe(200);
@@ -669,7 +670,7 @@ describe('a custody record cannot be served from an object that is not its own',
 
     // A separate, legitimate order — DECOY.
     mf = boot(decoyDir);
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: 'DECOY', taskId: 't2', packageId: 'pkg-X', correlationId: 'c2', supplierId: 's2',
     })).status).toBe(200);
     await mf.dispose();
@@ -689,7 +690,7 @@ describe('a custody record cannot be served from an object that is not its own',
     expect(verify.json).toMatchObject({ ok: false, headMatches: false, reason: 'chain_does_not_name_this_object' });
 
     // …and must not accept a new act that would seal the substitution.
-    const act = await call(mf, 'POST', '/ops/secrets/arm', {
+    const act = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: 'DECOY', command_id: 'arm-after-copy', kind: 'custody_seal', secret: 'X',
     });
     expect(act.status).toBe(409);
@@ -711,13 +712,13 @@ describe('a half-written custody file fails closed and says which half is missin
 
   async function seeded(dir: string, order: string): Promise<void> {
     const mf = boot(dir);
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 't', packageId: `pkg-${order}`, correlationId: 'c', supplierId: 's',
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-h', kind: 'pickup_verification_code', secret: CODE,
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/verification', {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-h', riderId: 'rider-1', presentedPickupCode: CODE,
       checkResults: ALL_PASS, dwellSec: 120, evidenceBundleId: 'ev-h', at: AT,
     })).status).toBe(200);
@@ -775,13 +776,13 @@ describe('the attestation route refuses a damaged file and leaks nothing', () =>
     const CODE = 'PICKUP-ATTEST-9700';
     const AT = '2026-08-07T09:00:00.000Z';
     let mf = boot(dir);
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: 'ord-attest-d', taskId: 't', packageId: 'p', correlationId: 'c', supplierId: 's',
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: 'ord-attest-d', command_id: 'arm-a', kind: 'pickup_verification_code', secret: CODE,
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/verification', {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: 'ord-attest-d', command_id: 'v-a', riderId: 'rider-ATTEST', presentedPickupCode: CODE,
       checkResults: ALL_PASS, dwellSec: 120, evidenceBundleId: 'ev-a', at: AT,
     })).status).toBe(200);
@@ -816,13 +817,13 @@ describe('THE FORGERY THE VERIFIER PULLED OFF — the object must now refuse to 
     const dir = freshDir('forge');
     let mf = boot(dir);
 
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: ORDER, taskId: 't', packageId: 'pkg-forge', correlationId: 'c', supplierId: 's',
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: ORDER, command_id: 'arm-f', kind: 'pickup_verification_code', secret: CODE,
     })).status).toBe(200);
-    const honest = await call(mf, 'POST', '/ops/verification', {
+    const honest = await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'v-f', riderId: 'rider-HONEST', presentedPickupCode: CODE,
       checkResults: ALL_PASS, dwellSec: 120, evidenceBundleId: 'ev-f', at: HONEST_AT,
     });
@@ -864,7 +865,7 @@ describe('THE FORGERY THE VERIFIER PULLED OFF — the object must now refuse to 
     expect(verify.json).toMatchObject({ headMatches: false, reason: 'command_log_tampered' });
 
     // And no new custody fact can be written onto a file under suspicion.
-    const act = await call(mf, 'POST', '/ops/secrets/arm', {
+    const act = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: ORDER, command_id: 'arm-after-forgery', kind: 'buyer_drop_code', secret: 'X',
     });
     expect(act.status).toBe(409);
@@ -892,13 +893,13 @@ describe('THE FORGERY THE VERIFIER PULLED OFF — the object must now refuse to 
   it('a storage-level rollback that takes the log AND the head leaves a younger, self-consistent file — the named limit', async () => {
     const dir = freshDir('rollback');
     let mf = boot(dir);
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: 'ord-roll', taskId: 't', packageId: 'pkg-roll', correlationId: 'c', supplierId: 's',
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: 'ord-roll', command_id: 'arm-r', kind: 'pickup_verification_code', secret: CODE,
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/verification', {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: 'ord-roll', command_id: 'v-r', riderId: 'rider-1', presentedPickupCode: CODE,
       checkResults: ALL_PASS, dwellSec: 120, evidenceBundleId: 'ev-r', at: HONEST_AT,
     })).status).toBe(200);
@@ -931,13 +932,13 @@ describe('THE FORGERY THE VERIFIER PULLED OFF — the object must now refuse to 
   it('an UNTOUCHED file with the same shape reboots clean — the guard is not just refusing everything', async () => {
     const dir = freshDir('clean');
     let mf = boot(dir);
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: 'ord-clean', taskId: 't', packageId: 'pkg-clean', correlationId: 'c', supplierId: 's',
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: 'ord-clean', command_id: 'arm-c', kind: 'pickup_verification_code', secret: CODE,
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/verification', {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: 'ord-clean', command_id: 'v-c', riderId: 'rider-1', presentedPickupCode: CODE,
       checkResults: ALL_PASS, dwellSec: 120, evidenceBundleId: 'ev-c', at: HONEST_AT,
     })).status).toBe(200);
@@ -982,10 +983,10 @@ describe('⚠ a verification recorded under policy v1 replays as v1, for ever', 
   it('the ledger and its chain are IDENTICAL across a restart, with v2 active', async () => {
     const dir = freshDir('policy-replay');
     let mf = boot(dir);
-    expect((await call(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: 'ord-pol-1', taskId: 't', packageId: 'pkg-pol-1', correlationId: 'c', supplierId: 's',
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: 'ord-pol-1', command_id: 'arm-pol', kind: 'pickup_verification_code', secret: CODE,
     })).status).toBe(200);
 

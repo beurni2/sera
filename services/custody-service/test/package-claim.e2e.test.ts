@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ SE-LIVE-4a — ONE CUSTODY FILE PER PACKAGE ═══
@@ -174,11 +175,11 @@ describe('a package belongs to exactly one custody file (SE-I04, Build Spec:79)'
     const mf = boot(dir);
     const PKG = 'pkg-contested-0001';
 
-    const first = await call(mf, 'POST', '/ops/order/open', chainFor('ord-claim-A', PKG));
+    const first = await objetCustody(mf, 'POST', '/order/open', chainFor('ord-claim-A', PKG));
     expect(first.status).toBe(200);
     expect(first.json).toMatchObject({ ok: true, status: 'open' });
 
-    const second = await call(mf, 'POST', '/ops/order/open', chainFor('ord-claim-B', PKG));
+    const second = await objetCustody(mf, 'POST', '/order/open', chainFor('ord-claim-B', PKG));
     expect(second.status).toBe(409);
     expect(second.json).toMatchObject({ ok: false, reason: 'package_claimed_by_other_order' });
     // The refusal NAMES the holder. An operator staring at a rejected order
@@ -191,15 +192,15 @@ describe('a package belongs to exactly one custody file (SE-I04, Build Spec:79)'
       ['GET', '/ops/ledger?orderId=ord-claim-B', undefined],
       ['GET', '/ops/attestations?orderId=ord-claim-B', undefined],
       ['GET', '/ops/events?orderId=ord-claim-B', undefined],
-      ['POST', '/ops/secrets/arm', { orderId: 'ord-claim-B', command_id: 'arm-b', kind: 'custody_seal', secret: 'SEAL-B-0001' }],
+      ['POST', '/secrets/arm', { orderId: 'ord-claim-B', command_id: 'arm-b', kind: 'custody_seal', secret: 'SEAL-B-0001' }],
     ] as const) {
-      const res = await call(mf, method, path, body);
+      const res = method === 'GET' ? await call(mf, method, path, body) : await objetCustody(mf, method, path, body);
       expect(res.status).toBe(409);
       expect(res.json).toMatchObject({ reason: 'order_not_open' });
     }
 
     // …and A is untouched by the contest — it still acts normally.
-    expect((await call(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: 'ord-claim-A', command_id: 'arm-a', kind: 'custody_seal', secret: 'SEAL-A-0001',
     })).status).toBe(200);
     expect((await call(mf, 'GET', '/ops/ledger/verify?orderId=ord-claim-A')).json)
@@ -212,8 +213,8 @@ describe('a package belongs to exactly one custody file (SE-I04, Build Spec:79)'
     const dir = freshDir('no-half-open');
     const mf = boot(dir);
 
-    expect((await call(mf, 'POST', '/ops/order/open', chainFor('ord-half-A', 'pkg-half-0001'))).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/order/open', chainFor('ord-half-B', 'pkg-half-0001'))).status).toBe(409);
+    expect((await objetCustody(mf, 'POST', '/order/open', chainFor('ord-half-A', 'pkg-half-0001'))).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/order/open', chainFor('ord-half-B', 'pkg-half-0001'))).status).toBe(409);
 
     /**
      * THE POINT. The claim is won BEFORE the chain row is written, so a lost
@@ -222,7 +223,7 @@ describe('a package belongs to exactly one custody file (SE-I04, Build Spec:79)'
      * with `chain_already_open_with_other_ids`: its honest package permanently
      * unopenable because of an order it never completed.
      */
-    const own = await call(mf, 'POST', '/ops/order/open', chainFor('ord-half-B', 'pkg-half-0002'));
+    const own = await objetCustody(mf, 'POST', '/order/open', chainFor('ord-half-B', 'pkg-half-0002'));
     expect(own.status).toBe(200);
     expect(own.json).toMatchObject({ ok: true, status: 'open' });
     expect((own.json['chain'] as Json)['package_id']).toBe('pkg-half-0002');
@@ -246,7 +247,7 @@ describe('a package belongs to exactly one custody file (SE-I04, Build Spec:79)'
     const NUL = String.fromCharCode(0);
     const DEL = String.fromCharCode(127);
     for (const bad of ['pkg\r\nbad', 'pkg\nbad', 'pkg' + NUL + 'bad', 'pkg' + DEL + 'bad', 'pkg\tbad']) {
-      const res = await call(mf, 'POST', '/ops/order/open', {
+      const res = await objetCustody(mf, 'POST', '/order/open', {
         ...chainFor('ord-control', 'placeholder'),
         packageId: bad,
       });
@@ -263,7 +264,7 @@ describe('a package belongs to exactly one custody file (SE-I04, Build Spec:79)'
     const dir = freshDir('anchor');
     const mf = boot(dir);
     for (const n of [1, 2, 3]) {
-      const res = await call(mf, 'POST', '/ops/order/open', chainFor(`ord-anchor-${n}`, `pkg-anchor-000${n}`));
+      const res = await objetCustody(mf, 'POST', '/order/open', chainFor(`ord-anchor-${n}`, `pkg-anchor-000${n}`));
       expect(res.status).toBe(200);
       expect(res.json).toMatchObject({ ok: true, status: 'open' });
     }
@@ -273,10 +274,10 @@ describe('a package belongs to exactly one custody file (SE-I04, Build Spec:79)'
   it('the same order re-opening its own package is absorbed, not refused as a rival', { timeout: 120_000 }, async () => {
     const dir = freshDir('reopen');
     const mf = boot(dir);
-    expect((await call(mf, 'POST', '/ops/order/open', chainFor('ord-reopen', 'pkg-reopen-0001'))).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/order/open', chainFor('ord-reopen', 'pkg-reopen-0001'))).status).toBe(200);
     // A retry — the honest client behaviour on a timeout — must not read as a
     // second order over a claimed package.
-    const again = await call(mf, 'POST', '/ops/order/open', chainFor('ord-reopen', 'pkg-reopen-0001'));
+    const again = await objetCustody(mf, 'POST', '/order/open', chainFor('ord-reopen', 'pkg-reopen-0001'));
     expect(again.status).toBe(200);
     expect(again.json).toMatchObject({ ok: true, status: 'already_open' });
     await mf.dispose();
@@ -285,13 +286,13 @@ describe('a package belongs to exactly one custody file (SE-I04, Build Spec:79)'
   it('the claim survives a real process death — the contest is not decided in memory', { timeout: 120_000 }, async () => {
     const dir = freshDir('restart');
     let mf = boot(dir);
-    expect((await call(mf, 'POST', '/ops/order/open', chainFor('ord-restart-A', 'pkg-restart-0001'))).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/order/open', chainFor('ord-restart-A', 'pkg-restart-0001'))).status).toBe(200);
 
     // The runtime dies. Every in-memory map goes with it.
     await mf.dispose();
     mf = boot(dir);
 
-    const rival = await call(mf, 'POST', '/ops/order/open', chainFor('ord-restart-B', 'pkg-restart-0001'));
+    const rival = await objetCustody(mf, 'POST', '/order/open', chainFor('ord-restart-B', 'pkg-restart-0001'));
     expect(rival.status).toBe(409);
     expect(rival.json).toMatchObject({ ok: false, reason: 'package_claimed_by_other_order' });
     expect(rival.json['claim']).toMatchObject({ orderId: 'ord-restart-A' });
@@ -330,7 +331,7 @@ describe('the contest is decided ONCE, even when every order arrives at the same
 
       // All eight in flight together — no await between them.
       const results = await Promise.all(
-        orders.map((o) => call(mf, 'POST', '/ops/order/open', chainFor(o, PKG))),
+        orders.map((o) => objetCustody(mf, 'POST', '/order/open', chainFor(o, PKG))),
       );
       const opened = results.filter((r) => r.status === 200);
       const refused = results.filter((r) => r.status === 409);
@@ -373,7 +374,7 @@ describe('a custody file opened before this slice existed claims its package on 
     let mf = boot(dir);
     const PKG = 'pkg-legacy-0001';
 
-    expect((await call(mf, 'POST', '/ops/order/open', chainFor('ord-legacy-A', PKG))).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/order/open', chainFor('ord-legacy-A', PKG))).status).toBe(200);
     await mf.dispose();
 
     /**
@@ -391,7 +392,7 @@ describe('a custody file opened before this slice existed claims its package on 
 
     mf = boot(dir);
     // The honest re-open. `already_open` as before — and the claim is taken.
-    const reopen = await call(mf, 'POST', '/ops/order/open', chainFor('ord-legacy-A', PKG));
+    const reopen = await objetCustody(mf, 'POST', '/order/open', chainFor('ord-legacy-A', PKG));
     expect(reopen.status).toBe(200);
     expect(reopen.json).toMatchObject({ ok: true, status: 'already_open' });
 
@@ -401,7 +402,7 @@ describe('a custody file opened before this slice existed claims its package on 
      * claim gone the package was FREE, so if the re-open had not taken it, the
      * rival below would succeed. It must not.
      */
-    const rival = await call(mf, 'POST', '/ops/order/open', chainFor('ord-legacy-B', PKG));
+    const rival = await objetCustody(mf, 'POST', '/order/open', chainFor('ord-legacy-B', PKG));
     expect(rival.status).toBe(409);
     expect(rival.json).toMatchObject({ ok: false, reason: 'package_claimed_by_other_order' });
     expect(rival.json['claim']).toMatchObject({ orderId: 'ord-legacy-A' });
@@ -438,7 +439,7 @@ describe('a claim marker that does not name this file’s package is not a claim
     const dir = freshDir('marker');
     let mf = boot(dir);
     const PKG = 'pkg-marker-0001';
-    expect((await call(mf, 'POST', '/ops/order/open', chainFor('ord-marker-A', PKG))).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/order/open', chainFor('ord-marker-A', PKG))).status).toBe(200);
     await mf.dispose();
 
     // The marker now names a DIFFERENT package (same length, so the row is
@@ -448,7 +449,7 @@ describe('a claim marker that does not name this file’s package is not a claim
 
     mf = boot(dir);
     // A rival reaches the free package first and legitimately takes it.
-    expect((await call(mf, 'POST', '/ops/order/open', chainFor('ord-marker-B', PKG))).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/order/open', chainFor('ord-marker-B', PKG))).status).toBe(200);
 
     /**
      * THE DISCRIMINATING ASSERTION. Counting the marker instead of reading it
@@ -456,7 +457,7 @@ describe('a claim marker that does not name this file’s package is not a claim
      * files now carry one package. Corroborating it makes A re-attempt and
      * lose — refused, and told who holds it.
      */
-    const reopen = await call(mf, 'POST', '/ops/order/open', chainFor('ord-marker-A', PKG));
+    const reopen = await objetCustody(mf, 'POST', '/order/open', chainFor('ord-marker-A', PKG));
     expect(reopen.status).toBe(409);
     expect(reopen.json).toMatchObject({ ok: false, reason: 'package_claimed_by_other_order' });
     expect(reopen.json['claim']).toMatchObject({ orderId: 'ord-marker-B' });
@@ -478,7 +479,7 @@ describe('an order that holds the claim but lost its marker recovers, and only t
     const dir = freshDir('recover');
     let mf = boot(dir);
     const PKG = 'pkg-recover-0001';
-    expect((await call(mf, 'POST', '/ops/order/open', chainFor('ord-recover-A', PKG))).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/order/open', chainFor('ord-recover-A', PKG))).status).toBe(200);
     await mf.dispose();
 
     // Marker gone, claim row KEPT — the state a failed marker write leaves.
@@ -488,14 +489,14 @@ describe('an order that holds the claim but lost its marker recovers, and only t
     mf = boot(dir);
     // The claim object must ABSORB this as `already_claimed`. If it refused a
     // same-order re-claim, the honest holder would be locked out of its own file.
-    const reopen = await call(mf, 'POST', '/ops/order/open', chainFor('ord-recover-A', PKG));
+    const reopen = await objetCustody(mf, 'POST', '/order/open', chainFor('ord-recover-A', PKG));
     expect(reopen.status).toBe(200);
     expect(reopen.json).toMatchObject({ ok: true, status: 'already_open' });
     // The marker is back — the recovery actually wrote, it did not merely pass.
     expect(storedKeys(dir)).toContain('custody:package-claim-held:v1');
 
     // And nobody else got in along the way.
-    const rival = await call(mf, 'POST', '/ops/order/open', chainFor('ord-recover-B', PKG));
+    const rival = await objetCustody(mf, 'POST', '/order/open', chainFor('ord-recover-B', PKG));
     expect(rival.status).toBe(409);
     expect(rival.json).toMatchObject({ reason: 'package_claimed_by_other_order' });
     await mf.dispose();
@@ -547,7 +548,7 @@ describe('the claim object refuses to answer about a package it has not been tol
     const dir = freshDir('misfiled-write');
     const mf = boot(dir);
     const PKG = 'pkg-misfiled-write-0001';
-    expect((await call(mf, 'POST', '/ops/order/open', chainFor('ord-misfiled-w', PKG))).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/order/open', chainFor('ord-misfiled-w', PKG))).status).toBe(200);
 
     const ns = await mf.getDurableObjectNamespace('PACKAGE_CLAIM');
     const claimed = await ns.get(ns.idFromName(PKG)).fetch('https://package/claim', {
@@ -573,7 +574,7 @@ describe('the claim object refuses to answer about a package it has not been tol
     const dir = freshDir('misfiled-claim');
     const mf = boot(dir);
     const PKG = 'pkg-misfiled-0001';
-    expect((await call(mf, 'POST', '/ops/order/open', chainFor('ord-misfiled', PKG))).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/order/open', chainFor('ord-misfiled', PKG))).status).toBe(200);
 
     const ns = await mf.getDurableObjectNamespace('PACKAGE_CLAIM');
     const stub = ns.get(ns.idFromName(PKG));

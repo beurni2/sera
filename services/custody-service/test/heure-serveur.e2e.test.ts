@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ SÉRA'S OWN CLOCK DATES EVERY RIDER ACT ═══
@@ -294,17 +295,17 @@ describe('a rider act is dated by Séra’s clock, whatever time the request car
     expect(within(row?.['at'], inspection.before, inspection.after), `inspection row at=${String(row?.['at'])}`).toBe(true);
   }, 60_000);
 
-  it('the founder’s own door keeps the instant he attests', async () => {
+  it('a founder-attested act, with no rider header, keeps the instant he attests', async () => {
     const world: LogisticsWorld = { livree: [] };
     const mf = boot(freshDir('ops'), world);
     const O = 'ord-heure-ops';
     await opened(mf, O, 'PICKUP-H3', 'DROP-H3');
     const before = (await recorded(mf, O)).entries.length;
-    expect((await call(mf, 'POST', '/ops/verification', OPS, {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: O, command_id: 'v-h3', riderId: RIDER, presentedPickupCode: 'PICKUP-H3',
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-h3', at: T,
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/custody/begin', OPS, {
+    expect((await objetCustody(mf, 'POST', '/custody/begin', {
       orderId: O, command_id: 'b-h3', riderId: RIDER, custodySealId: 'SEAL-H3', sealPhotoRefs: [], at: T,
     })).status).toBe(200);
     const added = (await recorded(mf, O)).entries.slice(before);

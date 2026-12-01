@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { custodyWithCustomer, httpCustodyActs } from '../../../apps/rider-app/src/net/custody-acts';
 import { httpEvidenceCapture, type PhotoSource } from '../../../apps/rider-app/src/net/evidence-capture';
 import { custodyBegan, deliveryChainOf, evidenceHeld, verificationAccepted } from '../../../apps/rider-app/src/net/custody-acts';
@@ -197,22 +198,13 @@ function boot(): Miniflare {
   });
 }
 
-async function ops(m: Miniflare, path: string, body: unknown): Promise<number> {
-  const res = await m.dispatchFetch(`http://custody${path}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${OPS}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return res.status;
-}
-
 /** The dispatcher's own preparation: the order opened and both secrets armed. */
 async function openOrder(m: Miniflare): Promise<void> {
-  expect(await ops(m, '/ops/order/open', {
+  expect((await objetCustody(m, 'POST', '/order/open', {
     orderId: ORDER, taskId: 'task-path', packageId: PKG, correlationId: 'corr-path', supplierId: 'sup-path',
-  })).toBe(200);
+  })).status).toBe(200);
   for (const [kind, secret] of [['pickup_verification_code', PICKUP_CODE], ['custody_seal', SEAL]] as const) {
-    expect(await ops(m, '/ops/secrets/arm', { orderId: ORDER, command_id: `arm-${kind}`, kind, secret })).toBe(200);
+    expect((await objetCustody(m, 'POST', '/secrets/arm', { orderId: ORDER, command_id: `arm-${kind}`, kind, secret })).status).toBe(200);
   }
 }
 
@@ -324,18 +316,12 @@ describe('⚠ THE RIDER TAKES CUSTODY — the app’s own ports, the real Worker
     const O = 'ord-route-directe';
     const P = 'pkg-route-directe';
     const CODE = 'PICKUP-ROUTE-DIRECTE';
-    const opsTo = async (path: string, body: unknown): Promise<number> =>
-      (await m2.dispatchFetch(`http://custody${path}`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${OPS}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      })).status;
-    expect(await opsTo('/ops/order/open', {
+    expect((await objetCustody(m2, 'POST', '/order/open', {
       orderId: O, taskId: 'task-rd', packageId: P, correlationId: 'corr-rd', supplierId: 'sup-rd',
-    })).toBe(200);
-    expect(await opsTo('/ops/secrets/arm', {
+    })).status).toBe(200);
+    expect((await objetCustody(m2, 'POST', '/secrets/arm', {
       orderId: O, command_id: 'arm-rd-pickup', kind: 'pickup_verification_code', secret: CODE,
-    })).toBe(200);
+    })).status).toBe(200);
 
     const acts = httpCustodyActs('http://custody', online, ((url: string, init?: RequestInit) =>
       m2.dispatchFetch(url, init as never)) as unknown as typeof globalThis.fetch as never);
@@ -444,12 +430,12 @@ describe('⚠ THE RIDER TAKES CUSTODY — the app’s own ports, the real Worker
     // walks a rider into custody of goods the ledger leaves with the seller.
     const m = boot();
     const ORDER2 = `${ORDER}-refused`;
-    expect(await ops(m, '/ops/order/open', {
+    expect((await objetCustody(m, 'POST', '/order/open', {
       orderId: ORDER2, taskId: 't2', packageId: `${PKG}-2`, correlationId: 'c2', supplierId: 'sup-path',
-    })).toBe(200);
-    expect(await ops(m, '/ops/secrets/arm', {
+    })).status).toBe(200);
+    expect((await objetCustody(m, 'POST', '/secrets/arm', {
       orderId: ORDER2, command_id: 'arm-p2', kind: 'pickup_verification_code', secret: PICKUP_CODE,
-    })).toBe(200);
+    })).status).toBe(200);
 
     const acts = riderPorts(m);
     const answer = await acts.verifyPickup(
@@ -480,15 +466,15 @@ describe('SE-LIVE-5c — the rider’s delivery acts, the real Worker, the ledge
 
   it('evidence → (founder decides) → drop code LAST; the ledger hands custody to the customer', async () => {
     const m = boot();
-    expect(await ops(m, '/ops/order/open', {
+    expect((await objetCustody(m, 'POST', '/order/open', {
       orderId: ORDER3, taskId: 'task-liv3', packageId: `${PKG}-liv`, correlationId: `corr-${ORDER3}`, supplierId: 'sup-path',
-    })).toBe(200);
+    })).status).toBe(200);
     for (const [kind, secret] of [
       ['pickup_verification_code', PICKUP_CODE],
       ['custody_seal', SEAL],
       ['buyer_drop_code', DROP],
     ] as const) {
-      expect(await ops(m, '/ops/secrets/arm', { orderId: ORDER3, command_id: `arm3-${kind}`, kind, secret })).toBe(200);
+      expect((await objetCustody(m, 'POST', '/secrets/arm', { orderId: ORDER3, command_id: `arm3-${kind}`, kind, secret })).status).toBe(200);
     }
     const acts = riderPorts(m);
     expect(verificationAccepted(await acts.verifyPickup(

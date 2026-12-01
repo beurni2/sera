@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -213,7 +214,7 @@ describe('dispatch opens the chain and arms the machine code on the REAL custody
     // The chain custody holds is EXACTLY the one dispatch composed: an
     // identical re-open absorbs (`already_open`); one different id — package,
     // correlation, supplier or mode — would refuse by name.
-    const confirme = await custodyOps(custody, 'POST', '/ops/order/open', {
+    const confirme = await objetCustody(custody, 'POST', '/order/open', {
       orderId: O,
       taskId: assignment['taskId'],
       packageId: `pkg-${O}`,
@@ -227,7 +228,7 @@ describe('dispatch opens the chain and arms the machine code on the REAL custody
     // THE PROOF IS THE LEDGER: the code logistics minted and armed over the
     // producer wire ACCEPTS a real bounded verification on custody's own
     // registry — presented once, spent forever.
-    const verified = await custodyOps(custody, 'POST', '/ops/verification', {
+    const verified = await objetCustody(custody, 'POST', '/verification', {
       orderId: O, command_id: 'p1-verify', riderId: 'rider-vrai',
       presentedPickupCode: pv, checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-p1',
@@ -260,7 +261,7 @@ describe('dispatch opens the chain and arms the machine code on the REAL custody
       orderId: O, ready: true, asOf: '2026-08-10T09:30:00.000Z', supplierRef: 'supplier-vrai-b2',
     });
     await attendreChaine(custody, O);
-    const confirme = await custodyOps(custody, 'POST', '/ops/order/open', {
+    const confirme = await objetCustody(custody, 'POST', '/order/open', {
       orderId: O,
       taskId: ((await ops(mf, '/ops/board'))['board'] as { assignments: Json[] })['assignments']![0]!['taskId'],
       packageId: `pkg-${O}`,

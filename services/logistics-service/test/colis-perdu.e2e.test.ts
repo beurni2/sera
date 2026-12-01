@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { PackageLostEventSchema } from '@platform/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -324,10 +325,10 @@ describe('the founder declares a parcel lost on the road — both real Workers',
     for (const o of [A, B]) expect(await custodian(custody, o), o).toBe(`courier:${RIDER}`);
 
     // Today's only claim door is fenced to a return: refused by name.
-    const fenced = await custodyOps(custody, '/return/claim', {
+    const fenced = await objetCustody(custody, 'POST', '/return/claim', {
       orderId: A, command_id: 'claim-today', claim: { orderId: A, cause: 'sera_loss', amount: 12_000, evidenceBundleId: `ev-${A}`, state: 'opened' },
     });
-    expect(fenced).toEqual({ status: 409, json: { ok: false, reason: 'return_not_open' } });
+    expect({ status: fenced.status, json: fenced.json }).toEqual({ status: 409, json: { ok: false, reason: 'return_not_open' } });
     // The course is on the rider's name and he cannot end his shift.
     expect(await moi(logistics, code)).toMatchObject({ assignmentId });
     expect((await appPorts(logistics).acts.endShift(code)).ok).toBe(false);
@@ -459,7 +460,7 @@ describe('the founder declares a parcel lost on the road — both real Workers',
       orderId: O, command_id: `e-${O}`, bundle: { taskId: chain['task_id'], packageId: chain['package_id'], custodySealId: codeScelle, artifacts: [], capturedAt: T },
     })).status).toBe(200);
     expect((await riderCustody(custody, '/rider/door/refusal', code, { orderId: O, command_id: 'pr-ref', reasonCode: 'insufficient_balance' })).json).toMatchObject({ ok: true, kind: 'window_opened' });
-    const expired = await custodyOps(custody, '/door/expire', { orderId: O, command_id: 'pr-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() });
+    const expired = await objetCustody(custody, 'POST', '/door/expire', { orderId: O, command_id: 'pr-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() });
     expect(expired.json['outcome']).toMatchObject({ family: 'return' });
     const scelleRetour = (await attendre(() => moi(logistics, code), (a) => typeof a?.['codeScelleRetour'] === 'string', 'no return seal'))!['codeScelleRetour'] as string;
     expect((await riderCustody(custody, '/rider/return/open', code, { orderId: O, command_id: 'pr-ret', returnSealId: scelleRetour })).json).toMatchObject({ ok: true, kind: 'return_opened' });

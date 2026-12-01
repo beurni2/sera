@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ REPROGRAMMATION-1 — THE SEVENTH WIRE, OVER THE REAL WORKER ═══
@@ -191,7 +192,7 @@ describe('REPROGRAMMATION-1 — the reschedule reaches logistics, and the 2e pas
     // The window alone arms NOTHING towards logistics: the rider may still land it.
     expect(world.produce.filter((p) => p.path === '/produce/reprogrammation')).toHaveLength(0);
 
-    const expired = await call(mf, 'POST', '/ops/door/expire', OPS, { orderId: O, command_id: 'exp-w', at: plus16() });
+    const expired = await objetCustody(mf, 'POST', '/door/expire', { orderId: O, command_id: 'exp-w', at: plus16() });
     expect(expired.status, JSON.stringify(expired.json)).toBe(200);
     expect(expired.json['outcome']).toMatchObject({ family: 'reschedule', reasonCode: 'honest_absence', faultClass: 'buyer', attempt: { number: 2 } });
 
@@ -250,7 +251,7 @@ describe('REPROGRAMMATION-1 — the reschedule reaches logistics, and the 2e pas
     expect(tooEarly.json).toMatchObject({ ok: false, reason: 'no_reschedule_to_return' });
 
     expect((await call(mf, 'POST', '/rider/door/refusal', RIDER_CODE, { orderId: O, command_id: 'ref-d', reasonCode: 'honest_absence' })).status).toBe(200);
-    const expired = await call(mf, 'POST', '/ops/door/expire', OPS, { orderId: O, command_id: 'exp-d', at: plus16() });
+    const expired = await objetCustody(mf, 'POST', '/door/expire', { orderId: O, command_id: 'exp-d', at: plus16() });
     expect(expired.json['outcome']).toMatchObject({ family: 'reschedule', attempt: { number: 2 } });
     await attendreProduce(world, '/produce/reprogrammation', O);
 
@@ -283,7 +284,7 @@ describe('REPROGRAMMATION-1 — the reschedule reaches logistics, and the 2e pas
     const revived = await call(mf, 'POST', '/produce/wires/reviver', PRODUCE_KEY, { orderId: O });
     expect(revived.status).toBe(200);
     expect(revived.json).toEqual({ ok: true, ladder: 'return', reprogrammation: 'delivered' });
-    expect((await call(mf, 'POST', '/ops/wires/reviver', OPS, { orderId: O })).json).toEqual({ ok: true, ladder: 'return', reprogrammation: 'delivered' });
+    expect((await objetCustody(mf, 'POST', '/wires/reviver', { orderId: O })).json).toEqual({ ok: true, ladder: 'return', reprogrammation: 'delivered' });
 
     // The rider opens the return with the NEW seal: the buyer-fault arm runs
     // on the dispatcher's decision — and retains NO fee.
@@ -315,7 +316,7 @@ describe('REPROGRAMMATION-1 — the reschedule reaches logistics, and the 2e pas
     await prepaidArmed(mf, O, 'PICKUP-R1', 'DROP-R1');
     await atTheDoor(mf, O, 'PICKUP-R1', 'SEAL-R1');
     expect((await call(mf, 'POST', '/rider/door/refusal', RIDER_CODE, { orderId: O, command_id: 'ref-r', reasonCode: 'insufficient_balance' })).status).toBe(200);
-    const expired = await call(mf, 'POST', '/ops/door/expire', OPS, { orderId: O, command_id: 'exp-r', at: plus16() });
+    const expired = await objetCustody(mf, 'POST', '/door/expire', { orderId: O, command_id: 'exp-r', at: plus16() });
     expect(expired.json['outcome']).toMatchObject({ family: 'return' });
     const opened = await call(mf, 'POST', '/rider/return/open', RIDER_CODE, { orderId: O, command_id: 'ret-r', returnSealId: 'RETSEAL-R1' });
     expect(opened.status, JSON.stringify(opened.json)).toBe(200);

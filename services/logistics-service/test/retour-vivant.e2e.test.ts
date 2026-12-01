@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -291,13 +292,8 @@ describe('RETOUR-VIVANT-1 — the road home crosses BOTH real Workers', () => {
     expect(refused.status, JSON.stringify(refused.json)).toBe(200);
     expect(refused.json).toMatchObject({ ok: true, kind: 'window_opened' });
     // The window runs on CUSTODY's clock (the rider door ignores `at`); the
-    // founder's door attests the expiry at now + 16 min — the one lever.
-    const expiredRes = await custody.dispatchFetch('http://custody/ops/door/expire', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${CUSTODY_OPS}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderId: O, command_id: 'rv1-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() }),
-    });
-    const expired = { status: expiredRes.status, json: (await expiredRes.json()) as Json };
+    // test harness's road to the object attests the expiry at now + 16 min — the one lever.
+    const expired = await objetCustody(custody, 'POST', '/door/expire', { orderId: O, command_id: 'rv1-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() });
     expect(expired.status, JSON.stringify(expired.json)).toBe(200);
     expect(expired.json['outcome']).toMatchObject({ family: 'return', faultClass: 'buyer' });
     // The NEW return seal (§6.4) rides the session from the first poll,

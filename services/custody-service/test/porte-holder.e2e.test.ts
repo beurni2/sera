@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { httpCustodyActs, type CustodyAnswer } from '../../../apps/rider-app/src/net/custody-acts';
 
 /**
@@ -392,24 +393,24 @@ describe('only the parcel\'s holder acts at the door; every door act names its r
     await mf.dispose();
   }, TIMEOUT);
 
-  it('the founder\'s ops door, with no rider header, still delivers; its rows say founder-attested', async () => {
+  it('founder-attested, with no rider header, the object still delivers; its rows say founder-attested', async () => {
     const seen: Seen = { shop: [], logistics: [] };
     const mf = boot(freshDir('ops'), seen);
     const D = 'ord-holder-ops';
     await opened(mf, D, 'FULL_PREPAY', 'PICKUP-HOLDER-D', 'DROP-HOLDER-D1');
-    expect((await call(mf, 'POST', '/ops/verification', OPS, {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: D, command_id: 'o-v', riderId: R1, presentedPickupCode: 'PICKUP-HOLDER-D',
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-o', at: T,
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/custody/begin', OPS, {
+    expect((await objetCustody(mf, 'POST', '/custody/begin', {
       orderId: D, command_id: 'o-b', riderId: R1, custodySealId: 'SEAL-HOLDER-D', sealPhotoRefs: [], at: T,
     })).status).toBe(200);
-    const ev = await call(mf, 'POST', '/ops/delivery/evidence', OPS, {
+    const ev = await objetCustody(mf, 'POST', '/delivery/evidence', {
       orderId: D, command_id: 'o-e', at: T,
       bundle: { taskId: `task-${D}`, packageId: `pkg-${D}`, custodySealId: 'SEAL-HOLDER-D', artifacts: [], capturedAt: T },
     });
     expect(ev.status, JSON.stringify(ev.json)).toBe(200);
-    const drop = await call(mf, 'POST', '/ops/delivery/drop', OPS, { orderId: D, command_id: 'o-d', dropCode: 'DROP-HOLDER-D1', at: T });
+    const drop = await objetCustody(mf, 'POST', '/delivery/drop', { orderId: D, command_id: 'o-d', dropCode: 'DROP-HOLDER-D1', at: T });
     expect(drop.status, JSON.stringify(drop.json)).toBe(200);
     expect(drop.json).toMatchObject({ ok: true, status: 'custody_with_customer' });
     expect(await custodian(mf, D)).toBe('customer');

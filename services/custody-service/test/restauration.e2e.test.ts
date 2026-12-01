@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ RESTAURATION — a custody file can be brought back to an earlier moment, behind one key ═══
@@ -161,8 +162,8 @@ let avant: Reponse[];
 let claimAvant: Reponse;
 beforeAll(async () => {
   m = boot({ RESTAURATION_CLE: CLE, SERA_CUSTODY_OPS_SECRET: OPS, SERA_PRODUCE_SECRET: PRODUCE, SHOP_ARM_SECRET: SHOP });
-  expect((await appel(m, 'POST', '/ops/order/open', OPS, CHAIN)).status).toBe(200);
-  expect((await appel(m, 'POST', '/ops/secrets/arm', OPS, { orderId: O, command_id: `arm-${O}`, kind: 'pickup_verification_code', secret: 'PICKUP-RESTAURATION-1' })).status).toBe(200);
+  expect((await objetCustody(m, 'POST', '/order/open', CHAIN)).status).toBe(200);
+  expect((await objetCustody(m, 'POST', '/secrets/arm', { orderId: O, command_id: `arm-${O}`, kind: 'pickup_verification_code', secret: 'PICKUP-RESTAURATION-1' })).status).toBe(200);
   avant = await dossier(m);
   expect(avant.map((r) => r.status)).toEqual([200, 200, 200]);
   expect(avant[1]!.json).toMatchObject({ headMatches: true });

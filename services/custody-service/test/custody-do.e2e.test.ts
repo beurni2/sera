@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ SE-LIVE-3 (M4) — CUSTODY ON THE REAL RUNTIME ═══
@@ -126,7 +127,7 @@ describe('the custody door — fail-closed, and it opens for exactly one key', (
   });
 
   it('acts before the order is open refuse closed — no custody file, no custody', async () => {
-    const res = await call('POST', '/ops/secrets/arm', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: 'ord-never-opened', command_id: 'c1', kind: 'pickup_verification_code', secret: 'X',
     });
     expect(res.status).toBe(409);
@@ -165,17 +166,17 @@ describe('the outer door refuses an order id it cannot carry', () => {
 
 describe('the custody file — opened once, and its chain ids are not rewritable', () => {
   it('opens with its chain ids', async () => {
-    const res = await call('POST', '/ops/order/open', opsAuth, CHAIN);
+    const res = await objetCustody(mf, 'POST', '/order/open', CHAIN);
     expect(res.status).toBe(200);
     expect(res.json).toMatchObject({ ok: true, status: 'open' });
   });
 
   it('an IDENTICAL re-open is absorbed; a DIFFERENT one refuses — re-basing a custody file is not a thing', async () => {
-    const same = await call('POST', '/ops/order/open', opsAuth, CHAIN);
+    const same = await objetCustody(mf, 'POST', '/order/open', CHAIN);
     expect(same.status).toBe(200);
     expect(same.json).toMatchObject({ status: 'already_open' });
 
-    const other = await call('POST', '/ops/order/open', opsAuth, { ...CHAIN, packageId: 'pkg-SOMEONE-ELSE' });
+    const other = await objetCustody(mf, 'POST', '/order/open', { ...CHAIN, packageId: 'pkg-SOMEONE-ELSE' });
     expect(other.status).toBe(409);
     expect(other.json).toMatchObject({ reason: 'chain_already_open_with_other_ids' });
   });
@@ -183,7 +184,7 @@ describe('the custody file — opened once, and its chain ids are not rewritable
 
 describe('pickup verification — the code is consumed, the ledger records, the chain holds', () => {
   it('arms the rider pickup code (and the plaintext is never returned)', async () => {
-    const res = await call('POST', '/ops/secrets/arm', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: ORDER, command_id: 'cmd-arm-pickup', kind: 'pickup_verification_code', secret: PICKUP_CODE,
     });
     expect(res.status).toBe(200);
@@ -192,7 +193,7 @@ describe('pickup verification — the code is consumed, the ledger records, the 
   });
 
   it('A WRONG CODE IS REFUSED and records NOTHING — the ledger stays empty', async () => {
-    const res = await call('POST', '/ops/verification', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'cmd-verify-wrong', riderId: 'rider-1',
       presentedPickupCode: 'NOT-THE-CODE', checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-1', at: T,
@@ -231,14 +232,14 @@ describe('pickup verification — the code is consumed, the ledger records, the 
   it('⚠ A CHECK OUTSIDE POLICY is refused (SE-I12) and DOES NOT SPEND THE CODE — the corrected retry still takes custody, ACROSS A RESTART', async () => {
     const order = 'ord-custody-outside';
     const code = 'PICKUP-OUTSIDE-0003';
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-o', packageId: 'pkg-o', correlationId: 'corr-o', supplierId: 'sup-o',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'cmd-arm-o', kind: 'pickup_verification_code', secret: code,
     })).status).toBe(200);
 
-    const res = await call('POST', '/ops/verification', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'cmd-verify-outside', riderId: 'rider-1',
       presentedPickupCode: code,
       checkResults: { ...ALL_PASS, authenticity: true }, // not a check a rider can run
@@ -264,7 +265,7 @@ describe('pickup verification — the code is consumed, the ledger records, the 
      * build costs a refusal the rider can retry — not a package nobody can
      * take. THAT is what this asserts now.
      */
-    const retry = await call('POST', '/ops/verification', opsAuth, {
+    const retry = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'cmd-verify-outside-retry', riderId: 'rider-1',
       presentedPickupCode: code, checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-o', at: T,
     });
@@ -276,7 +277,7 @@ describe('pickup verification — the code is consumed, the ledger records, the 
     expect(entries).toHaveLength(1);
 
     // The code IS single-use once genuinely spent: presenting it again dies.
-    const third = await call('POST', '/ops/verification', opsAuth, {
+    const third = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'cmd-verify-outside-third', riderId: 'rider-1',
       presentedPickupCode: code, checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-o2', at: T,
     });
@@ -285,7 +286,7 @@ describe('pickup verification — the code is consumed, the ledger records, the 
   });
 
   it('THE ACCEPTED VERIFICATION: recorded on the hash chain, and the chain verifies', async () => {
-    const res = await call('POST', '/ops/verification', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'cmd-verify-ok', riderId: 'rider-1',
       presentedPickupCode: PICKUP_CODE, checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-1', at: T,
@@ -304,7 +305,7 @@ describe('pickup verification — the code is consumed, the ledger records, the 
   });
 
   it('THE CODE IS SPENT: presenting it a second time is refused (four-secrets, single-use)', async () => {
-    const res = await call('POST', '/ops/verification', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'cmd-verify-replay-different-command', riderId: 'rider-1',
       presentedPickupCode: PICKUP_CODE, checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-1', at: T,
@@ -314,7 +315,7 @@ describe('pickup verification — the code is consumed, the ledger records, the 
   });
 
   it('and a spent code CANNOT BE RE-ARMED — a used secret stays used', async () => {
-    const res = await call('POST', '/ops/secrets/arm', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: ORDER, command_id: 'cmd-rearm', kind: 'pickup_verification_code', secret: PICKUP_CODE,
     });
     expect(res.status).toBe(409);
@@ -322,7 +323,7 @@ describe('pickup verification — the code is consumed, the ledger records, the 
   });
 
   it('the SAME command replays as a duplicate — one act, one ledger entry', async () => {
-    const again = await call('POST', '/ops/verification', opsAuth, {
+    const again = await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'cmd-verify-ok', riderId: 'rider-1',
       presentedPickupCode: PICKUP_CODE, checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-1', at: T,
@@ -351,16 +352,16 @@ describe('a reused command id is a CONFLICT, never a silent duplicate', () => {
   const code = 'PICKUP-IDEM-0004';
 
   it('opens and arms', async () => {
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-i', packageId: 'pkg-i', correlationId: 'corr-i', supplierId: 'sup-i',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'cmd-arm-i', kind: 'pickup_verification_code', secret: code,
     })).status).toBe(200);
   });
 
   it('the SAME arm replayed is a duplicate — content matches', async () => {
-    const again = await call('POST', '/ops/secrets/arm', opsAuth, {
+    const again = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'cmd-arm-i', kind: 'pickup_verification_code', secret: code,
     });
     expect(again.status).toBe(200);
@@ -368,7 +369,7 @@ describe('a reused command id is a CONFLICT, never a silent duplicate', () => {
   });
 
   it('a DIFFERENT secret under that id REFUSES — the caller is never told a code is armed when it is not', async () => {
-    const collide = await call('POST', '/ops/secrets/arm', opsAuth, {
+    const collide = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'cmd-arm-i', kind: 'pickup_verification_code', secret: 'A-DIFFERENT-CODE',
     });
     expect(collide.status).toBe(409);
@@ -376,7 +377,7 @@ describe('a reused command id is a CONFLICT, never a silent duplicate', () => {
   });
 
   it('a VERIFICATION under an ARM\'s id REFUSES — it can never answer « already on record » for an act that never happened', async () => {
-    const crossKind = await call('POST', '/ops/verification', opsAuth, {
+    const crossKind = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'cmd-arm-i', riderId: 'rider-i',
       presentedPickupCode: code, checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-i', at: T,
@@ -388,7 +389,7 @@ describe('a reused command id is a CONFLICT, never a silent duplicate', () => {
   });
 
   it('the ORIGINAL arm survived both collisions — the first code, and only the first code, verifies', async () => {
-    const wrong = await call('POST', '/ops/verification', opsAuth, {
+    const wrong = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'cmd-verify-i-wrong', riderId: 'rider-i',
       presentedPickupCode: 'A-DIFFERENT-CODE', checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-i', at: T,
@@ -396,7 +397,7 @@ describe('a reused command id is a CONFLICT, never a silent duplicate', () => {
     expect(wrong.status).toBe(409);
     expect(wrong.json).toMatchObject({ reason: 'pickup_code_refused' });
 
-    const ok = await call('POST', '/ops/verification', opsAuth, {
+    const ok = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'cmd-verify-i', riderId: 'rider-i',
       presentedPickupCode: code, checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-i', at: T,
@@ -408,7 +409,7 @@ describe('a reused command id is a CONFLICT, never a silent duplicate', () => {
   it('and the duplicate rule holds ACROSS A RESTART — replayed from the log, not from a warm map — even when the retry carries a LATER instant', async () => {
     const before = await call('GET', `/ops/ledger?orderId=${order}`, opsAuth);
     await restart();
-    const again = await call('POST', '/ops/verification', opsAuth, {
+    const again = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'cmd-verify-i', riderId: 'rider-i',
       presentedPickupCode: code, checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-i',
@@ -435,7 +436,7 @@ describe('a reused command id is a CONFLICT, never a silent duplicate', () => {
  */
 describe('a custody file cannot be opened under a name that is not its chain', () => {
   it('refuses when the routed name and the chain disagree — and creates nothing', async () => {
-    const res = await call('POST', '/ops/order/open?orderId=ord-routed-here', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/order/open?orderId=ord-routed-here', {
       orderId: 'ord-chain-says-there', taskId: 'task-x', packageId: 'pkg-x',
       correlationId: 'corr-x', supplierId: 'sup-x',
     });
@@ -453,7 +454,7 @@ describe('a custody file cannot be opened under a name that is not its chain', (
   });
 
   it('the same open through the name it claims is accepted', async () => {
-    const res = await call('POST', '/ops/order/open?orderId=ord-chain-says-there', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/order/open?orderId=ord-chain-says-there', {
       orderId: 'ord-chain-says-there', taskId: 'task-x', packageId: 'pkg-x',
       correlationId: 'corr-x', supplierId: 'sup-x',
     });
@@ -478,10 +479,10 @@ describe('a redelivered command repeats its real answer — refusals included', 
   const code = 'PICKUP-HONEST-0005';
 
   it('opens and arms', async () => {
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-h', packageId: 'pkg-h', correlationId: 'corr-h', supplierId: 'sup-h',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-h', kind: 'pickup_verification_code', secret: code,
     })).status).toBe(200);
   });
@@ -492,13 +493,13 @@ describe('a redelivered command repeats its real answer — refusals included', 
       presentedPickupCode: 'NOT-THE-CODE', checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-h', at: T,
     };
-    const first = await call('POST', '/ops/verification', opsAuth, body);
+    const first = await objetCustody(mf, 'POST', '/verification', body);
     expect(first.status).toBe(409);
     expect(first.json).toMatchObject({ kind: 'invalid', reason: 'pickup_code_refused' });
 
     // THE PIN: the same command again — same status, same reason, and it says
     // plainly that it is a repeat. Before the fix this was 200 {ok:true}.
-    const again = await call('POST', '/ops/verification', opsAuth, body);
+    const again = await objetCustody(mf, 'POST', '/verification', body);
     expect(again.status).toBe(409);
     expect(again.json).toMatchObject({ kind: 'invalid', reason: 'pickup_code_refused', duplicate: true });
     expect((await call('GET', `/ops/ledger?orderId=${order}`, opsAuth)).json['entries']).toEqual([]);
@@ -506,7 +507,7 @@ describe('a redelivered command repeats its real answer — refusals included', 
 
   it('A REFUSED RE-ARM stays refused — the caller is never told a spent code is armed', async () => {
     // Spend the code first.
-    expect((await call('POST', '/ops/verification', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-ok-h', riderId: 'rider-h', presentedPickupCode: code,
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-h', at: T,
     })).status).toBe(200);
@@ -514,16 +515,16 @@ describe('a redelivered command repeats its real answer — refusals included', 
     const rearm = {
       orderId: order, command_id: 'rearm-h', kind: 'pickup_verification_code', secret: 'A-BRAND-NEW-CODE',
     };
-    const first = await call('POST', '/ops/secrets/arm', opsAuth, rearm);
+    const first = await objetCustody(mf, 'POST', '/secrets/arm', rearm);
     expect(first.status).toBe(409);
     expect(first.json).toMatchObject({ reason: 'secret_already_used' });
 
-    const again = await call('POST', '/ops/secrets/arm', opsAuth, rearm);
+    const again = await objetCustody(mf, 'POST', '/secrets/arm', rearm);
     expect(again.status).toBe(409);
     expect(again.json).toMatchObject({ reason: 'secret_already_used', duplicate: true });
 
     // …and the code that 200 would have implied was armed still does not work.
-    const use = await call('POST', '/ops/verification', opsAuth, {
+    const use = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-newcode-h', riderId: 'rider-h', presentedPickupCode: 'A-BRAND-NEW-CODE',
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-h', at: T,
     });
@@ -531,7 +532,7 @@ describe('a redelivered command repeats its real answer — refusals included', 
   });
 
   it('ACCEPTED and REFUSED are still TELLABLE APART on redelivery — a refusal a retry cannot read back is not first-class', async () => {
-    const accepted = await call('POST', '/ops/verification', opsAuth, {
+    const accepted = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-ok-h', riderId: 'rider-h', presentedPickupCode: code,
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-h', at: T,
     });
@@ -541,18 +542,18 @@ describe('a redelivered command repeats its real answer — refusals included', 
     // A refusal on its own order, then its redelivery.
     const other = 'ord-custody-honest-refused';
     const otherCode = 'PICKUP-HONEST-0006';
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: other, taskId: 'task-h2', packageId: 'pkg-h2', correlationId: 'corr-h2', supplierId: 'sup-h2',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: other, command_id: 'arm-h2', kind: 'pickup_verification_code', secret: otherCode,
     })).status).toBe(200);
     const refusedBody = {
       orderId: other, command_id: 'v-refused-h2', riderId: 'rider-h2', presentedPickupCode: otherCode,
       checkResults: { ...ALL_PASS, emballage_intact: false }, dwellSec: 200, evidenceBundleId: 'ev-h2', at: T,
     };
-    expect((await call('POST', '/ops/verification', opsAuth, refusedBody)).json).toMatchObject({ kind: 'refused' });
-    const refusedAgain = await call('POST', '/ops/verification', opsAuth, refusedBody);
+    expect((await objetCustody(mf, 'POST', '/verification', refusedBody)).json).toMatchObject({ kind: 'refused' });
+    const refusedAgain = await objetCustody(mf, 'POST', '/verification', refusedBody);
     expect(refusedAgain.status).toBe(200);
     // ⚠ ROUND 3: this used to replay `repeated: "verified"` for a REFUSED
     // pickup — a load-bearing word under SE-I05. The answer is now the
@@ -584,10 +585,10 @@ describe('a duplicate is the ORIGINAL answer, verbatim, plus one honest marker',
   const code = 'PICKUP-VERBATIM-0009';
 
   it('an accepted verification replays byte-for-byte, with duplicate: true added and nothing removed', async () => {
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-v', packageId: 'pkg-v', correlationId: 'corr-v', supplierId: 'sup-v',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-v', kind: 'pickup_verification_code', secret: code,
     })).status).toBe(200);
 
@@ -595,8 +596,8 @@ describe('a duplicate is the ORIGINAL answer, verbatim, plus one honest marker',
       orderId: order, command_id: 'v-v', riderId: 'rider-v', presentedPickupCode: code,
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-v', at: T,
     };
-    const first = await call('POST', '/ops/verification', opsAuth, body);
-    const again = await call('POST', '/ops/verification', opsAuth, body);
+    const first = await objetCustody(mf, 'POST', '/verification', body);
+    const again = await objetCustody(mf, 'POST', '/verification', body);
 
     expect(again.status).toBe(first.status);
     // Identical, field for field — the ONLY difference is the marker.
@@ -609,33 +610,33 @@ describe('a duplicate is the ORIGINAL answer, verbatim, plus one honest marker',
   it('a duplicate ARM says so when a later arm has since replaced the code', async () => {
     // First arm, then a second arm of the same kind replaces it (pre-existing
     // registry behaviour, disclosed in JOURNAL.md).
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-first', kind: 'buyer_drop_code', secret: 'DROP-AAA',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-second', kind: 'buyer_drop_code', secret: 'DROP-BBB',
     })).status).toBe(200);
 
     // Redelivering the FIRST arm is still answered faithfully — it did happen —
     // but the caller is told it no longer describes a working code, instead of
     // finding out from a rider standing at a door.
-    const replayFirst = await call('POST', '/ops/secrets/arm', opsAuth, {
+    const replayFirst = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-first', kind: 'buyer_drop_code', secret: 'DROP-AAA',
     });
     expect(replayFirst.status).toBe(200);
     expect(replayFirst.json).toMatchObject({ ok: true, status: 'armed', duplicate: true, superseded: true });
 
     // Re-arming the SAME value replaces nothing, so it raises no false alarm.
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-same-value', kind: 'buyer_drop_code', secret: 'DROP-BBB',
     })).status).toBe(200);
-    const replaySecondAgain = await call('POST', '/ops/secrets/arm', opsAuth, {
+    const replaySecondAgain = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-second', kind: 'buyer_drop_code', secret: 'DROP-BBB',
     });
     expect(replaySecondAgain.json['superseded']).toBeUndefined();
 
     // The LATEST arm replays without the flag — it is still the live one.
-    const replaySecond = await call('POST', '/ops/secrets/arm', opsAuth, {
+    const replaySecond = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-second', kind: 'buyer_drop_code', secret: 'DROP-BBB',
     });
     expect(replaySecond.json).toMatchObject({ ok: true, status: 'armed', duplicate: true });
@@ -648,12 +649,12 @@ describe('every route refuses a body that names another order', () => {
     const a = 'ord-name-a';
     const b = 'ord-name-b';
     for (const id of [a, b]) {
-      expect((await call('POST', '/ops/order/open', opsAuth, {
+      expect((await objetCustody(mf, 'POST', '/order/open', {
         orderId: id, taskId: `task-${id}`, packageId: `pkg-${id}`, correlationId: `corr-${id}`, supplierId: 'sup-n',
       })).status).toBe(200);
     }
 
-    const crossed = await call('POST', `/ops/secrets/arm?orderId=${a}`, opsAuth, {
+    const crossed = await objetCustody(mf, 'POST', `/secrets/arm?orderId=${a}`, {
       orderId: b, command_id: 'arm-crossed', kind: 'pickup_verification_code', secret: 'CROSSED-CODE',
     });
     expect(crossed.status).toBe(400);
@@ -661,7 +662,7 @@ describe('every route refuses a body that names another order', () => {
 
     // The secret landed on NEITHER order — it is unknown to both.
     for (const id of [a, b]) {
-      const use = await call('POST', '/ops/verification', opsAuth, {
+      const use = await objetCustody(mf, 'POST', '/verification', {
         orderId: id, command_id: `v-${id}`, riderId: 'rider-n', presentedPickupCode: 'CROSSED-CODE',
         checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-n', at: T,
       });
@@ -671,7 +672,7 @@ describe('every route refuses a body that names another order', () => {
   });
 
   it('a verification routed to A with a body naming B is refused too', async () => {
-    const crossed = await call('POST', '/ops/verification?orderId=ord-name-a', opsAuth, {
+    const crossed = await objetCustody(mf, 'POST', '/verification?orderId=ord-name-a', {
       orderId: 'ord-name-b', command_id: 'v-crossed', riderId: 'rider-n',
       presentedPickupCode: 'X', checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-n', at: T,
     });
@@ -682,7 +683,7 @@ describe('every route refuses a body that names another order', () => {
 
 describe('the instant and the check list are validated, not merely parsed', () => {
   it('an instant that is not strict ISO-8601 UTC is refused — a custody fact is no place for a loose parse', async () => {
-    const res = await call('POST', '/ops/verification', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'v-badtime', riderId: 'rider-1',
       presentedPickupCode: PICKUP_CODE, checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-1', at: 'Aug 7 2026',
@@ -691,7 +692,7 @@ describe('the instant and the check list are validated, not merely parsed', () =
   });
 
   it('a date the calendar does not have is refused — Date.parse rolls Feb 30 to Mar 2, and that must not reach the chain', async () => {
-    const res = await call('POST', '/ops/verification', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'v-feb30', riderId: 'rider-1',
       presentedPickupCode: PICKUP_CODE, checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-1', at: '2026-02-30T09:00:00.000Z',
@@ -702,13 +703,13 @@ describe('the instant and the check list are validated, not merely parsed', () =
   it('a well-formed instant WITHOUT milliseconds is still accepted — the check is strict, not brittle', async () => {
     const order = 'ord-noms';
     const code = 'PICKUP-NOMS-0010';
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-n', packageId: 'pkg-n', correlationId: 'corr-n', supplierId: 'sup-n2',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-n', kind: 'pickup_verification_code', secret: code,
     })).status).toBe(200);
-    const res = await call('POST', '/ops/verification', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-n', riderId: 'rider-n', presentedPickupCode: code,
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-n', at: '2026-08-07T09:00:00Z',
     });
@@ -718,10 +719,10 @@ describe('the instant and the check list are validated, not merely parsed', () =
   it('a check named __proto__ is REFUSED as out-of-policy, not silently swallowed (SE-I12)', async () => {
     const order = 'ord-proto';
     const code = 'PICKUP-PROTO-0007';
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-p', packageId: 'pkg-p', correlationId: 'corr-p', supplierId: 'sup-p',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-p', kind: 'pickup_verification_code', secret: code,
     })).status).toBe(200);
 
@@ -732,7 +733,7 @@ describe('the instant and the check list are validated, not merely parsed', () =
     Object.defineProperty(checks, '__proto__', { value: true, enumerable: true, configurable: true, writable: true });
     expect(JSON.stringify(checks)).toContain('__proto__');
 
-    const res = await call('POST', '/ops/verification', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-proto', riderId: 'rider-p', presentedPickupCode: code,
       checkResults: checks, dwellSec: 150, evidenceBundleId: 'ev-p', at: T,
     });
@@ -757,17 +758,17 @@ describe('an identifier has a length, and nothing reaches the spine that cannot 
   const code = 'PICKUP-BOUNDED-0011';
 
   it('opens and arms', async () => {
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-b', packageId: 'pkg-b', correlationId: 'corr-b', supplierId: 'sup-b',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-b', kind: 'pickup_verification_code', secret: code,
     })).status).toBe(200);
   });
 
   it('an oversized riderId is REFUSED at the door — 400, not a 500 that silently un-burns the code', async () => {
     const huge = 'r'.repeat(3 * 1024 * 1024);
-    const res = await call('POST', '/ops/verification', opsAuth, {
+    const res = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-huge', riderId: huge, presentedPickupCode: code,
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-b', at: T,
     });
@@ -775,7 +776,7 @@ describe('an identifier has a length, and nothing reaches the spine that cannot 
 
     // THE PIN: the code was never presented to the spine, so it is untouched —
     // and it still works exactly once, the way the four-secrets law requires.
-    const ok = await call('POST', '/ops/verification', opsAuth, {
+    const ok = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-after-huge', riderId: 'rider-b', presentedPickupCode: code,
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-b', at: T,
     });
@@ -787,19 +788,19 @@ describe('an identifier has a length, and nothing reaches the spine that cannot 
     const long = 'x'.repeat(300);
     const huge = 'y'.repeat(5000);
     // command_id, evidenceBundleId, and the ids on /order/open
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: long, kind: 'custody_seal', secret: 'S',
     })).status).toBe(400);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-huge-secret', kind: 'custody_seal', secret: huge,
     })).status).toBe(400);
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: 'ord-long-ids', taskId: long, packageId: 'p', correlationId: 'c', supplierId: 's',
     })).status).toBe(400);
     // a check NAME is an identifier too, and the list is bounded
     const many: Record<string, boolean> = {};
     for (let i = 0; i < 100; i += 1) many[`check_${i}`] = true;
-    expect((await call('POST', '/ops/verification', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-many', riderId: 'r', presentedPickupCode: code,
       checkResults: many, dwellSec: 1, evidenceBundleId: 'e', at: T,
     })).status).toBe(400);
@@ -818,24 +819,24 @@ describe('a duplicate arm says when the code has been spent, not only when it wa
   const code = 'PICKUP-SPENT-0012';
 
   it('marks a consumed pickup code as spent on redelivery', async () => {
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-s', packageId: 'pkg-s', correlationId: 'corr-s', supplierId: 'sup-s2',
     })).status).toBe(200);
     const arm = { orderId: order, command_id: 'arm-s', kind: 'pickup_verification_code', secret: code };
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, arm)).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', arm)).status).toBe(200);
 
     // Before it is used, a redelivery is simply a faithful duplicate.
-    const beforeUse = await call('POST', '/ops/secrets/arm', opsAuth, arm);
+    const beforeUse = await objetCustody(mf, 'POST', '/secrets/arm', arm);
     expect(beforeUse.json).toMatchObject({ ok: true, status: 'armed', duplicate: true });
     expect(beforeUse.json['spent']).toBeUndefined();
 
-    expect((await call('POST', '/ops/verification', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-s', riderId: 'rider-s', presentedPickupCode: code,
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-s', at: T,
     })).status).toBe(200);
 
     // After it is used, the same redelivery says so.
-    const afterUse = await call('POST', '/ops/secrets/arm', opsAuth, arm);
+    const afterUse = await objetCustody(mf, 'POST', '/secrets/arm', arm);
     expect(afterUse.status).toBe(200);
     expect(afterUse.json).toMatchObject({ ok: true, status: 'armed', duplicate: true, spent: true });
   });
@@ -853,13 +854,13 @@ describe('the founder-attested rider identity can be read back', () => {
   const code = 'PICKUP-ATTEST-0013';
 
   it('records and returns the rider, the evidence bundle and the dwell — labelled for what it is', async () => {
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-at', packageId: 'pkg-at', correlationId: 'corr-at', supplierId: 'sup-at',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-at', kind: 'pickup_verification_code', secret: code,
     })).status).toBe(200);
-    expect((await call('POST', '/ops/verification', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-at', riderId: 'RIDER-XYZ-ATTESTED', presentedPickupCode: code,
       checkResults: ALL_PASS, dwellSec: 137, evidenceBundleId: 'ev-REAL-PHOTOS-01', at: T,
     })).status).toBe(200);
@@ -910,32 +911,32 @@ describe('the founder-attested rider identity can be read back', () => {
   it('⚠ only a JUDGEABLE verification spends the code — the other refusals leave it usable, and each is named', async () => {
     const order = 'ord-attest-burn';
     const code = 'PICKUP-BURN-0014';
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-ab', packageId: 'pkg-ab', correlationId: 'corr-ab', supplierId: 'sup-ab',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-ab', kind: 'pickup_verification_code', secret: code,
     })).status).toBe(200);
 
     // 1. wrong code — burns nothing
-    await call('POST', '/ops/verification', opsAuth, {
+    await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-wrong', riderId: 'R-WRONG', presentedPickupCode: 'NOPE',
       checkResults: ALL_PASS, dwellSec: 100, evidenceBundleId: 'ev', at: T,
     });
     // 2. out-of-policy — named, and burns NOTHING (the 2026-08-09 reversal)
     const oop: Record<string, boolean> = { ...ALL_PASS, authenticity: true };
-    await call('POST', '/ops/verification', opsAuth, {
+    await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-oop', riderId: 'R-OOP', presentedPickupCode: code,
       checkResults: oop, dwellSec: 100, evidenceBundleId: 'ev', at: T,
     });
     // 3. the JUDGEABLE one — this is what spends the code, and it succeeds
-    const good = await call('POST', '/ops/verification', opsAuth, {
+    const good = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-good', riderId: 'R-GOOD', presentedPickupCode: code,
       checkResults: ALL_PASS, dwellSec: 100, evidenceBundleId: 'ev', at: T,
     });
     expect(good.status, 'the code survived both refusals').toBe(200);
     // 4. after the spend — burns nothing, and says which one it is
-    await call('POST', '/ops/verification', opsAuth, {
+    await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'v-late', riderId: 'R-LATE', presentedPickupCode: code,
       checkResults: ALL_PASS, dwellSec: 100, evidenceBundleId: 'ev', at: T,
     });
@@ -950,7 +951,7 @@ describe('the founder-attested rider identity can be read back', () => {
     expect(byRider('R-LATE')?.['detail']).not.toBe(byRider('R-WRONG')?.['detail']);
 
     // Corroborated independently: the code really is spent.
-    const rearm = await call('POST', '/ops/secrets/arm', opsAuth, {
+    const rearm = await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'arm-ab', kind: 'pickup_verification_code', secret: code,
     });
     expect(rearm.json).toMatchObject({ duplicate: true, spent: true });
@@ -961,16 +962,16 @@ describe('two orders that share a secret STRING are still two separate custody f
   it('spending it on one leaves the other fully usable — across a restart', async () => {
     const shared = 'SHARED-SECRET-STRING-0008';
     for (const id of ['ord-share-a', 'ord-share-b']) {
-      expect((await call('POST', '/ops/order/open', opsAuth, {
+      expect((await objetCustody(mf, 'POST', '/order/open', {
         orderId: id, taskId: `task-${id}`, packageId: `pkg-${id}`, correlationId: `corr-${id}`, supplierId: 'sup-s',
       })).status).toBe(200);
-      expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+      expect((await objetCustody(mf, 'POST', '/secrets/arm', {
         orderId: id, command_id: `arm-${id}`, kind: 'pickup_verification_code', secret: shared,
       })).status).toBe(200);
     }
 
     // Spend it on A only.
-    expect((await call('POST', '/ops/verification', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: 'ord-share-a', command_id: 'v-share-a', riderId: 'rider-s', presentedPickupCode: shared,
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-s', at: T,
     })).status).toBe(200);
@@ -978,7 +979,7 @@ describe('two orders that share a secret STRING are still two separate custody f
     await restart();
 
     // A is spent…
-    const reuseA = await call('POST', '/ops/verification', opsAuth, {
+    const reuseA = await objetCustody(mf, 'POST', '/verification', {
       orderId: 'ord-share-a', command_id: 'v-share-a2', riderId: 'rider-s', presentedPickupCode: shared,
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-s', at: T,
     });
@@ -986,7 +987,7 @@ describe('two orders that share a secret STRING are still two separate custody f
     expect(reuseA.json).toMatchObject({ detail: 'secret_already_used' });
 
     // …and B is untouched. A shared registry would have burned this too.
-    const useB = await call('POST', '/ops/verification', opsAuth, {
+    const useB = await objetCustody(mf, 'POST', '/verification', {
       orderId: 'ord-share-b', command_id: 'v-share-b', riderId: 'rider-s', presentedPickupCode: shared,
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-s', at: T,
     });
@@ -1018,7 +1019,7 @@ describe('DURABILITY — the whole point of this slice, across a real process de
     // AND THE SPENT CODE IS STILL SPENT. This is the assertion that matters
     // most: if replay rebuilt the registry without its consumption, a used
     // pickup code would work again after any restart.
-    const reuse = await call('POST', '/ops/verification', opsAuth, {
+    const reuse = await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'cmd-verify-after-restart', riderId: 'rider-1',
       presentedPickupCode: PICKUP_CODE, checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-1', at: T,
@@ -1030,14 +1031,14 @@ describe('DURABILITY — the whole point of this slice, across a real process de
   it('a REFUSED verification is recorded as a custody fact and survives too — the refusal path is first-class', async () => {
     const order = 'ord-custody-refused';
     const code = 'PICKUP-REFUSED-0002';
-    expect((await call('POST', '/ops/order/open', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: order, taskId: 'task-r', packageId: 'pkg-r', correlationId: 'corr-r', supplierId: 'sup-r',
     })).status).toBe(200);
-    expect((await call('POST', '/ops/secrets/arm', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId: order, command_id: 'cmd-arm-r', kind: 'pickup_verification_code', secret: code,
     })).status).toBe(200);
 
-    const refused = await call('POST', '/ops/verification', opsAuth, {
+    const refused = await objetCustody(mf, 'POST', '/verification', {
       orderId: order, command_id: 'cmd-verify-r', riderId: 'rider-2',
       presentedPickupCode: code,
       checkResults: { ...ALL_PASS, emballage_intact: false }, // the package arrived damaged
@@ -1117,77 +1118,77 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
     });
 
     // ── the custody file, armed and in courier custody ─────────────────────
-    expect((await call('POST', '/ops/order/open', opsAuth, D_CHAIN)).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/order/open', D_CHAIN)).status).toBe(200);
     for (const [kind, secret, cid] of [
       ['pickup_verification_code', PICKUP2, 'cmd-liv-arm-p'],
       ['custody_seal', SEAL, 'cmd-liv-arm-s'],
       ['buyer_drop_code', DROP, 'cmd-liv-arm-d'],
     ] as const) {
-      const armed = await call('POST', '/ops/secrets/arm', opsAuth, {
+      const armed = await objetCustody(mf, 'POST', '/secrets/arm', {
         orderId: D_ORDER, command_id: cid, kind, secret,
       });
       expect(armed.status, kind).toBe(200);
     }
-    expect((await call('POST', '/ops/verification', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: D_ORDER, command_id: 'cmd-liv-verify', riderId: 'rider-liv',
       presentedPickupCode: PICKUP2, checkResults: ALL_PASS, dwellSec: 150,
       evidenceBundleId: 'ev-liv', at: T,
     })).status).toBe(200);
-    expect((await call('POST', '/ops/custody/begin', opsAuth, {
+    expect((await objetCustody(mf, 'POST', '/custody/begin', {
       orderId: D_ORDER, command_id: 'cmd-liv-begin', riderId: 'rider-liv',
       custodySealId: SEAL, sealPhotoRefs: ['seal-photo-liv-1'], at: T,
     })).status).toBe(200);
 
     // ── ORDER OF OPERATIONS, refused by name at every early door ───────────
-    const earlyDrop = await call('POST', '/ops/delivery/drop', opsAuth, {
+    const earlyDrop = await objetCustody(mf, 'POST', '/delivery/drop', {
       orderId: D_ORDER, command_id: 'cmd-liv-drop-early', dropCode: DROP, at: T,
     });
     expect(earlyDrop.status).toBe(409);
     expect(earlyDrop.json).toMatchObject({ reason: 'not_validated' });
-    const earlyDecide = await call('POST', '/ops/delivery/decide', opsAuth, {
+    const earlyDecide = await objetCustody(mf, 'POST', '/delivery/decide', {
       orderId: D_ORDER, command_id: 'cmd-liv-decide-early', at: T,
     });
     expect(earlyDecide.status).toBe(409);
     expect(earlyDecide.json).toMatchObject({ reason: 'validation_before_evidence' });
 
     // ── evidence (bound to chain + seal), once ─────────────────────────────
-    const ev = await call('POST', '/ops/delivery/evidence', opsAuth, {
+    const ev = await objetCustody(mf, 'POST', '/delivery/evidence', {
       orderId: D_ORDER, command_id: 'cmd-liv-evidence', bundle, at: T,
     });
     expect(ev.status).toBe(200);
     expect(ev.json).toMatchObject({ ok: true, status: 'evidence_recorded' });
-    const evAgain = await call('POST', '/ops/delivery/evidence', opsAuth, {
+    const evAgain = await objetCustody(mf, 'POST', '/delivery/evidence', {
       orderId: D_ORDER, command_id: 'cmd-liv-evidence-2', bundle, at: T,
     });
     expect(evAgain.status).toBe(409);
     expect(evAgain.json).toMatchObject({ reason: 'evidence_already_submitted' });
 
     // ── the decision is POLICY FROM EVIDENCE ───────────────────────────────
-    const decide = await call('POST', '/ops/delivery/decide', opsAuth, {
+    const decide = await objetCustody(mf, 'POST', '/delivery/decide', {
       orderId: D_ORDER, command_id: 'cmd-liv-decide', at: T,
     });
     expect(decide.status).toBe(200);
     expect(decide.json).toMatchObject({ ok: true, result: 'validated' });
 
     // ── the drop code, LAST — wrong refused (and not burned), right transfers
-    const wrongDrop = await call('POST', '/ops/delivery/drop', opsAuth, {
+    const wrongDrop = await objetCustody(mf, 'POST', '/delivery/drop', {
       orderId: D_ORDER, command_id: 'cmd-liv-drop-wrong', dropCode: 'NOT-THE-CODE', at: T,
     });
     expect(wrongDrop.status).toBe(409);
     expect(wrongDrop.json).toMatchObject({ reason: 'drop_code_refused' });
-    const drop = await call('POST', '/ops/delivery/drop', opsAuth, {
+    const drop = await objetCustody(mf, 'POST', '/delivery/drop', {
       orderId: D_ORDER, command_id: 'cmd-liv-drop', dropCode: DROP, at: T,
     });
     expect(drop.status).toBe(200);
     expect(drop.json).toMatchObject({ ok: true, status: 'custody_with_customer' });
 
     // ── exactly once: the same command replays; a NEW drop says déjà ───────
-    const replay = await call('POST', '/ops/delivery/drop', opsAuth, {
+    const replay = await objetCustody(mf, 'POST', '/delivery/drop', {
       orderId: D_ORDER, command_id: 'cmd-liv-drop', dropCode: DROP, at: T,
     });
     expect(replay.status).toBe(200);
     expect(replay.json).toMatchObject({ status: 'custody_with_customer' });
-    const second = await call('POST', '/ops/delivery/drop', opsAuth, {
+    const second = await objetCustody(mf, 'POST', '/delivery/drop', {
       orderId: D_ORDER, command_id: 'cmd-liv-drop-again', dropCode: DROP, at: T,
     });
     expect(second.status).toBe(200);

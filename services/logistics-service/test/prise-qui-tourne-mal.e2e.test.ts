@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -381,16 +382,12 @@ describe('a slow answer from custody never arms an ended course\'s code', () => 
     // so his own door refuses by name before custody's registry is asked…
     const vole = await verifier(hold, code1, O, c1, 'lent-r-vieux');
     expect(vole).toEqual({ kind: 'refused', reason: 'rider_not_assigned' });
-    // …and the registry itself, asked by the founder's hand, does not take it.
-    const sonde = await hold.custody!.dispatchFetch('http://custody/ops/verification', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${CUSTODY_OPS}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        orderId: O, command_id: 'sonde-lent-r', riderId: 'rider-lent-sonde', presentedPickupCode: c1,
-        evidenceBundleId: 'ev-sonde-lent-r', dwellSec: 150, checkResults: ALL_PASS, at: T,
-      }),
+    // …and the registry itself, asked founder-attested on the test harness's road to the object, does not take it.
+    const sonde = await objetCustody(hold.custody!, 'POST', '/verification', {
+      orderId: O, command_id: 'sonde-lent-r', riderId: 'rider-lent-sonde', presentedPickupCode: c1,
+      evidenceBundleId: 'ev-sonde-lent-r', dwellSec: 150, checkResults: ALL_PASS, at: T,
     });
-    expect(await sonde.json()).toMatchObject({ ok: false, reason: 'pickup_code_refused' });
+    expect(sonde.json).toMatchObject({ ok: false, reason: 'pickup_code_refused' });
   }, LONG);
 
   it('an order-open custody never answers gives up at the time limit, and the next order\'s road still opens', async () => {

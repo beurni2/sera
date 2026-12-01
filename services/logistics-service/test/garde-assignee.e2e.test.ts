@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { deserialize } from 'node:v8';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -439,7 +440,7 @@ describe('« Retirer » replaces the pickup code like every other ending', () =>
     expect(outboxChaud(hold)[O], 'a board read and a re-run never make it hot again').toBeUndefined();
 
     // ── Custody's own word, by the founder's hand, last: the old code opens nothing ──
-    const sonde = await custodyOps(hold, '/ops/verification', {
+    const sonde = await objetCustody(hold.custody!, 'POST', '/verification', {
       orderId: O, command_id: 'sonde-vieux', riderId: 'rider-garde-sonde', presentedPickupCode: pickup,
       evidenceBundleId: 'ev-sonde', dwellSec: 150, checkResults: ALL_PASS, at: T,
     });
@@ -514,7 +515,7 @@ describe('« Retirer » replaces the pickup code like every other ending', () =>
       expect(arms, 'the first code and its one replacement, nothing refused').toEqual([[`arm-pickup-${as}`, 200], [`arm-pickup-fin-${as}`, 200]]);
 
       if (fin === 'take-back') expect(await verifier(hold, code, O, premier, `fin-${fin}`)).toEqual(NOT_ASSIGNED);
-      const sonde = await custodyOps(hold, '/ops/verification', {
+      const sonde = await objetCustody(hold.custody!, 'POST', '/verification', {
         orderId: O, command_id: `sonde-fin-${fin}`, riderId: 'rider-garde-sonde', presentedPickupCode: premier,
         evidenceBundleId: `ev-sonde-fin-${fin}`, dwellSec: 150, checkResults: ALL_PASS, at: T,
       });

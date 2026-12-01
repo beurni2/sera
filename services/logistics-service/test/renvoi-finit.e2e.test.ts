@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { DeliveryRefusedEventSchema, PackageLostEventSchema } from '@platform/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -216,7 +217,7 @@ const events = async (custody: Miniflare, orderId: string): Promise<{ name: stri
 const claims = async (custody: Miniflare, orderId: string): Promise<unknown> =>
   (await custodyOps(custody, `/liability-claims?orderId=${orderId}`)).json['claims'];
 const ladder = async (custody: Miniflare, orderId: string): Promise<unknown> =>
-  (await custodyOps(custody, '/wires/reviver', { orderId })).json['ladder'];
+  (await objetCustody(custody, 'POST', '/wires/reviver', { orderId })).json['ladder'];
 
 function appPorts(mf: Miniflare) {
   const fetchFn = ((url: string, init?: RequestInit) => mf.dispatchFetch(url, init as never)) as never;
@@ -324,7 +325,7 @@ async function absente(custody: Miniflare, logistics: Miniflare, orderIds: strin
     expect(r.json, `refusal ${o}`).toMatchObject({ ok: true, kind: 'window_opened' });
   }
   for (const o of orderIds) {
-    const x = await custodyOps(custody, '/door/expire', { orderId: o, command_id: `${prefix}-exp-${o}`, at: plus16() });
+    const x = await objetCustody(custody, 'POST', '/door/expire', { orderId: o, command_id: `${prefix}-exp-${o}`, at: plus16() });
     expect(x.json['outcome'], `expiry ${o}`).toMatchObject({ family: 'reschedule' });
   }
   await attendre(() => desk(logistics).reprogrammations(), (a) => a.kind === 'ok' && a.value.some((r) => r.orderId === orderIds[0]), 'the reschedule never reached the desk');
@@ -537,7 +538,7 @@ describe('« Renvoyer au vendeur » on a package decides each article still with
     // B alone: she keeps it, her payment fails at the provider, the window passes.
     expect((await riderCustody(custody, '/rider/door/inspection', code, inspection(B, 'rh-i-b', true))).json).toMatchObject({ ok: true, kind: 'accepted' });
     expect((await riderCustody(custody, '/rider/door/refusal', code, { orderId: B, command_id: 'rh-ref-b', reasonCode: 'provider_failure' })).json).toMatchObject({ ok: true, kind: 'window_opened' });
-    expect((await custodyOps(custody, '/door/expire', { orderId: B, command_id: 'rh-exp-b', at: plus16() })).json['outcome']).toMatchObject({ family: 'reschedule' });
+    expect((await objetCustody(custody, 'POST', '/door/expire', { orderId: B, command_id: 'rh-exp-b', at: plus16() })).json['outcome']).toMatchObject({ family: 'reschedule' });
 
     const rows = await attendre(
       () => desk(logistics).reprogrammations(),
