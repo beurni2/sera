@@ -6,6 +6,7 @@ import { deserialize } from 'node:v8';
 import { PlatformEventSchema } from '@platform/contracts';
 import { Miniflare } from 'miniflare';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { fenetrePreuveMs } from '../worker/custody-do.js';
 
 /**
@@ -205,24 +206,24 @@ async function ops(mf: Miniflare, path: string, body?: unknown): Promise<{ statu
   return { status: res.status, text, json };
 }
 
-/** Opened, both codes armed, checked and sealed on the founder's door. */
+/** Opened, both codes armed, checked and sealed founder-attested (the test harness's road to the object). */
 async function sealed(mf: Miniflare, O: string, riderId = 'rider-AAAA-0001'): Promise<void> {
-  expect((await ops(mf, '/ops/order/open', { orderId: O, taskId: `task-${O}`, packageId: `pkg-${O}`, correlationId: `corr-${O}`, supplierId: SUPPLIER })).status).toBe(200);
-  expect((await ops(mf, '/ops/secrets/arm', { orderId: O, command_id: `arm-p-${O}`, kind: 'pickup_verification_code', secret: `PICK-${O}` })).status).toBe(200);
-  expect((await ops(mf, '/ops/secrets/arm', { orderId: O, command_id: `arm-d-${O}`, kind: 'buyer_drop_code', secret: `DROP-${O}` })).status).toBe(200);
-  const v = await ops(mf, '/ops/verification', {
+  expect((await objetCustody(mf, 'POST', '/order/open', { orderId: O, taskId: `task-${O}`, packageId: `pkg-${O}`, correlationId: `corr-${O}`, supplierId: SUPPLIER })).status).toBe(200);
+  expect((await objetCustody(mf, 'POST', '/secrets/arm', { orderId: O, command_id: `arm-p-${O}`, kind: 'pickup_verification_code', secret: `PICK-${O}` })).status).toBe(200);
+  expect((await objetCustody(mf, 'POST', '/secrets/arm', { orderId: O, command_id: `arm-d-${O}`, kind: 'buyer_drop_code', secret: `DROP-${O}` })).status).toBe(200);
+  const v = await objetCustody(mf, 'POST', '/verification', {
     orderId: O, command_id: `v-${O}`, riderId, presentedPickupCode: `PICK-${O}`, checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: `ev-${O}`,
   });
   expect(v.status, v.text).toBe(200);
-  const b = await ops(mf, '/ops/custody/begin', { orderId: O, command_id: `b-${O}`, riderId, custodySealId: `SEAL-${O}`, sealPhotoRefs: [] });
+  const b = await objetCustody(mf, 'POST', '/custody/begin', { orderId: O, command_id: `b-${O}`, riderId, custodySealId: `SEAL-${O}`, sealPhotoRefs: [] });
   expect(b.status, b.text).toBe(200);
 }
 
 /** Evidence recorded with no decision: a decision id already on record leaves it undecided. */
 async function evidenceUndecided(mf: Miniflare, O: string): Promise<number> {
-  expect((await ops(mf, '/ops/delivery/decide', { orderId: O, command_id: `auto-decide-e-${O}` })).json).toMatchObject({ ok: false, reason: 'validation_before_evidence' });
+  expect((await objetCustody(mf, 'POST', '/delivery/decide', { orderId: O, command_id: `auto-decide-e-${O}` })).json).toMatchObject({ ok: false, reason: 'validation_before_evidence' });
   const at = Date.now();
-  const ev = await ops(mf, '/ops/delivery/evidence', {
+  const ev = await objetCustody(mf, 'POST', '/delivery/evidence', {
     orderId: O, command_id: `e-${O}`,
     bundle: { taskId: `task-${O}`, packageId: `pkg-${O}`, custodySealId: `SEAL-${O}`, artifacts: [], capturedAt: new Date().toISOString() },
   });
@@ -327,7 +328,7 @@ describe('the detectors’ wire keeps the house rules', () => {
     const answers = async () => [
       (await ops(mf, `/ops/ledger?orderId=${O}`)).text,
       (await ops(mf, `/ops/ledger/verify?orderId=${O}`)).text,
-      (await ops(mf, '/ops/transit/depart', { orderId: O, command_id: `dep-${O}` })).text,
+      (await objetCustody(mf, 'POST', '/transit/depart', { orderId: O, command_id: `dep-${O}` })).text,
     ];
     const expected = [
       '{"ok":false,"reason":"command_log_tampered"}',
@@ -369,11 +370,11 @@ describe('an alert beside an existing wire never slows it', () => {
     const O = 'ord-detect-base';
     const mf = boot(dir, w);
     await sealed(mf, O);
-    expect((await ops(mf, '/ops/delivery/evidence', {
+    expect((await objetCustody(mf, 'POST', '/delivery/evidence', {
       orderId: O, command_id: `e-${O}`,
       bundle: { taskId: `task-${O}`, packageId: `pkg-${O}`, custodySealId: `SEAL-${O}`, artifacts: [], capturedAt: new Date().toISOString() },
     })).json).toMatchObject({ ok: true, status: 'evidence_recorded' });
-    expect((await ops(mf, '/ops/delivery/drop', { orderId: O, command_id: `drop-${O}`, dropCode: `DROP-${O}` })).json).toMatchObject({ ok: true, status: 'custody_with_customer' });
+    expect((await objetCustody(mf, 'POST', '/delivery/drop', { orderId: O, command_id: `drop-${O}`, dropCode: `DROP-${O}` })).json).toMatchObject({ ok: true, status: 'custody_with_customer' });
     await waitFor('the course-closed send', () => hitsOf(w, '/produce/course-livree').length === 1);
     await new Promise((r) => setTimeout(r, 500));
     await stop(mf);
@@ -396,8 +397,8 @@ describe('an alert beside an existing wire never slows it', () => {
     await waitFor('the first alert send', () => hitsOf(w, '/produce/alerte').length === 1);
 
     // The founder decides, the buyer's code lands: the course-closed wire arms beside the waiting alert.
-    expect((await ops(mf, '/ops/delivery/decide', { orderId: O, command_id: `dec-${O}` })).json).toMatchObject({ ok: true, result: 'validated' });
-    expect((await ops(mf, '/ops/delivery/drop', { orderId: O, command_id: `drop-${O}`, dropCode: `DROP-${O}` })).json).toMatchObject({ ok: true, status: 'custody_with_customer' });
+    expect((await objetCustody(mf, 'POST', '/delivery/decide', { orderId: O, command_id: `dec-${O}` })).json).toMatchObject({ ok: true, result: 'validated' });
+    expect((await objetCustody(mf, 'POST', '/delivery/drop', { orderId: O, command_id: `drop-${O}`, dropCode: `DROP-${O}` })).json).toMatchObject({ ok: true, status: 'custody_with_customer' });
     await waitFor('the course-closed send and the alert retry', () => hitsOf(w, '/produce/course-livree').length === 1 && hitsOf(w, '/produce/alerte').length === 2);
     await new Promise((r) => setTimeout(r, 500));
     await stop(mf);
@@ -420,7 +421,7 @@ describe('an alert beside an existing wire never slows it', () => {
     // No Shop+ key yet: the departure's message rests, honestly unsendable.
     let mf = boot(dir, w, { bindings: { EVIDENCE_AGING_MS: '20000' } });
     await sealed(mf, O);
-    expect((await ops(mf, '/ops/transit/depart', { orderId: O, command_id: `dep-${O}` })).json).toMatchObject({ ok: true, status: 'departed' });
+    expect((await objetCustody(mf, 'POST', '/transit/depart', { orderId: O, command_id: `dep-${O}` })).json).toMatchObject({ ok: true, status: 'departed' });
     await new Promise((r) => setTimeout(r, 800));
     const evidenceAt = await evidenceUndecided(mf, O);
     await stop(mf);
@@ -433,7 +434,7 @@ describe('an alert beside an existing wire never slows it', () => {
     // The founder sets the Shop+ key; the rider's departure is re-tapped: its message goes now, not at the proof's wake.
     mf = boot(dir, w, { bindings: { EVIDENCE_AGING_MS: '20000' }, shop: true });
     const retap = Date.now();
-    expect((await ops(mf, '/ops/transit/depart', { orderId: O, command_id: `dep2-${O}` })).json).toMatchObject({ ok: true, status: 'deja' });
+    expect((await objetCustody(mf, 'POST', '/transit/depart', { orderId: O, command_id: `dep2-${O}` })).json).toMatchObject({ ok: true, status: 'deja' });
     await waitFor('the departure message', () => w.shop.some((h) => h.body['stage'] === 'en_route'), 5_000);
     expect(w.shop.find((h) => h.body['stage'] === 'en_route')!.at - retap).toBeLessThan(5_000);
   }, 60_000);
@@ -444,7 +445,7 @@ describe('an alert beside an existing wire never slows it', () => {
     const O = 'ord-detect-pendant';
     const mf = boot(dir, w, { bindings: { EVIDENCE_AGING_MS: '1000' }, shop: true });
     await sealed(mf, O);
-    expect((await ops(mf, '/ops/transit/depart', { orderId: O, command_id: `dep-${O}` })).json).toMatchObject({ ok: true, status: 'departed' });
+    expect((await objetCustody(mf, 'POST', '/transit/depart', { orderId: O, command_id: `dep-${O}` })).json).toMatchObject({ ok: true, status: 'departed' });
     await waitFor('the departure message', () => w.shop.some((h) => h.body['stage'] === 'en_route'));
 
     // The proof's watch wakes a second after the evidence, and its alert send is held open.
@@ -454,7 +455,7 @@ describe('an alert beside an existing wire never slows it', () => {
 
     // The rider taps « Je suis arrivé » while that send waits.
     let pendantLaPasse = false;
-    const enCours = ops(mf, '/ops/transit/arrive', { orderId: O, command_id: `arr-${O}` }).then((r) => {
+    const enCours = objetCustody(mf, 'POST', '/transit/arrive', { orderId: O, command_id: `arr-${O}` }).then((r) => {
       pendantLaPasse = hold !== null;
       return r;
     });
@@ -483,13 +484,13 @@ describe('an alert beside an existing wire never slows it', () => {
 
     // Shop+ refuses the departure's message once. Its own retry would come a
     // minute later, so the alarm keeps the proof's earlier wake for both.
-    expect((await ops(mf, '/ops/transit/depart', { orderId: O, command_id: `dep-${O}` })).json).toMatchObject({ ok: true, status: 'departed' });
+    expect((await objetCustody(mf, 'POST', '/transit/depart', { orderId: O, command_id: `dep-${O}` })).json).toMatchObject({ ok: true, status: 'departed' });
     await waitFor('the refused departure message', () => enRoute().length === 1);
     await new Promise((r) => setTimeout(r, 500));
 
     // The founder validates inside the window: the watch closes, and the
     // message still waiting is sent again.
-    expect((await ops(mf, '/ops/delivery/decide', { orderId: O, command_id: `dec-${O}` })).json).toMatchObject({ ok: true, result: 'validated' });
+    expect((await objetCustody(mf, 'POST', '/delivery/decide', { orderId: O, command_id: `dec-${O}` })).json).toMatchObject({ ok: true, result: 'validated' });
     expect(Date.now() - evidenceAt, 'decided inside the window').toBeLessThan(20_000);
     await waitFor('the refused departure message sent again', () => enRoute().length === 2, 30_000);
     await new Promise((r) => setTimeout(r, 500));

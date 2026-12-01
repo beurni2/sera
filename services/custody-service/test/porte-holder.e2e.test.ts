@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { httpCustodyActs, type CustodyAnswer } from '../../../apps/rider-app/src/net/custody-acts';
 
 /**
@@ -392,24 +393,30 @@ describe('only the parcel\'s holder acts at the door; every door act names its r
     await mf.dispose();
   }, TIMEOUT);
 
-  it('the founder\'s ops door, with no rider header, still delivers; its rows say founder-attested', async () => {
+  it('founder-attested, with no rider header, the object still delivers; its rows say founder-attested; the founder\'s door refuses the drop by name and writes nothing', async () => {
     const seen: Seen = { shop: [], logistics: [] };
     const mf = boot(freshDir('ops'), seen);
     const D = 'ord-holder-ops';
     await opened(mf, D, 'FULL_PREPAY', 'PICKUP-HOLDER-D', 'DROP-HOLDER-D1');
-    expect((await call(mf, 'POST', '/ops/verification', OPS, {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: D, command_id: 'o-v', riderId: R1, presentedPickupCode: 'PICKUP-HOLDER-D',
       checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-o', at: T,
     })).status).toBe(200);
-    expect((await call(mf, 'POST', '/ops/custody/begin', OPS, {
+    expect((await objetCustody(mf, 'POST', '/custody/begin', {
       orderId: D, command_id: 'o-b', riderId: R1, custodySealId: 'SEAL-HOLDER-D', sealPhotoRefs: [], at: T,
     })).status).toBe(200);
-    const ev = await call(mf, 'POST', '/ops/delivery/evidence', OPS, {
+    const ev = await objetCustody(mf, 'POST', '/delivery/evidence', {
       orderId: D, command_id: 'o-e', at: T,
       bundle: { taskId: `task-${D}`, packageId: `pkg-${D}`, custodySealId: 'SEAL-HOLDER-D', artifacts: [], capturedAt: T },
     });
     expect(ev.status, JSON.stringify(ev.json)).toBe(200);
-    const drop = await call(mf, 'POST', '/ops/delivery/drop', OPS, { orderId: D, command_id: 'o-d', dropCode: 'DROP-HOLDER-D1', at: T });
+    await settled(seen);
+    const before = await snapshot(mf, D, seen);
+    const refused = await call(mf, 'POST', '/ops/delivery/drop', OPS, { orderId: D, command_id: 'o-d-cle', dropCode: 'DROP-HOLDER-D1', at: T });
+    expect(refused).toEqual({ status: 404, json: { ok: false, reason: 'not_found' } });
+    expect(await snapshot(mf, D, seen)).toBe(before);
+    expect(await custodian(mf, D)).toBe(`courier:${R1}`);
+    const drop = await objetCustody(mf, 'POST', '/delivery/drop', { orderId: D, command_id: 'o-d', dropCode: 'DROP-HOLDER-D1', at: T });
     expect(drop.status, JSON.stringify(drop.json)).toBe(200);
     expect(drop.json).toMatchObject({ ok: true, status: 'custody_with_customer' });
     expect(await custodian(mf, D)).toBe('customer');
@@ -418,6 +425,156 @@ describe('only the parcel\'s holder acts at the door; every door act names its r
       ['delivery_evidence', 'o-e', null, 'founder_attested', true],
       ['confirm_drop', 'o-d', null, 'founder_attested', true],
     ]);
+    await mf.dispose();
+  }, TIMEOUT);
+});
+
+/**
+ * ═══ THE CUSTODY KEY READS, UNLOCKS AND DECLARES LOST — NOTHING MORE ═══
+ *
+ * Founder ruling (2026-12-01, « Reading, unlock, lost only »): « It keeps
+ * reading files; unlocking a code and « Déclaré perdu » still work from your
+ * consoles. It can no longer finish a delivery, say a buyer paid at the door,
+ * or set codes. » Every other act reaches custody through its own door: the
+ * producers arm their codes, Shop+ forwards the provider's word, the rider
+ * acts with his own code. The founder's door answers any other route as the
+ * rider's door answers an unknown one — `404 not_found` — and writes nothing.
+ * Asked of the LEDGER and of what each receiver saw, never of the answer alone.
+ */
+describe('the custody key reads, unlocks and declares lost — nothing more', () => {
+  const REFUSE = { status: 404, json: { ok: false, reason: 'not_found' } };
+  const names = async (mf: Miniflare, orderId: string): Promise<string[]> =>
+    ((await call(mf, 'GET', `/ops/events?orderId=${orderId}`, OPS)).json['events'] as { name: string }[]).map((e) => e.name);
+  /** The provider's door-payment confirmation, in the canon door-signal shape Shop+ forwards. */
+  const doorSignalEvent = (orderId: string, commandId: string): Json => ({
+    name: 'payment.door_leg_confirmed.v1',
+    envelope: { command_id: commandId, correlation_id: `corr-${orderId}`, aggregateVersion: 1, actor: 'shop:commerce-core', serverTime: T, version: '1' },
+    payload: {
+      provider: 'sandbox-provider', payment_attempt_id: `payatt-${commandId}`, collectRef: `collect-${orderId}`,
+      amount: 11_500, fee: 0, status: 'captured', order_id: orderId, redelivery: 0,
+    },
+  });
+
+  it('a file opened and armed the live way: the custody key arms no buyer code and finishes no delivery; the buyer\'s own code still does, on the rider\'s road', async () => {
+    const seen: Seen = { shop: [], logistics: [] };
+    const mf = boot(freshDir('cle-drop'), seen);
+    const acts = appPort(mf);
+    const E = 'ord-cle-drop';
+    const SEAL = 'SEAL-CLE-E';
+    await opened(mf, E, 'FULL_PREPAY', 'PICKUP-CLE-E', 'DROP-CLE-E1');
+    await r1HoldsIt(mf, E, 'PICKUP-CLE-E', SEAL);
+    expect(await acts.submitDeliveryEvidence(evidenceAct(E, 'r1-e', SEAL), R1_CODE)).toMatchObject({ kind: 'recorded' });
+    await settled(seen);
+    const before = await snapshot(mf, E, seen);
+
+    const arm = await call(mf, 'POST', '/ops/secrets/arm', OPS, { orderId: E, command_id: 'cle-arm-d', kind: 'buyer_drop_code', secret: 'DROP-DE-LA-CLE' });
+    const drop = await call(mf, 'POST', '/ops/delivery/drop', OPS, { orderId: E, command_id: 'cle-d', dropCode: 'DROP-DE-LA-CLE', at: T });
+    expect({ arm, drop }).toEqual({ arm: REFUSE, drop: REFUSE });
+    await new Promise((r) => setTimeout(r, 1_500));
+    // The ledger's word: nothing written, nothing sent, the parcel still the rider's, no delivery validated.
+    expect(await snapshot(mf, E, seen)).toBe(before);
+    expect(await custodian(mf, E)).toBe(`courier:${R1}`);
+    expect(await names(mf, E)).not.toContain('delivery.validated.v1');
+
+    // The buyer's own code, typed on the rider's road, still delivers.
+    const real = await acts.confirmDrop({ commandId: id('r1-d'), orderId: E, dropCode: 'DROP-CLE-E1' }, R1_CODE);
+    expect(real, JSON.stringify(real)).toMatchObject({ kind: 'recorded', body: { status: 'custody_with_customer' } });
+    expect(await custodian(mf, E)).toBe('customer');
+    expect((await names(mf, E)).filter((n) => n === 'delivery.validated.v1')).toHaveLength(1);
+    await mf.dispose();
+  }, TIMEOUT);
+
+  it('a pay-at-door file: the custody key cannot say the buyer paid; the drop still waits for the provider\'s word', async () => {
+    const seen: Seen = { shop: [], logistics: [] };
+    const mf = boot(freshDir('cle-porte'), seen);
+    const acts = appPort(mf);
+    const P = 'ord-cle-porte';
+    const SEAL = 'SEAL-CLE-P';
+    await opened(mf, P, 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR', 'PICKUP-CLE-P', 'DROP-CLE-P1');
+    await r1HoldsIt(mf, P, 'PICKUP-CLE-P', SEAL);
+    expect(await acts.submitDeliveryEvidence(evidenceAct(P, 'r1-e', SEAL), R1_CODE)).toMatchObject({ kind: 'recorded' });
+    const { refusalColumn: _rejet, ...inspection } = inspectionAct(P, 'r1-i');
+    expect(await acts.recordDoorInspection({ ...inspection, buyerAccepts: true }, R1_CODE)).toMatchObject({ kind: 'recorded', body: { kind: 'accepted' } });
+    await settled(seen);
+    const before = await snapshot(mf, P, seen);
+
+    const signal = await call(mf, 'POST', '/ops/door-signal', OPS, { orderId: P, command_id: 'cle-sig', event: doorSignalEvent(P, 'cle-sig') });
+    await new Promise((r) => setTimeout(r, 1_500));
+    const after = await snapshot(mf, P, seen);
+    const drop = await acts.confirmDrop({ commandId: id('r1-d'), orderId: P, dropCode: 'DROP-CLE-P1' }, R1_CODE);
+    expect({ signal, drop }).toEqual({ signal: REFUSE, drop: { kind: 'refused', reason: 'door_payment_not_confirmed' } });
+    expect(after).toBe(before);
+    expect(await custodian(mf, P)).toBe(`courier:${R1}`);
+    await mf.dispose();
+  }, TIMEOUT);
+
+  it('the custody key checks no goods, seals nothing, proves or decides nothing, arms no code of any kind and walks no other act: each refused by name, nothing written', async () => {
+    const seen: Seen = { shop: [], logistics: [] };
+    const mf = boot(freshDir('cle-actes'), seen);
+    const F = 'ord-cle-actes';
+    await opened(mf, F, 'FULL_PREPAY', 'PICKUP-CLE-F', 'DROP-CLE-F1');
+    await settled(seen);
+    const before = await snapshot(mf, F, seen);
+
+    const actes: [string, Json][] = [
+      ...(['pickup_verification_code', 'custody_seal', 'buyer_drop_code', 'seller_return_acceptance', 'rider_return_confirmation'] as const)
+        .map((kind): [string, Json] => ['/secrets/arm', { orderId: F, command_id: `cle-arm-${kind}`, kind, secret: `CLE-${kind}` }]),
+      ['/verification', { orderId: F, command_id: 'cle-v', riderId: R1, presentedPickupCode: 'CLE-pickup_verification_code', checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-cle', at: T }],
+      ['/custody/begin', { orderId: F, command_id: 'cle-b', riderId: R1, custodySealId: 'CLE-custody_seal', sealPhotoRefs: [], at: T }],
+      ['/delivery/evidence', { orderId: F, command_id: 'cle-e', at: T, bundle: { taskId: `task-${F}`, packageId: `pkg-${F}`, custodySealId: 'CLE-custody_seal', artifacts: [], capturedAt: T } }],
+      ['/delivery/decide', { orderId: F, command_id: 'cle-dec' }],
+      ['/delivery/drop', { orderId: F, command_id: 'cle-d', dropCode: 'CLE-buyer_drop_code', at: T }],
+      ['/order/open', { orderId: F, taskId: `task-${F}`, packageId: `pkg-${F}`, correlationId: `corr-${F}`, supplierId: SUPPLIER, paymentMode: 'FULL_PREPAY' }],
+      ['/transit/depart', { orderId: F, command_id: 'cle-dep' }],
+      ['/transit/arrive', { orderId: F, command_id: 'cle-arr' }],
+      ['/door/inspection', { orderId: F, ...inspectionAct(F, 'cle-i'), command_id: 'cle-i' }],
+      ['/door/refusal', { orderId: F, command_id: 'cle-r', reasonCode: 'insufficient_balance', at: T }],
+      ['/door/expire', { orderId: F, command_id: 'cle-x', at: T }],
+      ['/door-signal', { orderId: F, command_id: 'cle-s', event: doorSignalEvent(F, 'cle-s') }],
+      ['/door-reference', { orderId: F, command_id: 'cle-ref', reference: 'REF-CLE' }],
+      ['/return/open', { orderId: F, command_id: 'cle-o', returnSealId: 'RETSEAL-CLE', at: T }],
+      ['/return/handover', { orderId: F, command_id: 'cle-h', sellerKey: 'CLE-seller_return_acceptance', riderKey: 'CLE-rider_return_confirmation', at: T }],
+      ['/return/apply', { orderId: F, command_id: 'cle-ap' }],
+      ['/return/claim', { orderId: F, command_id: 'cle-cl', claim: { orderId: F, cause: 'sera_loss', amount: 9_000, evidenceBundleId: `ev-${F}`, state: 'opened' } }],
+      ['/wires/reviver', { orderId: F }],
+    ];
+    const answers: [string, unknown, unknown][] = [];
+    for (const [path, body] of actes) answers.push([path, body['kind'] ?? null, await call(mf, 'POST', `/ops${path}`, OPS, body)]);
+    expect(answers).toEqual(actes.map(([path, body]) => [path, body['kind'] ?? null, REFUSE]));
+    await new Promise((r) => setTimeout(r, 1_500));
+    expect(await snapshot(mf, F, seen)).toBe(before);
+
+    // The producer's pickup code was never replaced: the rider still checks the goods with it, on his own road.
+    const acts = appPort(mf);
+    const v = await acts.verifyPickup({
+      commandId: id('r1-v'), orderId: F, presentedPickupCode: 'PICKUP-CLE-F', evidenceBundleId: 'ev-r1-f', dwellSec: 150, checkResults: ALL_PASS,
+    }, R1_CODE);
+    expect(v, JSON.stringify(v)).toMatchObject({ kind: 'recorded', body: { ok: true, kind: 'accepted' } });
+    await mf.dispose();
+  }, TIMEOUT);
+
+  it('control — reading still answers, and the unlock and « Colis perdu » still work, on the custody key', async () => {
+    const seen: Seen = { shop: [], logistics: [] };
+    const mf = boot(freshDir('cle-lire'), seen);
+    const G = 'ord-cle-lire';
+    await opened(mf, G, 'FULL_PREPAY', 'PICKUP-CLE-G', 'DROP-CLE-G1');
+    await r1HoldsIt(mf, G, 'PICKUP-CLE-G', 'SEAL-CLE-G');
+    const lire = (path: string) => call(mf, 'GET', `/ops${path}?orderId=${G}`, OPS);
+
+    expect(await lire('/ledger')).toMatchObject({ status: 200, json: { currentCustodian: `courier:${R1}` } });
+    expect(await lire('/ledger/verify')).toMatchObject({ status: 200, json: { ok: true, valid: true, headMatches: true } });
+    expect(await lire('/attestations')).toMatchObject({ status: 200, json: { ok: true } });
+    expect((await lire('/events')).status).toBe(200);
+    expect(await lire('/custodian')).toMatchObject({ status: 200, json: { ok: true, open: true, currentCustodian: `courier:${R1}`, custodyBegun: true } });
+    expect(await lire('/drop-code/lock')).toEqual({ status: 200, json: { ok: true, locked: false, since: null } });
+    expect(await lire('/liability-claims')).toEqual({ status: 200, json: { ok: true, claims: [] } });
+
+    expect(await call(mf, 'POST', '/ops/drop-code/unlock', OPS, { orderId: G, command_id: 'cle-u', at: T }))
+      .toEqual({ status: 200, json: { ok: true, status: 'pas_bloque' } });
+    expect(await call(mf, 'POST', '/ops/colis/perdu', OPS, { orderId: G, command_id: 'cle-perdu', amount: 9_000, at: T }))
+      .toEqual({ status: 200, json: { ok: true, status: 'declare' } });
+    expect(await call(mf, 'POST', '/ops/colis/perdu', OPS, { orderId: G, command_id: 'cle-perdu-2', amount: 9_000, at: T }))
+      .toEqual({ status: 200, json: { ok: true, status: 'deja_declare' } });
     await mf.dispose();
   }, TIMEOUT);
 });

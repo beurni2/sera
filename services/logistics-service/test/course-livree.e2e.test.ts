@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -449,19 +450,15 @@ describe('PORTE-DISPATCH — a pay-at-door order becomes dispatchable (founder b
     // paymentMode, so the identical re-open absorbing while the FULL_PREPAY
     // re-ask refuses is custody's own storage answering which mode it holds.
     const chainOpen = async (paymentMode: string): Promise<{ status: number; json: Json }> => {
-      const res = await custody.dispatchFetch('http://custody/ops/order/open', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${CUSTODY_OPS}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          orderId: O,
-          taskId,
-          packageId: `pkg-${O}`,
-          correlationId: `corr-${O}`,
-          supplierId: 'supplier-livree-1',
-          paymentMode,
-        }),
+      const { status, json } = await objetCustody(custody, 'POST', '/order/open', {
+        orderId: O,
+        taskId,
+        packageId: `pkg-${O}`,
+        correlationId: `corr-${O}`,
+        supplierId: 'supplier-livree-1',
+        paymentMode,
       });
-      return { status: res.status, json: (await res.json()) as Json };
+      return { status, json };
     };
     const held = await chainOpen(DOOR);
     expect(held.status, JSON.stringify(held.json)).toBe(200);

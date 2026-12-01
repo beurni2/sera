@@ -7,6 +7,7 @@ import { deserialize } from 'node:v8';
 import { Miniflare } from 'miniflare';
 import { unstable_readConfig } from 'wrangler';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ JOURNAL-SERVICE — the custody service keeps a log: one line per request
@@ -209,14 +210,15 @@ const poste = (body: unknown, key: string, h: Record<string, string> = {}): Requ
   body: JSON.stringify(body),
 });
 
-/** A whole course on the real doors: opened, both codes armed by their producers, checked, sealed, on the road, proven, dropped. */
+/** A whole course: opened on the test harness's road to the object, then on the real doors both codes armed by their producers, checked, sealed, on the road, proven, dropped. */
 async function courseEntiere(m: Miniflare, O: string, t: string): Promise<void> {
   const ok = async (path: string, init: RequestInit): Promise<Reponse> => {
     const r = await appelSur(m, path, init);
     expect(r.status, `${path} ${r.text}`).toBe(200);
     return r;
   };
-  await ok('/ops/order/open', poste({ orderId: O, taskId: `task-qxtache-${t}`, packageId: `pkg-qxcolis-${t}`, correlationId: `corr-${O}`, supplierId: `supplier-qxfourn-${t}` }, OPS));
+  const ouvert = await objetCustody(m, 'POST', '/order/open', { orderId: O, taskId: `task-qxtache-${t}`, packageId: `pkg-qxcolis-${t}`, correlationId: `corr-${O}`, supplierId: `supplier-qxfourn-${t}` });
+  expect(ouvert.status, `/order/open ${ouvert.text}`).toBe(200);
   await ok('/produce/secrets/arm', poste({ orderId: O, command_id: `qxcmd-arm-p-${t}`, kind: 'pickup_verification_code', secret: `QXPICK-${t}` }, PRODUCE));
   await ok('/produce-shop/secrets/arm', poste({ orderId: O, command_id: `qxcmd-arm-d-${t}`, kind: 'buyer_drop_code', secret: `QXDROP-${t}` }, SHOP_ARM));
   await ok('/rider/verification', poste({
@@ -352,8 +354,10 @@ describe('the custody service writes ONE structured line per request', () => {
   }, 60_000);
 
   it('the order is named only once the door has resolved it, and only in its minted shape', async () => {
-    // From the body: the open, replayed (`already_open`, 200).
-    const rouvert = await appel('/ops/order/open', poste({ orderId: O, taskId: 'task-qxtache-main', packageId: 'pkg-qxcolis-main', correlationId: `corr-${O}`, supplierId: 'supplier-qxfourn-main' }, OPS));
+    // From the body: the open, replayed on logistics' door (`already_open`, 200).
+    const rouvert = await appel('/produce/order/open', poste({ orderId: O, taskId: 'task-qxtache-main', packageId: 'pkg-qxcolis-main', correlationId: `corr-${O}`, supplierId: 'supplier-qxfourn-main' }, PRODUCE));
+    // The founder's door opens no file: refused before the order is resolved.
+    const ferme = await appel('/ops/order/open', poste({ orderId: O, taskId: 'task-qxtache-main', packageId: 'pkg-qxcolis-main', correlationId: `corr-${O}`, supplierId: 'supplier-qxfourn-main' }, OPS));
     // Shapes a caller typed: the template stands, the id is left out.
     const tapes: Reponse[] = [];
     for (const typed of ['ord-typed-qxordtape', `ord-quote-${'z'.repeat(36)}`, '22671935284']) {
@@ -361,9 +365,12 @@ describe('the custody service writes ONE structured line per request', () => {
     }
     // Refused before the order is resolved: no id, however well-shaped.
     const sansCle = await appel(`/ops/ledger?orderId=${O}`);
-    expect([rouvert.status, sansCle.status]).toEqual([200, 401]);
+    expect([rouvert.status, sansCle.status, ferme.status]).toEqual([200, 401, 404]);
 
-    expect((await lignesDe(rouvert.cid))[0]).toMatchObject({ route: '/ops/order/open', orderId: O });
+    expect((await lignesDe(rouvert.cid))[0]).toMatchObject({ route: '/produce/order/open', orderId: O });
+    const [lFerme] = await lignesDe(ferme.cid);
+    expect(lFerme).toMatchObject({ route: '/ops/order/open', status: 404, level: 'info' });
+    expect(lFerme).not.toHaveProperty('orderId');
     for (const x of tapes) {
       const [l] = await lignesDe(x.cid);
       expect(l, x.cid).toMatchObject({ route: '/ops/ledger', method: 'GET' });
@@ -463,20 +470,19 @@ describe('a delivery that does not land writes ONE line per try — and nothing 
     // A short proof window, so the proof watch raises its alert inside the test.
     mfII = boot(dir, lignesII, appelsII, { EVIDENCE_AGING_MS: '1500' });
     await courseEntiere(mfII, Oa, 'ii');
-    // Ob: sealed on the founder's door, then proven with the decision pre-empted, so it stays undecided.
-    const ok = async (path: string, body: unknown): Promise<Reponse> => {
-      const r = await appelSur(mfII, path, poste(body, OPS));
+    // Ob: sealed founder-attested on the test harness's road to the object, then proven with the decision pre-empted, so it stays undecided.
+    const ok = async (path: string, body: unknown): Promise<void> => {
+      const r = await objetCustody(mfII, 'POST', path, body);
       expect(r.status, `${path} ${r.text}`).toBe(200);
-      return r;
     };
-    await ok('/ops/order/open', { orderId: Ob, taskId: 'task-qxtache-iib', packageId: 'pkg-qxcolis-iib', correlationId: `corr-${Ob}`, supplierId: 'supplier-qxfourn-iib' });
-    await ok('/ops/secrets/arm', { orderId: Ob, command_id: 'qxcmd-arm-p-iib', kind: 'pickup_verification_code', secret: 'QXPICK-iib' });
-    await ok('/ops/secrets/arm', { orderId: Ob, command_id: 'qxcmd-arm-d-iib', kind: 'buyer_drop_code', secret: 'QXDROP-iib' });
-    await ok('/ops/verification', { orderId: Ob, command_id: 'qxcmd-v-iib', riderId: RIDER, presentedPickupCode: 'QXPICK-iib', checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-qxpreuve-iib' });
-    await ok('/ops/custody/begin', { orderId: Ob, command_id: 'qxcmd-b-iib', riderId: RIDER, custodySealId: 'QXSEAL-iib', sealPhotoRefs: [] });
-    const pre = await appelSur(mfII, '/ops/delivery/decide', poste({ orderId: Ob, command_id: `auto-decide-qxcmd-e-iib` }, OPS));
+    await ok('/order/open', { orderId: Ob, taskId: 'task-qxtache-iib', packageId: 'pkg-qxcolis-iib', correlationId: `corr-${Ob}`, supplierId: 'supplier-qxfourn-iib' });
+    await ok('/secrets/arm', { orderId: Ob, command_id: 'qxcmd-arm-p-iib', kind: 'pickup_verification_code', secret: 'QXPICK-iib' });
+    await ok('/secrets/arm', { orderId: Ob, command_id: 'qxcmd-arm-d-iib', kind: 'buyer_drop_code', secret: 'QXDROP-iib' });
+    await ok('/verification', { orderId: Ob, command_id: 'qxcmd-v-iib', riderId: RIDER, presentedPickupCode: 'QXPICK-iib', checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-qxpreuve-iib' });
+    await ok('/custody/begin', { orderId: Ob, command_id: 'qxcmd-b-iib', riderId: RIDER, custodySealId: 'QXSEAL-iib', sealPhotoRefs: [] });
+    const pre = await objetCustody(mfII, 'POST', '/delivery/decide', { orderId: Ob, command_id: `auto-decide-qxcmd-e-iib` });
     expect(pre.json).toMatchObject({ ok: false, reason: 'validation_before_evidence' });
-    await ok('/ops/delivery/evidence', {
+    await ok('/delivery/evidence', {
       orderId: Ob, command_id: 'qxcmd-e-iib',
       bundle: { taskId: 'task-qxtache-iib', packageId: 'pkg-qxcolis-iib', custodySealId: 'QXSEAL-iib', artifacts: [], capturedAt: new Date().toISOString() },
     });
@@ -603,12 +609,17 @@ describe('no line ever carries a person’s data, a code, a secret, a body, a qu
     await envoyer('/rider/delivery/drop', poste({ orderId: O, command_id: 'qxcmd-d-main', dropCode: 'QXDROP-main' }, CODE));
     await envoyer('/rider/door/inspection', poste({ orderId: O, command_id: 'qxcmd-insp', note: 'QXNOTEPORTE' }, CODE));
     await envoyer('/ops/verification', poste({ orderId: O, command_id: 'qxcmd-v-ops', riderId: 'rider-qxatteste', presentedPickupCode: 'QXPICKOPS' }, OPS));
+    // The same founder-attested act on the harness's road, so the object's own lines on it are swept too.
+    await objetCustody(mf, 'POST', '/verification', { orderId: O, command_id: 'qxcmd-v-objet', riderId: 'rider-qxatteste', presentedPickupCode: 'QXPICKOBJET' });
     await envoyer('/produce/secrets/arm', poste({ orderId: O3, command_id: 'qxcmd-arm-x', kind: 'pickup_verification_code', secret: 'QXSECRETARME' }, PRODUCE));
     await envoyer('/produce-shop/door-reference', poste({ orderId: O3, command_id: 'qxcmd-ref', reference: 'QXREFPORTE' }, SHOP_ARM));
     await envoyer('/produce-shop/door-signal', poste({ orderId: O3, payload: { amount: MONTANT, collectRef: 'QXCOLLECT' } }, SHOP_ARM));
     await envoyer('/produce/colis/perdu', poste({ orderId: O3, command_id: 'qxcmd-perdu', amount: MONTANT, at: new Date().toISOString() }, PRODUCE));
     await envoyer('/ops/order/open', poste({ orderId: 'QXORDREBODY', taskId: 'task-qxtache-x', packageId: 'pkg-qxcolis-x', correlationId: 'corr-x', supplierId: 'supplier-qxfourn-x' }, OPS));
     await envoyer('/ops/order/open', { method: 'POST', headers: avec(OPS), body: '{QXMALFORME' });
+    // The same two bodies on a door that reads them.
+    await envoyer('/produce/order/open', poste({ orderId: 'QXORDREBODY', taskId: 'task-qxtache-x', packageId: 'pkg-qxcolis-x', correlationId: 'corr-x', supplierId: 'supplier-qxfourn-x' }, PRODUCE));
+    await envoyer('/produce/order/open', { method: 'POST', headers: avec(PRODUCE), body: '{QXMALFORME' });
     await envoyer('/produce-shop/secrets/arm', poste({ orderId: O, command_id: 'qxcmd-arm-y', kind: 'buyer_drop_code', secret: 'QXSECRETARME' }, 'QXMAUVAISECLE'));
   }, 120_000);
 

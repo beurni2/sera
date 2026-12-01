@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ MANIFESTE-1 — `GET /produce/custodian`: the ledger's word, for logistics ═══
@@ -45,13 +46,6 @@ afterAll(async () => {
 
 type Json = Record<string, unknown>;
 
-async function ops(path: string, body: unknown): Promise<{ status: number; json: Json }> {
-  const res = await mf.dispatchFetch(`http://custody${path}`, {
-    method: 'POST', headers: { Authorization: `Bearer ${OPS}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
-  });
-  return { status: res.status, json: (await res.json()) as Json };
-}
-
 async function custodian(key: string | null, orderId = ORDER): Promise<{ status: number; json: Json }> {
   const res = await mf.dispatchFetch(`http://custody/produce/custodian?orderId=${orderId}`, {
     headers: key === null ? {} : { Authorization: `Bearer ${key}` },
@@ -71,30 +65,30 @@ describe('GET /produce/custodian — who holds the package, said by the ledger',
   });
 
   it('opened, verified, sealed and delivered: the custodian is the courier, by the ledger’s own name, and custody says whether the goods were checked and whether a courier ever sealed them', async () => {
-    expect((await ops('/ops/order/open', { orderId: ORDER, taskId: `task-${ORDER}`, packageId: PKG, correlationId: `corr-${ORDER}`, supplierId: SUPPLIER })).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/order/open', { orderId: ORDER, taskId: `task-${ORDER}`, packageId: PKG, correlationId: `corr-${ORDER}`, supplierId: SUPPLIER })).status).toBe(200);
     for (const [kind, secret] of [['pickup_verification_code', PICKUP_CODE], ['custody_seal', SEAL_CODE]] as const) {
-      expect((await ops('/ops/secrets/arm', { orderId: ORDER, command_id: `arm-${kind}`, kind, secret })).status).toBe(200);
+      expect((await objetCustody(mf, 'POST', '/secrets/arm', { orderId: ORDER, command_id: `arm-${kind}`, kind, secret })).status).toBe(200);
     }
     const opened = await custodian(PRODUCE);
     expect(opened.json).toMatchObject({ ok: true, open: true, packageId: PKG });
     expect(opened.json['currentCustodian']).not.toBe(`courier:${RIDER}`);
     expect(opened.json, 'nothing checked, no courier ever sealed').toMatchObject({ pickupVerifiedBy: null, custodyBegun: false });
-    expect((await ops('/ops/verification', {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'verify-1', riderId: RIDER, presentedPickupCode: PICKUP_CODE, evidenceBundleId: 'ev-1', dwellSec: 150, checkResults: ALL_PASS, at: T,
     })).status).toBe(200);
     expect((await custodian(PRODUCE)).json, 'checked, not sealed').toMatchObject({ pickupVerifiedBy: RIDER, custodyBegun: false });
-    expect((await ops('/ops/custody/begin', { orderId: ORDER, command_id: 'begin-1', riderId: RIDER, custodySealId: SEAL_CODE, sealPhotoRefs: [], at: T })).status).toBe(200);
+    expect((await objetCustody(mf, 'POST', '/custody/begin', { orderId: ORDER, command_id: 'begin-1', riderId: RIDER, custodySealId: SEAL_CODE, sealPhotoRefs: [], at: T })).status).toBe(200);
     const held = await custodian(PRODUCE);
     // Who checked the goods is said too: logistics reads it before ending a course.
     expect(held.json).toEqual({ ok: true, open: true, packageId: PKG, currentCustodian: `courier:${RIDER}`, pickupVerifiedBy: RIDER, custodyBegun: true });
     // Delivered: the holder is the buyer now, and the seal still happened — a later stage, never « not sealed ».
-    expect((await ops('/ops/secrets/arm', { orderId: ORDER, command_id: 'arm-drop', kind: 'buyer_drop_code', secret: DROP_CODE })).status).toBe(200);
-    const preuve = await ops('/ops/delivery/evidence', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', { orderId: ORDER, command_id: 'arm-drop', kind: 'buyer_drop_code', secret: DROP_CODE })).status).toBe(200);
+    const preuve = await objetCustody(mf, 'POST', '/delivery/evidence', {
       orderId: ORDER, command_id: 'evidence-1', at: T,
       bundle: { taskId: `task-${ORDER}`, packageId: PKG, custodySealId: SEAL_CODE, artifacts: [], capturedAt: T },
     });
     expect(preuve.status, JSON.stringify(preuve.json)).toBe(200);
-    const remis = await ops('/ops/delivery/drop', { orderId: ORDER, command_id: 'drop-1', dropCode: DROP_CODE, at: T });
+    const remis = await objetCustody(mf, 'POST', '/delivery/drop', { orderId: ORDER, command_id: 'drop-1', dropCode: DROP_CODE, at: T });
     expect(remis.json, JSON.stringify(remis.json)).toMatchObject({ ok: true, status: 'custody_with_customer' });
     const livre = await custodian(PRODUCE);
     expect(livre.json).toMatchObject({ open: true, pickupVerifiedBy: RIDER, custodyBegun: true });

@@ -176,6 +176,17 @@ describe('« Reprendre » asks before it sends', () => {
     expect(demanderReprise(muet, p2).demande).toEqual({ assignmentId: 'as-boss', orderIds: ['ord-p1', 'ord-p2'] });
   });
 
+  it('the rider already took the parcel at the stall (409 `custody_begun`): the row keeps the refusal, says the course stays his and where each ending goes', () => {
+    const started = commencerReprise(demanderReprise(REPRISE_IDLE, p2))!;
+    const commencee = repriseEchouee(started.ui, 'as-boss', 'custody_begun');
+    expect(commencee).toMatchObject({ enVol: null, deja: false, echecs: { 'as-boss': 'custody_begun' } });
+    expect(repriseAideKey('custody_begun')).toBe('courses.reprise_commencee');
+    expect(t('courses.reprise_commencee')).toBe(
+      'Le coursier a déjà pris le colis chez le vendeur, la course reste donc avec lui. Si la cliente refuse le colis, il le ramène au vendeur. ' +
+        'Si la livraison est manquée, elle revient ici, dans « Prochain passage à fixer ». Si le colis est perdu, déclarez-le dans Boutik+, Opérations, « Colis perdu en route ».',
+    );
+  });
+
   it('a course that had already changed (409 `not_active`, 404 `unknown_assignment`): no row refusal, the desk says it once, and the next ask clears it', () => {
     expect(REPRISE_IDLE.deja).toBe(false);
     for (const raison of ['not_active', 'unknown_assignment']) {
@@ -220,9 +231,10 @@ describe('the take-back port', () => {
     expect(await refus.port.reprendre('as-boss', true)).toEqual({ kind: 'refused', reason: 'pickup_verified_not_sealed' });
   });
 
-  it('custody unreadable (503) and a course already changed (409, 404) come back as refusals by name', async () => {
+  it('custody unreadable (503), a course already changed (409, 404) and a parcel already with the rider (409) come back as refusals by name', async () => {
     expect(await wire(503, { ok: false, reason: 'custody_unverifiable' }).port.reprendre('as-boss', true)).toEqual({ kind: 'refused', reason: 'custody_unverifiable' });
     expect(await wire(409, { ok: false, reason: 'not_active' }).port.reprendre('as-boss', true)).toEqual({ kind: 'refused', reason: 'not_active' });
     expect(await wire(404, { ok: false, reason: 'unknown_assignment' }).port.reprendre('as-boss', true)).toEqual({ kind: 'refused', reason: 'unknown_assignment' });
+    expect(await wire(409, { ok: false, reason: 'custody_begun', orderIds: ['ord-p1'] }).port.reprendre('as-boss', true)).toEqual({ kind: 'refused', reason: 'custody_begun' });
   });
 });

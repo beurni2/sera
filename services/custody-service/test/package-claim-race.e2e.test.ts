@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ THE POSITIVE CONTROLS FOR THE TWO RACES ═══
@@ -259,7 +260,7 @@ describe('storming every door leaves no package double-filed and no claim orphan
       const twinPkg = `pkg-storm-${round}-twin`;
 
       const open = (orderId: string, packageId: string) =>
-        hit(mf, 'POST', '/ops/order/open', {
+        objetCustody(mf, 'POST', '/order/open', {
           orderId, taskId: `task-${orderId}`, packageId,
           correlationId: `corr-${orderId}`, supplierId: 'sup-storm-0001',
         });
@@ -328,7 +329,7 @@ describe('an order cannot claim more packages than the one custody file it opens
       const packages = [0, 1, 2, 3, 4, 5].map((n) => `pkg-orphan-${round}-${n}`);
       const results = await Promise.all(
         packages.map((pkg) =>
-          hit(mf, 'POST', '/ops/order/open', {
+          objetCustody(mf, 'POST', '/order/open', {
             orderId: ORDER,
             taskId: `task-${ORDER}`,
             packageId: pkg,
@@ -357,7 +358,7 @@ describe('an order cannot claim more packages than the one custody file it opens
       // And the user-facing cost, stated as a test: an honest, unrelated order
       // for any other package must still be able to open.
       for (const pkg of packages.filter((p) => p !== carried)) {
-        const honest = await hit(mf, 'POST', '/ops/order/open', {
+        const honest = await objetCustody(mf, 'POST', '/order/open', {
           orderId: `ord-honest-${pkg}`, taskId: 't', packageId: pkg,
           correlationId: 'c', supplierId: 'sup-orphan-0001',
         });
@@ -385,15 +386,10 @@ describe('a claim object that throws is answered, not crashed through', () => {
     const dir = freshDir('throwing');
     const mf = bootWithThrowingClaims(dir);
 
-    const res = await mf.dispatchFetch('http://custody/ops/order/open', {
-      method: 'POST',
-      headers: opsAuth,
-      body: JSON.stringify({
-        orderId: 'ord-throw', taskId: 't', packageId: 'pkg-throw',
-        correlationId: 'c', supplierId: 'sup-throw-0001',
-      }),
+    const { text } = await objetCustody(mf, 'POST', '/order/open', {
+      orderId: 'ord-throw', taskId: 't', packageId: 'pkg-throw',
+      correlationId: 'c', supplierId: 'sup-throw-0001',
     });
-    const text = await res.text();
 
     // Structured, like every other refusal this door gives.
     expect(JSON.parse(text)).toMatchObject({ ok: false });
@@ -414,16 +410,11 @@ describe('a claim object that throws is answered, not crashed through', () => {
     // …and the package was left free, so an honest order can still take it
     // once the claim object is healthy again.
     const healthy = boot(dir);
-    const again = await healthy.dispatchFetch('http://custody/ops/order/open', {
-      method: 'POST',
-      headers: opsAuth,
-      body: JSON.stringify({
-        orderId: 'ord-after-throw', taskId: 't', packageId: 'pkg-throw',
-        correlationId: 'c', supplierId: 'sup-throw-0001',
-      }),
+    const again = await objetCustody(healthy, 'POST', '/order/open', {
+      orderId: 'ord-after-throw', taskId: 't', packageId: 'pkg-throw',
+      correlationId: 'c', supplierId: 'sup-throw-0001',
     });
     expect(again.status).toBe(200);
-    await again.text();
     await healthy.dispose();
   });
 });
@@ -443,13 +434,11 @@ describe('a custody object that escapes its own catch is still answered by the d
     const dir = freshDir('throwing-custody');
     const mf = bootWithThrowingCustody(dir);
 
-    const res = await mf.dispatchFetch('http://custody/ops/order/open', {
+    // Any route the founder's door forwards reaches the object; this one carries a body.
+    const res = await mf.dispatchFetch('http://custody/ops/drop-code/unlock', {
       method: 'POST',
       headers: opsAuth,
-      body: JSON.stringify({
-        orderId: 'ord-door-throw', taskId: 't', packageId: 'pkg-door-throw',
-        correlationId: 'c', supplierId: 'sup-door-0001',
-      }),
+      body: JSON.stringify({ orderId: 'ord-door-throw', command_id: 'c-door-throw' }),
     });
     const text = await res.text();
 

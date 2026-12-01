@@ -409,6 +409,8 @@ interface ProjectionsSnapshot {
   colis?: Record<string, ColisMembership>;
   /** COLIS-2 — the package articles the founder retired one by one. */
   retires?: Record<string, true>;
+  /** CLE-GARDE-1 — the orders the founder retired whole: no course carries them again. */
+  retiresEntiers?: Record<string, true>;
 }
 
 /** COLIS-FOURNISSEUR-1 — one course carrying a package (see SNAP_COLIS_COURSES). */
@@ -832,6 +834,9 @@ export class LogisticsDO {
   /** COLIS-2 — package articles retired alone: they stay behind like a
    *  cancelled one, and their package-mates still travel. */
   private retires: Record<string, true> = {};
+  /** CLE-GARDE-1 — orders retired whole, so custody's late « a return
+   *  opened » for one settles by name instead of waiting for a course. */
+  private retiresEntiers: Record<string, true> = {};
   /** REPROGRAMMATION-2 — when each live course's custody wires were last
    *  asked to revive (in memory: a throttle, never a fact). */
   private wiresRevivedAt: Record<string, number> = {};
@@ -886,6 +891,37 @@ export class LogisticsDO {
   /** COLIS-FOURNISSEUR-1 — every order a course carries (the first names it). */
   private ordresDeCourse(assignment: { assignmentId: string; orderId: string }): string[] {
     return this.colisCourses[assignment.assignmentId]?.orderIds ?? [assignment.orderId];
+  }
+
+  /**
+   * The ONE course of a settled package closes on how its articles ended:
+   * lost if any was declared lost, home if any went home, delivered otherwise
+   * (founder ruling 2026-12-01 — nothing pays by the course's outcome).
+   */
+  private fermerColis(orderId: string, colis: ColisCourse, at: string) {
+    if (colis.orderIds.some((id) => colis.reglement[id] === 'perdue')) return this.dispatch.declareLost(orderId, at);
+    if (colis.orderIds.some((id) => colis.reglement[id] === 'retournee')) return this.dispatch.returnToSupplier(orderId, at);
+    return this.dispatch.deliver(orderId, at);
+  }
+
+  /** The articles of a course neither in its return bag nor settled: what the rider still carries undecided. */
+  private horsDuSac(assignment: { assignmentId: string; orderId: string }): string[] {
+    const sac = this.retours[assignment.assignmentId];
+    const dansLeSac = sac?.orderIds ?? (sac !== undefined ? [sac.orderId] : []);
+    const reglement = this.colisCourses[assignment.assignmentId]?.reglement ?? {};
+    return this.ordresDeCourse(assignment).filter((id) => !dansLeSac.includes(id) && reglement[id] === undefined);
+  }
+
+  /**
+   * A package partly going home — an article in the return bag, or already
+   * handed back — may only go home (founder ruling 2026-12-01; SE3: one
+   * pickup, one drop, one current stop): no passage is fixed over it.
+   */
+  private colisEnRetour(assignment: { assignmentId: string; orderId: string }): boolean {
+    const colis = this.colisCourses[assignment.assignmentId];
+    if (colis === undefined) return false;
+    const sac = this.retours[assignment.assignmentId];
+    return sac !== undefined || colis.orderIds.some((id) => colis.reglement[id] === 'retournee');
   }
 
   /** The founder's « à préparer » list: every paid, ready order with no
@@ -1026,7 +1062,7 @@ export class LogisticsDO {
    * Every settled condition answers 200 by name, the at-least-once sender's
    * law: a replay of an article already settled answers `deja_…`.
    */
-  private async reglerColis(orderId: string, kind: Reglement, at: string): Promise<Response | null> {
+  private async reglerColis(orderId: string, kind: Exclude<Reglement, 'perdue'>, at: string): Promise<Response | null> {
     const entree = Object.entries(this.colisCourses)
       .filter(([, c]) => c.orderIds.includes(orderId))
       .sort(([a], [b]) => {
@@ -1054,16 +1090,15 @@ export class LogisticsDO {
         reste: colis.orderIds.filter((id) => colis.reglement[id] === undefined).length,
       });
     }
-    const renvoye = colis.orderIds.some((id) => colis.reglement[id] === 'retournee');
-    const outcome = renvoye
-      ? await this.dispatch.returnToSupplier(record.orderId, at)
-      : await this.dispatch.deliver(record.orderId, at);
+    const outcome = await this.fermerColis(record.orderId, colis, at);
     if (outcome.ok && !outcome.duplicate) this.archiverCourse(outcome.assignment, at);
     await this.persist();
     if (!outcome.ok) return Response.json({ ok: true, status: 'aucune_course' });
     return Response.json({
       ok: true,
-      status: renvoye ? 'retournee' : 'livree',
+      status: colis.orderIds.some((id) => colis.reglement[id] === 'perdue')
+        ? 'perdue'
+        : colis.orderIds.some((id) => colis.reglement[id] === 'retournee') ? 'retournee' : 'livree',
       leaseReleased: outcome.leaseReleased,
       assignment: {
         assignmentId: outcome.assignment.assignmentId,
@@ -1087,6 +1122,7 @@ export class LogisticsDO {
     this.readinessFacts = projections?.readiness ?? {};
     this.colisDe = projections?.colis ?? {};
     this.retires = projections?.retires ?? {};
+    this.retiresEntiers = projections?.retiresEntiers ?? {};
     this.colisCourses = (stored.get(SNAP_COLIS_COURSES) as Record<string, ColisCourse> | undefined) ?? {};
     this.briefs = (stored.get(SNAP_BRIEFS) as Record<string, CourseBrief> | undefined) ?? {};
     this.ramassage = (stored.get(SNAP_RAMASSAGE) as Record<string, { code: string; confirmeAt?: string }> | undefined) ?? {};
@@ -1131,7 +1167,7 @@ export class LogisticsDO {
       [SNAP_BOOK]: this.book.snapshot(),
       [SNAP_LEASE]: this.leaseState,
       [SNAP_WITNESS]: this.witness.snapshot(),
-      [SNAP_PROJECTIONS]: { funding: this.fundingFacts, readiness: this.readinessFacts, colis: this.colisDe, retires: this.retires },
+      [SNAP_PROJECTIONS]: { funding: this.fundingFacts, readiness: this.readinessFacts, colis: this.colisDe, retires: this.retires, retiresEntiers: this.retiresEntiers },
       [SNAP_BRIEFS]: this.briefs,
       [SNAP_RAMASSAGE]: this.ramassage,
       [SNAP_CODE_VERIFICATION]: this.codesVerification,
@@ -1355,13 +1391,18 @@ export class LogisticsDO {
    * with no road out (SE-I05, « package never unowned »). Custody's own word,
    * read fresh per article; silence fails closed, never a guess. `null` = the
    * door may go on.
+   *
+   * `refuserSiCommencee` — the take-back's own question, asked after that
+   * one: has custody begun on any article? Then the parcel is the rider's and
+   * the course stays his (`custody_begun`, naming those articles).
    */
-  private async refusSiVerifieNonScelle(orderIds: readonly string[]): Promise<Response | null> {
+  private async refusSiVerifieNonScelle(orderIds: readonly string[], refuserSiCommencee = false): Promise<Response | null> {
     const custody = this.env.CUSTODY;
     const key = this.env.SERA_PRODUCE_SECRET ?? '';
     const muet = (): Response => Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
     if (custody === undefined || key === '') return muet();
     const verifies: string[] = [];
+    const commencees: string[] = [];
     for (const orderId of orderIds) {
       try {
         const res = await custody.fetch(
@@ -1381,12 +1422,18 @@ export class LogisticsDO {
         // A custody that does not say both (one deploy behind) is not read as « not checked ».
         if (typeof scelle !== 'boolean' || !(typeof verifiePar === 'string' || verifiePar === null)) return muet();
         if (typeof verifiePar === 'string' && !scelle) verifies.push(orderId);
+        if (refuserSiCommencee && scelle) commencees.push(orderId);
       } catch {
         return muet();
       }
     }
-    if (verifies.length === 0) return null;
-    return Response.json({ ok: false, reason: 'pickup_verified_not_sealed', orderIds: verifies }, { status: 409 });
+    if (verifies.length > 0) {
+      return Response.json({ ok: false, reason: 'pickup_verified_not_sealed', orderIds: verifies }, { status: 409 });
+    }
+    if (commencees.length > 0) {
+      return Response.json({ ok: false, reason: 'custody_begun', orderIds: commencees }, { status: 409 });
+    }
+    return null;
   }
 
   /**
@@ -2605,7 +2652,7 @@ export class LogisticsDO {
      * returns to the composable pool (`/ops/task` + `/ops/a-preparer` exempt
      * that status), and custody is untouched — this door reprises courses
      * whose custody never began; a sealed package is the custody ledger's
-     * affair, not this route's.
+     * affair, not this route's, and custody's own word refuses it below.
      */
     if (request.method === 'POST' && pathname === '/ops/assignment/take-back') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -2628,9 +2675,10 @@ export class LogisticsDO {
        * them custodian: the package would have NO discharge path until the
        * same rider is re-assigned the same order. This door therefore refuses
        * unless the dispatcher ASSERTS the bound — a sentence typed on
-       * purpose, never an accident of a generic button. (Whether this door
-       * should one day ask the custody ledger itself, over a service binding,
-       * is an open founder decision — flagged, not closed, here.)
+       * purpose, never an accident of a generic button. Founder ruling
+       * (2026-12-01, « Séra refuses it »): « If Séra's parcel record says the
+       * rider already has the parcel, « Reprendre » is refused whatever you
+       * pressed » — so the door also asks custody itself, below.
        *
        * `command_id` is REQUIRED for shape-consistency with every ops door
        * and is deliberately UNUSED: idempotency here is by state (a repeat
@@ -2665,10 +2713,10 @@ export class LogisticsDO {
         }
         if (ferme !== undefined) return Response.json({ ok: false, reason: 'not_active' }, { status: 409 });
       }
-      // Only an accepted course can hold a checked pickup: the code reaches no one before.
+      // Only an accepted course can hold a checked pickup or a sealed parcel: the code reaches no one before.
       const enCours = this.book.get((body['assignmentId'] as string).trim());
       if (enCours !== undefined && enCours.status === 'acknowledged') {
-        const refus = await this.refusSiVerifieNonScelle(this.ordresDeCourse(enCours));
+        const refus = await this.refusSiVerifieNonScelle(this.ordresDeCourse(enCours), true);
         if (refus !== null) return refus;
       }
       const outcome = await this.dispatch.takeBack(
@@ -2904,6 +2952,7 @@ export class LogisticsDO {
         for (const orderId of aRetirer) {
           delete this.colisDe[orderId];
           delete this.retires[orderId];
+          if (quelqueChose) this.retiresEntiers[orderId] = true;
         }
       }
       if (!quelqueChose) return Response.json({ ok: true, status: 'inconnu' });
@@ -3453,6 +3502,11 @@ export class LogisticsDO {
      * handover keys ONCE for the active course, show the rider's on his
      * session, and arm both on custody from the alarm. Every settled
      * condition answers 200 by name so the at-least-once sender can stop.
+     * An order no course carries is not settled — the return would be lost
+     * with no key minted — so it answers 409 `aucune_course`: custody keeps
+     * its message and sends it again until a course carries the order. A
+     * course already closed, or an order the desk retired (whole, or one
+     * article alone), answers 200 as before: no course will carry it.
      */
     if (request.method === 'POST' && pathname === '/produce/retour-ouvert') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -3461,7 +3515,11 @@ export class LogisticsDO {
       }
       const orderId = (body['orderId'] as string).trim();
       const active = this.courseDe(orderId);
-      if (active === undefined) return Response.json({ ok: true, status: 'aucune_course' });
+      if (active === undefined) {
+        if ((await this.archiveDe(orderId)) !== undefined) return Response.json({ ok: true, status: 'aucune_course' });
+        if (this.retiresEntiers[orderId] === true || this.retires[orderId] === true) return Response.json({ ok: true, status: 'aucune_course' });
+        return Response.json({ ok: false, reason: 'aucune_course' }, { status: 409 });
+      }
       const ouvert = this.retours[active.assignmentId];
       if (ouvert !== undefined) {
         /**
@@ -3497,7 +3555,10 @@ export class LogisticsDO {
             armPhase: 'pending',
           };
         }
-        this.reschedules.forgetOrder(orderId);
+        // The package's passage leaves the desk only once nothing of it is
+        // left outside the bag (founder ruling 2026-12-01): until then the
+        // founder still decides the rest.
+        if (this.horsDuSac(active).length === 0) this.reschedules.forgetOrder(active.orderId);
         await this.state.storage.put(SNAP_RETOURS, this.retours);
         if ((await this.state.storage.getAlarm()) === null) {
           await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
@@ -3515,8 +3576,10 @@ export class LogisticsDO {
         armRest: 'none',
       };
       // REPROGRAMMATION-2 (verifier MINOR, closed): the package is going home
-      // — a passage the founder might still fix over it leaves the desk.
-      this.reschedules.forgetOrder(orderId);
+      // — a passage the founder might still fix over it leaves the desk; an
+      // article of it still outside the bag keeps the package's passage for
+      // the founder's decision (founder ruling 2026-12-01).
+      if (this.horsDuSac(active).length === 0) this.reschedules.forgetOrder(active.orderId);
       await this.state.storage.put(SNAP_RETOURS, this.retours);
       if ((await this.state.storage.getAlarm()) === null) {
         await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
@@ -3592,7 +3655,18 @@ export class LogisticsDO {
        * passage. The other articles' wires are settled by name, never
        * recorded as passages of their own to fix.
        */
-      if (active.orderId !== orderId) return Response.json({ ok: true, status: 'colis_suit_la_tete' });
+      if (active.orderId !== orderId) {
+        // Founder ruling 2026-12-01 — the passage stays the package's, on its
+        // first order. When that first article can no longer give its own word
+        // (in the return bag, or already settled) and none is open, the word of
+        // an article still on the road records it under the first order. Its
+        // outcome names the package's one task (every article's chain carries
+        // it), so the task check below is the same.
+        const tetePartie = !this.horsDuSac(active).includes(active.orderId);
+        if (!tetePartie || this.reschedules.openFor(active.orderId) !== undefined) {
+          return Response.json({ ok: true, status: 'colis_suit_la_tete' });
+        }
+      }
       /**
        * VERIFIER MAJOR (closed) — THE OUTCOME MUST NAME THE LIVE COURSE'S
        * TASK. Custody's outcome names the chain's task (the first attempt);
@@ -3626,7 +3700,8 @@ export class LogisticsDO {
         return Response.json({ ok: true, status: 'tache_differente' });
       }
       if (this.reschedules.openFor(orderId) !== undefined) return Response.json({ ok: true, status: 'deja_enregistre' });
-      const recorded = this.reschedules.recordRescheduleOutcome(redonnee ? { ...outcome, taskId: active.taskId } : outcome);
+      const duColis = orderId === active.orderId ? outcome : { ...outcome, orderId: active.orderId };
+      const recorded = this.reschedules.recordRescheduleOutcome(redonnee ? { ...duColis, taskId: active.taskId } : duColis);
       if (!recorded.ok) return Response.json({ ok: false, reason: recorded.reason }, { status: 400 });
       return Response.json({ ok: true, status: 'enregistre' });
     }
@@ -3694,6 +3769,8 @@ export class LogisticsDO {
       const active = this.courseDe(orderId);
       if (active === undefined) return Response.json({ ok: false, reason: 'no_active_course' }, { status: 409 });
       if (active.status !== 'acknowledged') return Response.json({ ok: false, reason: 'course_non_acceptee' }, { status: 409 });
+      // Part of the package is already going home: the rest can only follow it.
+      if (this.colisEnRetour(active)) return Response.json({ ok: false, reason: 'colis_en_retour' }, { status: 409 });
       // COLIS-FOURNISSEUR-1 — the passage is the package's, kept on its first order.
       const open = this.reschedules.openFor(active.orderId);
       if (open === undefined) return Response.json({ ok: false, reason: 'order_not_rescheduled' }, { status: 409 });
@@ -3780,9 +3857,11 @@ export class LogisticsDO {
      * each with the amount he typed: Séra splits, adds and computes nothing.
      * Every article's custodian is read fresh FIRST, so a parcel that is not
      * wholly with the rider moves nothing; then each article's own file moves
-     * to its lost custodian, files its claim and tells Shop+; only once all
-     * answered does the course close `lost` and the rider go free. A retry
-     * under the same command id re-sends to every article (each replays).
+     * to its lost custodian, files its claim and tells Shop+, and is settled
+     * on the course the moment custody answers for it; only once all are
+     * settled does the course close `lost` and the rider go free. A retry
+     * under the same command id re-sends to every article not yet settled
+     * (each replays); one already settled is not told twice.
      */
     if (request.method === 'POST' && pathname === '/ops/colis/perdu') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -3817,7 +3896,12 @@ export class LogisticsDO {
         const closed = await this.archiveDeCourse(orderId);
         const perdue = closed?.assignments.find((a) => a.status === 'lost');
         if (closed === undefined || perdue === undefined) return null;
-        const membres = closed.colisCourses[perdue.assignmentId]?.orderIds ?? [perdue.orderId];
+        // The articles this course declared lost (a course closed before
+        // articles were settled one by one: all of them).
+        const colisClos = closed.colisCourses[perdue.assignmentId];
+        const tous = colisClos?.orderIds ?? [perdue.orderId];
+        const declares = tous.filter((id) => colisClos?.reglement[id] === 'perdue');
+        const membres = declares.length > 0 ? declares : tous;
         if (custody !== undefined && key !== '' && couvre(membres)) {
           for (const id of membres) {
             try {
@@ -3834,23 +3918,41 @@ export class LogisticsDO {
       if (active === undefined) {
         return (await dejaDeclare()) ?? Response.json({ ok: false, reason: 'no_active_course' }, { status: 409 });
       }
+      /**
+       * Founder ruling 2026-12-01 — what the rider still holds is declared,
+       * article by article: one already delivered or handed back keeps its
+       * road, and naming it is refused by its name. Every amount names an
+       * article of the course, once; every article still held needs one.
+       * An article already declared lost on this course is not asked again,
+       * and a retry that still names it is not refused and not relayed twice.
+       */
       const articles = this.ordresDeCourse(active);
-      if (!couvre(articles)) {
+      const reglement = this.colisCourses[active.assignmentId]?.reglement ?? {};
+      const ouverts = articles.filter((id) => reglement[id] !== 'perdue');
+      const nommes = [...montantDe.keys()];
+      if (montantDe.size !== montants.length || nommes.length === 0 || !nommes.every((id) => ouverts.includes(id) || reglement[id] === 'perdue')) {
         return Response.json({ ok: false, reason: 'montants_incomplets' }, { status: 400 });
       }
       if (custody === undefined || key === '') return Response.json({ ok: false, reason: 'custody_non_relie' }, { status: 503 });
-      for (const id of articles) {
+      const tenus: string[] = [];
+      for (const id of ouverts) {
         if ((await this.readCustodian(id, now)) === 'unknown') {
           return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
         }
         const holder = this.custodyFacts[id]?.custodian ?? null;
-        if (holder !== 'lost:sera' && !(holder?.startsWith('courier:') ?? false)) {
-          await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
-          return Response.json({ ok: false, reason: 'pas_chez_le_livreur' }, { status: 409 });
-        }
+        if (holder === 'lost:sera' || (holder?.startsWith('courier:') ?? false)) tenus.push(id);
+      }
+      const pasTenus = nommes.filter((id) => reglement[id] !== 'perdue' && !tenus.includes(id));
+      if (pasTenus.length > 0) {
+        await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
+        // A package names the article; a course of one order keeps its answer.
+        return Response.json({ ok: false, reason: 'pas_chez_le_livreur', ...(articles.length > 1 ? { orderIds: pasTenus } : {}) }, { status: 409 });
+      }
+      if (!tenus.every((id) => montantDe.has(id))) {
+        return Response.json({ ok: false, reason: 'montants_incomplets' }, { status: 400 });
       }
       let declare = false;
-      for (const id of articles) {
+      for (const id of tenus) {
         let res: Response;
         try {
           res = await relayer(id);
@@ -3860,16 +3962,34 @@ export class LogisticsDO {
         const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
         if (res.status >= 500) return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
         if (!res.ok) {
-          if (answer?.['reason'] === 'custody_not_with_courier') return Response.json({ ok: false, reason: 'pas_chez_le_livreur' }, { status: 409 });
+          if (answer?.['reason'] === 'custody_not_with_courier') {
+            return Response.json({ ok: false, reason: 'pas_chez_le_livreur', ...(articles.length > 1 ? { orderIds: [id] } : {}) }, { status: 409 });
+          }
           return Response.json({ ok: false, reason: 'custody_refused', detail: typeof answer?.['reason'] === 'string' ? answer['reason'] : 'refused' }, { status: 409 });
         }
         if (answer?.['status'] === 'declare') declare = true;
+        // Settled on the course at once: a later article's failure must not
+        // leave this one lost at custody and still owed on the board.
+        const colisEnCours = this.colisCourses[active.assignmentId];
+        if (colisEnCours !== undefined && colisEnCours.reglement[id] !== 'perdue') {
+          colisEnCours.reglement[id] = 'perdue';
+          await this.state.storage.put(SNAP_COLIS_COURSES, this.colisCourses);
+        }
       }
       // The course closed while custody answered — by the same declaration
       // arriving twice, or otherwise: nothing is written over it.
       if (this.courseDe(orderId)?.assignmentId !== active.assignmentId) {
         if (this.book.get(active.assignmentId)?.status === 'lost') return Response.json({ ok: true, status: 'deja_declare' });
         return (await dejaDeclare()) ?? Response.json({ ok: false, reason: 'no_active_course' }, { status: 409 });
+      }
+      // A package closes only once every article is settled; an article of it
+      // still on the road keeps the course open.
+      const colis = this.colisCourses[active.assignmentId];
+      if (colis !== undefined) {
+        if (!colisRegle(colis.orderIds, colis.reglement)) {
+          await this.persist();
+          return Response.json({ ok: true, status: declare ? 'declare' : 'deja_declare' });
+        }
       }
       const outcome = await this.dispatch.declareLost(active.orderId, now);
       if (outcome.ok && !outcome.duplicate) this.archiverCourse(outcome.assignment, now);
@@ -3909,10 +4029,14 @@ export class LogisticsDO {
       const orderId = active.orderId;
       const decided = this.retourDecide[active.assignmentId];
       if (decided !== undefined) return Response.json({ ok: true, status: 'deja_decide', decideAt: decided.decideAt });
+      const enColis = this.ordresDeCourse(active).length > 1;
       // The rider already opened the return (a valid refusal at the door):
       // the package is on its way home without the founder's word — said by
       // name, never relayed to a custody that would refuse `return_in_progress`.
-      if (this.retours[active.assignmentId] !== undefined) return Response.json({ ok: false, reason: 'retour_deja_ouvert' }, { status: 409 });
+      // A package with an article still outside the bag is decided below.
+      if (this.retours[active.assignmentId] !== undefined && (!enColis || this.horsDuSac(active).length === 0)) {
+        return Response.json({ ok: false, reason: 'retour_deja_ouvert' }, { status: 409 });
+      }
       const passage = this.reschedules.priorTaskIdsOf(active.taskId).length + 1;
       if (passage < 2 && this.reschedules.openFor(orderId) === undefined) {
         return Response.json({ ok: false, reason: 'course_non_reprogrammee' }, { status: 409 });
@@ -3920,6 +4044,78 @@ export class LogisticsDO {
       const custody = this.env.CUSTODY;
       const key = this.env.SERA_PRODUCE_SECRET ?? '';
       if (custody === undefined || key === '') return Response.json({ ok: false, reason: 'custody_non_relie' }, { status: 503 });
+      if (enColis) {
+        /**
+         * Founder ruling 2026-12-01 — « Articles already delivered or already
+         * going home keep their road. The rest go home. » An article this book
+         * already knows ended, or custody now places with the buyer, the
+         * supplier or as lost, is reported and never asked; the others are
+         * decided each on its own ledger. Custody's word that one has meanwhile
+         * ended counts as ended; any other refusal decides nothing here.
+         */
+        const termines: { orderId: string; fin: Reglement | 'en_retour' }[] = [];
+        const aDecider: string[] = [];
+        const reglement = this.colisCourses[active.assignmentId]?.reglement ?? {};
+        const horsDuSac = this.horsDuSac(active);
+        for (const id of this.ordresDeCourse(active)) {
+          const regle = reglement[id];
+          if (regle !== undefined) {
+            termines.push({ orderId: id, fin: regle });
+            continue;
+          }
+          if (!horsDuSac.includes(id)) {
+            termines.push({ orderId: id, fin: 'en_retour' });
+            continue;
+          }
+          if ((await this.readCustodian(id, now)) === 'unknown') return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
+          const holder = this.custodyFacts[id]?.custodian ?? null;
+          const fin = holder === 'customer' ? 'livree' : holder?.startsWith('seller:') === true ? 'retournee' : holder === 'lost:sera' ? 'perdue' : null;
+          if (fin === null) aDecider.push(id);
+          else termines.push({ orderId: id, fin });
+        }
+        const renvoyes: string[] = [];
+        let answer: Record<string, unknown> | null = null;
+        // The first order's ledger last, as for the whole package before.
+        for (const id of [...aDecider.filter((o) => o !== orderId), ...aDecider.filter((o) => o === orderId)]) {
+          let res: Response;
+          try {
+            res = await custody.fetch(new Request('https://custody/produce/return/apply', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+              body: JSON.stringify({ orderId: id, command_id: `retour-decide-${commandId}`, at: now }),
+            }));
+          } catch {
+            return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
+          }
+          const reponse = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+          if (res.status >= 500) return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
+          if (res.ok) {
+            renvoyes.push(id);
+            answer = reponse;
+          } else if (reponse?.['reason'] === 'return_in_progress') {
+            termines.push({ orderId: id, fin: 'en_retour' });
+          } else if (reponse?.['reason'] === 'order_already_delivered') {
+            termines.push({ orderId: id, fin: 'livree' });
+          } else {
+            return Response.json({ ok: false, reason: 'custody_refused', detail: typeof reponse?.['reason'] === 'string' ? reponse['reason'] : 'refused' }, { status: 409 });
+          }
+        }
+        if (renvoyes.length === 0) return Response.json({ ok: false, reason: 'retour_deja_ouvert' }, { status: 409 });
+        if (this.courseDe(orderId)?.assignmentId !== active.assignmentId) {
+          return Response.json({ ok: false, reason: 'no_active_course' }, { status: 409 });
+        }
+        this.retourDecide[active.assignmentId] = { orderId, decideAt: now };
+        this.reschedules.forgetOrder(orderId);
+        const ordre = this.ordresDeCourse(active);
+        return Response.json({
+          ok: true,
+          status: 'retour_decide',
+          decideAt: now,
+          outcome: answer?.['outcome'] ?? null,
+          renvoyes: ordre.filter((id) => renvoyes.includes(id)),
+          termines: ordre.flatMap((id) => termines.filter((t) => t.orderId === id)),
+        });
+      }
       /**
        * COLIS-FOURNISSEUR-1 — relayed to EVERY article's ledger, one after the
        * other, the first order's last; this book remembers the decision only
@@ -4278,6 +4474,8 @@ export class LogisticsDO {
           riderId: course.riderId,
           reasonCode: outcome.reasonCode,
           recordedAt: outcome.attempt.at,
+          // Part of the package is going home: the desk offers the way home only.
+          ...(this.colisEnRetour(course) ? { retourSeul: true } : {}),
         }];
       })
       .sort((a, b) => (a.orderId < b.orderId ? -1 : 1));
@@ -4288,8 +4486,13 @@ export class LogisticsDO {
     // Neither list holds a course whose return is already open on this book
     // (the rider's valid refusal): the package is going home, and a passage
     // fixed over it would be a task minted for nothing.
-    const enRetour = (assignmentId: string): boolean =>
-      this.retourDecide[assignmentId] !== undefined || this.retours[assignmentId] !== undefined;
+    // A package with an article still outside the bag stays: the founder
+    // still decides the rest (founder ruling 2026-12-01).
+    const enRetour = (assignmentId: string): boolean => {
+      const course = assignments.find((record) => record.assignmentId === assignmentId);
+      return this.retourDecide[assignmentId] !== undefined ||
+        (this.retours[assignmentId] !== undefined && (course === undefined || this.horsDuSac(course).length === 0));
+    };
     const enDeuxiemePassage = assignments
       .filter((record) => !enRetour(record.assignmentId))
       .map((record) => ({ record, passage: this.reschedules.priorTaskIdsOf(record.taskId).length + 1 }))

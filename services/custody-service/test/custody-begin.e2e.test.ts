@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ SE-LIVE-4b — CUSTODY ACTUALLY MOVES, AND ONLY WHEN IT MAY ═══
@@ -82,7 +83,7 @@ async function hit(mf: Miniflare, method: string, path: string, body?: unknown):
 
 /** Open → arm the pickup code → arm the seal. The state every test starts from. */
 async function armedOrder(mf: Miniflare, orderId = ORDER, packageId = PKG): Promise<void> {
-  expect((await hit(mf, 'POST', '/ops/order/open', {
+  expect((await objetCustody(mf, 'POST', '/order/open', {
     orderId, taskId: `task-${orderId}`, packageId,
     correlationId: `corr-${orderId}`, supplierId: SUPPLIER,
   })).status).toBe(200);
@@ -90,21 +91,21 @@ async function armedOrder(mf: Miniflare, orderId = ORDER, packageId = PKG): Prom
     ['pickup_verification_code', PICKUP_CODE],
     ['custody_seal', SEAL_CODE],
   ] as const) {
-    expect((await hit(mf, 'POST', '/ops/secrets/arm', {
+    expect((await objetCustody(mf, 'POST', '/secrets/arm', {
       orderId, command_id: `arm-${kind}-${orderId}`, kind, secret,
     })).status).toBe(200);
   }
 }
 
 const verifyPickup = (mf: Miniflare, orderId = ORDER) =>
-  hit(mf, 'POST', '/ops/verification', {
+  objetCustody(mf, 'POST', '/verification', {
     orderId, command_id: `verify-${orderId}`, riderId: RIDER,
     presentedPickupCode: PICKUP_CODE, evidenceBundleId: `ev-${orderId}`,
     dwellSec: 150, checkResults: ALL_PASS, at: T,
   });
 
 const beginCustody = (mf: Miniflare, orderId = ORDER, overrides: Json = {}) =>
-  hit(mf, 'POST', '/ops/custody/begin', {
+  objetCustody(mf, 'POST', '/custody/begin', {
     orderId, command_id: `begin-${orderId}`, riderId: RIDER,
     custodySealId: SEAL_CODE, sealPhotoRefs: [`seal-photo-${orderId}.jpg`], at: T,
     ...overrides,
@@ -310,7 +311,7 @@ describe('no claim, no custody — the legacy window closed permanently', () => 
 
     // The honest recovery still works: re-open takes the claim, and custody
     // then proceeds normally. The guard refuses; it does not brick.
-    expect((await hit(mf, 'POST', '/ops/order/open', {
+    expect((await objetCustody(mf, 'POST', '/order/open', {
       orderId: 'ord-legacy-A', taskId: 'task-ord-legacy-A', packageId: 'pkg-legacy-4b',
       correlationId: 'corr-ord-legacy-A', supplierId: SUPPLIER,
     })).status).toBe(200);
@@ -390,7 +391,7 @@ describe('the custody record says who actually took the package', () => {
     await armedOrder(mf);
 
     // Alice verifies the goods…
-    expect((await hit(mf, 'POST', '/ops/verification', {
+    expect((await objetCustody(mf, 'POST', '/verification', {
       orderId: ORDER, command_id: 'verify-alice', riderId: 'rider-ALICE',
       presentedPickupCode: PICKUP_CODE, evidenceBundleId: 'ev-alice',
       dwellSec: 150, checkResults: ALL_PASS, at: T,

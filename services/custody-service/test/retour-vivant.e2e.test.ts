@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ RETOUR-VIVANT-1 — THE §6.4 LADDER AND THE §6.5 RETURN ROAD, OVER THE
@@ -225,7 +226,7 @@ describe('RETOUR-VIVANT-1 — the §6.4 ladder over the WORKER, the buyer-fault 
 
     // Expired unresolved — attested by the FOUNDER's door at now + 16 min, the
     // one instant a test can move: the escalating reason proceeds to RETURN.
-    const expired = await call(mf, 'POST', '/ops/door/expire', OPS, { orderId: O, command_id: 'exp-1', at: plus16() });
+    const expired = await objetCustody(mf, 'POST', '/door/expire', { orderId: O, command_id: 'exp-1', at: plus16() });
     expect(expired.status, JSON.stringify(expired.json)).toBe(200);
     expect(expired.json).toMatchObject({ ok: true, kind: 'window_expired' });
     expect(expired.json['outcome']).toMatchObject({ family: 'return', faultClass: 'buyer', attempt: { number: 2 } });
@@ -292,7 +293,7 @@ describe('RETOUR-VIVANT-1 — the §6.4 ladder over the WORKER, the buyer-fault 
     await atTheDoor(mf, O, 'PICKUP-R1', 'SEAL-R1');
     const refused = await call(mf, 'POST', '/rider/door/refusal', RIDER_CODE, { orderId: O, command_id: 'ref-r', reasonCode: 'honest_absence' });
     expect(refused.status).toBe(200);
-    const expired = await call(mf, 'POST', '/ops/door/expire', OPS, { orderId: O, command_id: 'exp-r', at: plus16() });
+    const expired = await objetCustody(mf, 'POST', '/door/expire', { orderId: O, command_id: 'exp-r', at: plus16() });
     expect(expired.status).toBe(200);
     expect(expired.json['outcome']).toMatchObject({ family: 'reschedule', reasonCode: 'honest_absence' });
     const opened = await call(mf, 'POST', '/rider/return/open', RIDER_CODE, { orderId: O, command_id: 'ret-r', returnSealId: 'RETSEAL-R1' });
@@ -320,7 +321,7 @@ describe('RETOUR-VIVANT-1 — the §6.4 ladder over the WORKER, the buyer-fault 
     const claim = { orderId: O, cause: 'sera_damage', amount: 4_500, evidenceBundleId: `eb-claim-${O}`, state: 'opened' };
 
     // No return yet: the claim has nothing to attach to.
-    const tooEarly = await call(mf, 'POST', '/ops/return/claim', OPS, { orderId: O, command_id: 'cl-0', claim });
+    const tooEarly = await objetCustody(mf, 'POST', '/return/claim', { orderId: O, command_id: 'cl-0', claim });
     expect(tooEarly.status).toBe(409);
     expect(tooEarly.json).toMatchObject({ ok: false, reason: 'return_not_open' });
 
@@ -341,10 +342,10 @@ describe('RETOUR-VIVANT-1 — the §6.4 ladder over the WORKER, the buyer-fault 
     expect(refus?.payload['fee_retained']).toBeUndefined();
 
     // The claim: canon strict — a malformed one is refused by name; the real one is filed.
-    const malformed = await call(mf, 'POST', '/ops/return/claim', OPS, { orderId: O, command_id: 'cl-bad', claim: { ...claim, amount: 'beaucoup' } });
+    const malformed = await objetCustody(mf, 'POST', '/return/claim', { orderId: O, command_id: 'cl-bad', claim: { ...claim, amount: 'beaucoup' } });
     expect(malformed.status).toBe(409);
     expect(malformed.json).toMatchObject({ ok: false, reason: 'claim_not_canonical' });
-    const filed = await call(mf, 'POST', '/ops/return/claim', OPS, { orderId: O, command_id: 'cl-1', claim });
+    const filed = await objetCustody(mf, 'POST', '/return/claim', { orderId: O, command_id: 'cl-1', claim });
     expect(filed.status, JSON.stringify(filed.json)).toBe(200);
     expect(filed.json).toMatchObject({ ok: true, kind: 'claim_filed' });
     expect((await eventsOf(mf, O)).find((e) => e.name === 'custody_liability.claim_opened.v1')?.payload).toMatchObject({ order_id: O, cause: 'sera_damage' });

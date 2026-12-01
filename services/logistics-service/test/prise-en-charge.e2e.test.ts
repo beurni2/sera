@@ -11,6 +11,7 @@ import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSessi
 import { httpCustodyActs } from '../../../apps/rider-app/src/net/custody-acts';
 import type { CommandId } from '../../../apps/rider-app/src/offline/commandId';
 import { freshCourse, logistiqueCourse } from '../../../apps/rider-app/test/doubles/logistique-course';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ ONLY THE RIDER WHO ACCEPTED, AFTER THE SUPPLIER CONFIRMED, CAN TAKE THE PARCEL ═══
@@ -294,6 +295,21 @@ async function codeDeLaCourseFinie(hold: Hold, orderId: string, assignmentId: st
   throw new Error('the producer row never came to rest');
 }
 
+/** After the desk retired the order: the row kept only to carry the ending's
+ *  fresh code leaves once custody has answered it (held, or the old code
+ *  already spent). */
+async function rangeeApresRetrait(hold: Hold, orderId: string): Promise<void> {
+  for (let i = 0; i < 20; i += 1) {
+    await new Promise((r) => setTimeout(r, 400));
+    await stopLogistics(hold);
+    const row = (readKey(hold.logisticsDir, 'snap:custody-outbox:v1') as Record<string, Json> | undefined)?.[orderId];
+    spawnLogistics(hold);
+    if (row === undefined) return;
+    await ops(hold, '/ops/board');
+  }
+  throw new Error('the retired order\'s row never came to rest');
+}
+
 /** The new rider takes the course to the end of the stall: accept, supplier, verify. */
 async function nouveauCoursierPrend(hold: Hold, orderId: string, taskId: string, tag: string): Promise<void> {
   const code2 = await rider(hold, `rider-${tag}-2`);
@@ -462,7 +478,7 @@ describe('a course that ends before custody leaves its old code dead at custody'
     expect((await ledger(hold, O)).json['currentCustodian'] ?? null).toBeNull();
   }, 60_000);
 
-  it('take-back after the code was used at the stall: refused until the seal; after it, the re-arm comes to rest, his own spent code opens nothing, and the next course arms at once', async () => {
+  it('take-back after the code was used at the stall: refused until the seal, and after it too; once the desk retires the cancelled order, the re-arm comes to rest, his own spent code opens nothing, and the next course arms at once', async () => {
     const hold = both('use');
     const O = 'ord-prise-use';
     const RIDER = 'rider-prise-use';
@@ -477,18 +493,32 @@ describe('a course that ends before custody leaves its old code dead at custody'
     // Checked and not sealed, the course cannot be taken back: the parcel would have no road out.
     const tot = await ops(hold, '/ops/assignment/take-back', { command_id: 'pu-tb-tot', assignmentId: as, custodyNotBegun: true });
     expect(tot).toEqual({ status: 409, json: { ok: false, reason: 'pickup_verified_not_sealed', orderIds: [O] } });
-    // Once sealed, the founder's own assertion still decides (unchanged), and the ending re-arms over the used code.
+    // Once sealed, custody's word decides: the parcel is his, and the course stays his.
     expect((await appPorts(hold).custody.beginCustody({ commandId: id('b-pu'), orderId: O, custodySealId: held?.['codeScelle'] as string, sealPhotoRefs: [] }, code)).kind).toBe('recorded');
     const back = await ops(hold, '/ops/assignment/take-back', { command_id: 'pu-tb', assignmentId: as, custodyNotBegun: true });
-    expect(back.status, JSON.stringify(back.json)).toBe(200);
+    expect(back).toEqual({ status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [O] } });
+    // The road that still ends it: Shop+ cancels, the desk retires the order, and the ending re-arms over the used code.
+    await intake(hold, '/intake/funding', { orderId: O, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
+    const retire = await ops(hold, '/ops/order/retirer', { command_id: 'pu-ret', orderId: O });
+    expect(retire.json['status'], JSON.stringify(retire.json)).toBe('retire');
 
     // Custody refuses re-arming a used code for ever; the row must still come to rest.
-    const old = await codeDeLaCourseFinie(hold, O, as);
-    expect(old).toBe(held?.['codeVerification']);
+    await rangeeApresRetrait(hold, O);
+    const old = held?.['codeVerification'];
+    expect(typeof old, 'the code his phone held').toBe('string');
     // His own spent code, sent again once the course is no longer his: refused by name, nothing written.
     const avant = ((await ledger(hold, O)).json['entries'] as unknown[]).length;
     const vieux = await verifier(hold, code, O, old, 'pu-vieux');
     expect(vieux, 'his spent code opens nothing once the course is taken back').toEqual({ kind: 'refused', reason: 'rider_not_assigned' });
+    // …and the ending's re-arm came to rest at custody on a code other than the
+    // used one: custody's own log holds it under its id, so that id sent with
+    // the used code (on the test harness's road to the object) is other content.
+    const sonde = await objetCustody(hold.custody!, 'POST', '/secrets/arm', {
+      orderId: O, command_id: `arm-pickup-fin-${as}`, kind: 'pickup_verification_code', secret: old,
+    });
+    expect(sonde, 'the re-arm custody answered carried a fresh code').toEqual({
+      status: 409, text: expect.any(String), json: { ok: false, reason: 'command_id_reused_with_other_content' },
+    });
     expect(((await ledger(hold, O)).json['entries'] as unknown[]).length, 'nothing written by the repeat').toBe(avant);
     expect((await ledger(hold, O)).json['currentCustodian'], 'the sealed parcel stays his on the ledger').toBe(`courier:${RIDER}`);
 

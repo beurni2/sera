@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { deserialize, serialize } from 'node:v8';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -502,7 +503,7 @@ describe('a course given again reaches « Prochain passage à fixer »', () => {
     )).toMatchObject({ kind: 'recorded' });
     const refus = await porteCoursier(hold, '/rider/door/refusal', codeB, { orderId: O, command_id: 'passage-ref', reasonCode: 'honest_absence' });
     expect(refus.status, JSON.stringify(refus.json)).toBe(200);
-    const expire = await custodyOps(hold, '/ops/door/expire', { orderId: O, command_id: 'passage-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() });
+    const expire = await objetCustody(hold.custody!, 'POST', '/door/expire', { orderId: O, command_id: 'passage-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() });
     expect(expire.status, JSON.stringify(expire.json)).toBe(200);
     const parole = expire.json['outcome'] as Json;
     expect(parole, 'custody\'s word names its chain\'s task').toMatchObject({ family: 'reschedule', reasonCode: 'honest_absence', orderId: O, taskId: T1 });
@@ -744,7 +745,7 @@ describe('the rules that stay as they were', () => {
     )).toMatchObject({ kind: 'recorded' });
     const refus = await porteCoursier(hold, '/rider/door/refusal', code, { orderId: O, command_id: 'ref-rendue', reasonCode: 'insufficient_balance' });
     expect(refus.json, JSON.stringify(refus.json)).toMatchObject({ ok: true, kind: 'window_opened' });
-    const expire = await custodyOps(hold, '/ops/door/expire', { orderId: O, command_id: 'exp-rendue', at: new Date(Date.now() + 16 * 60_000).toISOString() });
+    const expire = await objetCustody(hold.custody!, 'POST', '/door/expire', { orderId: O, command_id: 'exp-rendue', at: new Date(Date.now() + 16 * 60_000).toISOString() });
     expect(expire.json['outcome'], JSON.stringify(expire.json)).toMatchObject({ family: 'return' });
 
     // The road home: the return opened on the new seal, the supplier confirms the rider's code, the two keys hand it over.

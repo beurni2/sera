@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ A BLANK SEAL NEVER BEGINS CUSTODY ═══
@@ -17,8 +18,9 @@ import { afterAll, describe, expect, it } from 'vitest';
  * (custody-do.ts, `isBoundedStr`). This file pins that refusal on the real
  * Worker, and asks custody's own ledger that nothing moved.
  *
- * It drives custody's begin route through the founder's ops door: the same
- * object route the rider's door reaches, the same `isBoundedStr` line.
+ * It drives custody's begin route founder-attested, on the test harness's
+ * road to the object: the same object route the rider's door reaches, the
+ * same `isBoundedStr` line.
  */
 
 const OPS = 'test-custody-ops-secret-sceau-vide';
@@ -66,14 +68,14 @@ async function hit(mf: Miniflare, method: string, path: string, body?: unknown):
 /** Opened, pickup code armed, pickup verified by RIDER — and NO seal armed,
  *  so a begin here is a first use: one call away from custody. */
 async function readyWithNoSealArmed(mf: Miniflare, orderId: string): Promise<void> {
-  expect((await hit(mf, 'POST', '/ops/order/open', {
+  expect((await objetCustody(mf, 'POST', '/order/open', {
     orderId, taskId: `task-${orderId}`, packageId: `pkg-${orderId}`,
     correlationId: `corr-${orderId}`, supplierId: SUPPLIER,
   })).status).toBe(200);
-  expect((await hit(mf, 'POST', '/ops/secrets/arm', {
+  expect((await objetCustody(mf, 'POST', '/secrets/arm', {
     orderId, command_id: `arm-pvc-${orderId}`, kind: 'pickup_verification_code', secret: PICKUP_CODE,
   })).status).toBe(200);
-  expect((await hit(mf, 'POST', '/ops/verification', {
+  expect((await objetCustody(mf, 'POST', '/verification', {
     orderId, command_id: `verify-${orderId}`, riderId: RIDER,
     presentedPickupCode: PICKUP_CODE, evidenceBundleId: `ev-${orderId}`,
     dwellSec: 150, checkResults: ALL_PASS, at: T,
@@ -81,7 +83,7 @@ async function readyWithNoSealArmed(mf: Miniflare, orderId: string): Promise<voi
 }
 
 const begin = (mf: Miniflare, orderId: string, custodySealId: string, commandId: string) =>
-  hit(mf, 'POST', '/ops/custody/begin', {
+  objetCustody(mf, 'POST', '/custody/begin', {
     orderId, command_id: commandId, riderId: RIDER,
     custodySealId, sealPhotoRefs: [`seal-photo-${orderId}.jpg`], at: T,
   });

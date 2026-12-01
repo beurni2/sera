@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterAll, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { httpCustodyActs } from '../../../apps/rider-app/src/net/custody-acts';
 
 /**
@@ -314,14 +315,17 @@ describe('the buyer\'s code locks after five wrong tries, unlocked by the founde
     await mf.dispose();
   }, TIMEOUT);
 
-  it('the founder\'s own ops-door drop counts on the same rule; a second lock cycle raises its own alert', async () => {
+  it('a founder-attested drop counts on the same rule; a second lock cycle raises its own alert', async () => {
     const seen: Seen = { shop: [], logistics: [] };
     const mf = boot(freshDir('ops'), seen);
     const O = 'ord-lock-ops';
     const RIGHT = 'DROP-LOCK-OPS';
     await opened(mf, O, RIGHT);
     await r1AtTheDoor(mf, O);
-    const opsDrop = (cid: string, code: string) => call(mf, 'POST', '/ops/delivery/drop', OPS, { orderId: O, command_id: cid, dropCode: code, at: T });
+    const opsDrop = async (cid: string, code: string) => {
+      const { status, json } = await objetCustody(mf, 'POST', '/delivery/drop', { orderId: O, command_id: cid, dropCode: code, at: T });
+      return { status, json };
+    };
     for (let i = 1; i <= 4; i += 1) expect((await opsDrop(`o-${i}`, `WRONG-O-${i}`)).json).toMatchObject({ reason: 'drop_code_refused' });
     expect(await opsDrop('o-5', 'WRONG-O-5')).toEqual({ status: 409, json: { ok: false, reason: 'drop_code_locked' } });
     expect(await opsDrop('o-right', RIGHT)).toEqual({ status: 409, json: { ok: false, reason: 'drop_code_locked' } });

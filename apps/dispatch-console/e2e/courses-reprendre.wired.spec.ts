@@ -19,8 +19,11 @@ import { expect, test } from '@playwright/test';
  *     sentence, 409 `not_active` once the course has already changed, 503
  *     `custody_unverifiable` when custody's word on the goods cannot be read,
  *     409 `pickup_verified_not_sealed` naming the order while the goods sit
- *     checked and unsealed, 200 `taken_back_by_dispatch` (the course then off
- *     the board and off its rider's manifest), 404 for an unknown one;
+ *     checked and unsealed, 409 `custody_begun` naming the order once its
+ *     parcel is with the rider (custody's word, read fresh at the tap — the
+ *     board shows it only after his app next reads, and the refusal writes
+ *     nothing the board would show), 200 `taken_back_by_dispatch` (the course
+ *     then off the board and off its rider's manifest), 404 for an unknown one;
  *   · the board — the Worker's own shape, manifests included.
  *
  * The four questions: did the tree survive the tap · is each lever present
@@ -54,6 +57,8 @@ interface Course {
   muet?: boolean;
   /** Its rider lets it go between the board read and the tap: back to waiting, no longer his. */
   change?: boolean;
+  /** Sealed at the stall since his app last read: custody says the parcel is his, the board's last word still has the stop at the stall. */
+  commencee?: boolean;
 }
 
 /**
@@ -119,6 +124,7 @@ function monde() {
     }
     if (c.muet === true) return { status: 503, json: { ok: false, reason: 'custody_unverifiable' } };
     if (c.verifie === true) return { status: 409, json: { ok: false, reason: 'pickup_verified_not_sealed', orderIds: [c.orderId] } };
+    if (c.commencee === true) return { status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [c.orderId] } };
     const assignment = {
       assignmentId: c.assignmentId, taskId: c.taskId, orderId: c.orderId, riderId: c.riderId,
       status: 'taken_back_by_dispatch', takenBackAt: '2026-11-30T10:00:00.000Z', takenBackBy: 'fondateur',
@@ -253,6 +259,32 @@ test('the take-back refused because the goods sit checked and unsealed, then bec
   await expect(row.locator('button.courses-reprendre')).toBeEnabled();
   await row.locator('button.courses-reprendre').click();
   await expect(desk.locator('.courses-reprise .courses-reprise-titre')).toHaveText('Reprendre cette course ?');
+});
+
+const COMMENCEE =
+  'Le coursier a déjà pris le colis chez le vendeur, la course reste donc avec lui. Si la cliente refuse le colis, il le ramène au vendeur. ' +
+  'Si la livraison est manquée, elle revient ici, dans « Prochain passage à fixer ». Si le colis est perdu, déclarez-le dans Boutik+, Opérations, « Colis perdu en route ».';
+
+test('« Reprendre » on a course whose parcel the rider already holds, before the board shows it: refused, the row stays, and it says the course stays his and where each ending goes', async ({ page }) => {
+  const m = monde();
+  m.courses.find((c) => c.orderId === 'ord-paye')!.commencee = true;
+  await brancher(page, m);
+  const desk = page.locator('.courses-desk');
+
+  await ligne(page, 'ord-paye').locator('button.courses-reprendre').click();
+  await desk.locator('.courses-reprise button.courses-reprise-non').click();
+
+  const row = ligne(page, 'ord-paye');
+  await expect(row.locator('.courses-notice')).toHaveText("La course n'a pas pu être reprise.");
+  await expect(row.locator('.courses-notice + .courses-notice-aide')).toHaveText(COMMENCEE);
+  expect(m.reprises).toEqual([expect.objectContaining({ assignmentId: 'as-paye', custodyNotBegun: true })]);
+  await expect(row).toHaveCount(1);
+  await expect(row.locator('.courses-row-etat')).toContainText('Boss');
+  await expect(desk.locator('.courses-reprise-faite')).toHaveCount(0);
+  await expect(desk.locator('.courses-reprise-deja')).toHaveCount(0);
+  await expect(desk.locator('.courses-row')).toHaveCount(4);
+  expect(m.retraits).toHaveLength(0);
+  await expect(page.getByRole('heading', { name: 'Courses du tableau' })).toBeVisible();
 });
 
 test('« Reprendre » on a course that had already changed: the door says so, the row reads as the board now has it, and the desk says it once — never a silent vanish', async ({ page }) => {

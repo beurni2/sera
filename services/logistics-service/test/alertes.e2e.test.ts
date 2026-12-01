@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 
@@ -187,14 +188,14 @@ function forgeInStoredCommands(dir: string, from: string, to: string): number {
   return forged;
 }
 
-/** A custody file opened, both codes armed, the pickup verified by the founder's door. */
+/** A custody file opened, both codes armed, the pickup verified founder-attested (the test harness's road to the object). */
 async function custodyVerified(custody: Miniflare, orderId: string, riderId: string): Promise<void> {
-  expect((await custodyOps(custody, '/ops/order/open', {
+  expect((await objetCustody(custody, 'POST', '/order/open', {
     orderId, taskId: `task-${orderId}`, packageId: `pkg-${orderId}`, correlationId: `corr-${orderId}`, supplierId: SUPPLIER,
   })).status).toBe(200);
-  expect((await custodyOps(custody, '/ops/secrets/arm', { orderId, command_id: `arm-p-${orderId}`, kind: 'pickup_verification_code', secret: `PICK-${orderId}` })).status).toBe(200);
-  expect((await custodyOps(custody, '/ops/secrets/arm', { orderId, command_id: `arm-d-${orderId}`, kind: 'buyer_drop_code', secret: `DROP-${orderId}` })).status).toBe(200);
-  const v = await custodyOps(custody, '/ops/verification', {
+  expect((await objetCustody(custody, 'POST', '/secrets/arm', { orderId, command_id: `arm-p-${orderId}`, kind: 'pickup_verification_code', secret: `PICK-${orderId}` })).status).toBe(200);
+  expect((await objetCustody(custody, 'POST', '/secrets/arm', { orderId, command_id: `arm-d-${orderId}`, kind: 'buyer_drop_code', secret: `DROP-${orderId}` })).status).toBe(200);
+  const v = await objetCustody(custody, 'POST', '/verification', {
     orderId, command_id: `v-${orderId}`, riderId, presentedPickupCode: `PICK-${orderId}`, checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: `ev-${orderId}`,
   });
   expect(v.status, v.text).toBe(200);
@@ -340,7 +341,7 @@ describe('custody’s two problems cross the real wire into the founder’s read
     const verify = await custodyOps(custody, `/ops/ledger/verify?orderId=${O}`);
     expect(verify.status).toBe(200);
     expect(verify.text).toBe('{"ok":false,"valid":true,"headMatches":false,"reason":"command_log_tampered"}');
-    const act = await custodyOps(custody, '/ops/custody/begin', { orderId: O, command_id: `b-${O}`, riderId: 'rider-AAAA-0001', custodySealId: 'SEAL-G', sealPhotoRefs: [] });
+    const act = await objetCustody(custody, 'POST', '/custody/begin', { orderId: O, command_id: `b-${O}`, riderId: 'rider-AAAA-0001', custodySealId: 'SEAL-G', sealPhotoRefs: [] });
     expect(act.status).toBe(409);
     expect(act.text).toBe('{"ok":false,"reason":"command_log_tampered"}');
     const last = Date.now();
@@ -377,16 +378,16 @@ describe('custody’s two problems cross the real wire into the founder’s read
     const bundle = (O: string) => ({ taskId: `task-${O}`, packageId: `pkg-${O}`, custodySealId: `SEAL-${O}`, artifacts: [], capturedAt: iso(0) });
     const scelle = async (O: string) => {
       await custodyVerified(custody, O, RIDER);
-      expect((await custodyOps(custody, '/ops/custody/begin', { orderId: O, command_id: `b-${O}`, riderId: RIDER, custodySealId: `SEAL-${O}`, sealPhotoRefs: [] })).status).toBe(200);
+      expect((await objetCustody(custody, 'POST', '/custody/begin', { orderId: O, command_id: `b-${O}`, riderId: RIDER, custodySealId: `SEAL-${O}`, sealPhotoRefs: [] })).status).toBe(200);
     };
 
     // U: a decision id already on record means the evidence is left with no decision.
     const U = 'ord-alerte-preuve-u';
     await scelle(U);
-    const deja = await custodyOps(custody, '/ops/delivery/decide', { orderId: U, command_id: 'auto-decide-e-u' });
+    const deja = await objetCustody(custody, 'POST', '/delivery/decide', { orderId: U, command_id: 'auto-decide-e-u' });
     expect(deja.json).toMatchObject({ ok: false, reason: 'validation_before_evidence' });
     const before = Date.now();
-    const ev = await custodyOps(custody, '/ops/delivery/evidence', { orderId: U, command_id: 'e-u', bundle: bundle(U) });
+    const ev = await objetCustody(custody, 'POST', '/delivery/evidence', { orderId: U, command_id: 'e-u', bundle: bundle(U) });
     const after = Date.now();
     expect(ev.json).toMatchObject({ ok: true, status: 'evidence_recorded' });
     const decisions = async (O: string) => ((await custodyOps(custody, `/ops/ledger?orderId=${O}`)).json['entries'] as Json[]).filter((e) => e['kind'] === 'validation_decision');
@@ -395,12 +396,12 @@ describe('custody’s two problems cross the real wire into the founder’s read
     // N: evidence decided at once, as every delivery is. D: decided by the founder inside the window.
     const N = 'ord-alerte-preuve-n';
     await scelle(N);
-    expect((await custodyOps(custody, '/ops/delivery/evidence', { orderId: N, command_id: 'e-n', bundle: bundle(N) })).status).toBe(200);
+    expect((await objetCustody(custody, 'POST', '/delivery/evidence', { orderId: N, command_id: 'e-n', bundle: bundle(N) })).status).toBe(200);
     const D = 'ord-alerte-preuve-d';
     await scelle(D);
-    expect((await custodyOps(custody, '/ops/delivery/decide', { orderId: D, command_id: 'auto-decide-e-d' })).status).toBe(409);
-    expect((await custodyOps(custody, '/ops/delivery/evidence', { orderId: D, command_id: 'e-d', bundle: bundle(D) })).status).toBe(200);
-    expect((await custodyOps(custody, '/ops/delivery/decide', { orderId: D, command_id: 'dec-d' })).json).toMatchObject({ ok: true, result: 'validated' });
+    expect((await objetCustody(custody, 'POST', '/delivery/decide', { orderId: D, command_id: 'auto-decide-e-d' })).status).toBe(409);
+    expect((await objetCustody(custody, 'POST', '/delivery/evidence', { orderId: D, command_id: 'e-d', bundle: bundle(D) })).status).toBe(200);
+    expect((await objetCustody(custody, 'POST', '/delivery/decide', { orderId: D, command_id: 'dec-d' })).json).toMatchObject({ ok: true, result: 'validated' });
 
     const id = `evidence_not_validated_aging:${U}`;
     const alerte = await attendreAlerte(logistics, id);

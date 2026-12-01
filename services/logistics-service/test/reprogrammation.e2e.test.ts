@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -18,7 +19,7 @@ import { httpCourses } from '../../../apps/dispatch-console/src/courses-port';
  * own ports drive the founder's and the rider's halves, so the whole passage
  * runs on the bytes wrangler deploys:
  *
- *   rider    ──/rider/door/refusal · /ops/door/expire──▶ custody   (reschedule)
+ *   rider    ──/rider/door/refusal─────────────────────▶ custody   (reschedule; the window ends on the harness's road)
  *   custody  ──/produce/reprogrammation────────────────▶ logistics (the 7th wire)
  *   console  ──GET /ops/board · POST /ops/reprogrammer─▶ logistics (next passage)
  *   rider    ──GET /rider/moi──────────────────────────▶ logistics (« 2e passage »)
@@ -130,15 +131,6 @@ async function riderCustody(mf: Miniflare, path: string, code: string, body: unk
   const res = await mf.dispatchFetch(`http://custody${path}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-  return { status: res.status, json: (await res.json()) as Json };
-}
-
-async function custodyOps(mf: Miniflare, path: string, body: unknown): Promise<{ status: number; json: Json }> {
-  const res = await mf.dispatchFetch(`http://custody${path}`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${CUSTODY_OPS}`, 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
   return { status: res.status, json: (await res.json()) as Json };
@@ -304,7 +296,7 @@ describe('REPROGRAMMATION-1 — the next passage crosses BOTH real Workers, the 
     // founder door sixteen minutes on (the one lever a test has on the clock).
     const refused = await riderCustody(custody, '/rider/door/refusal', code, { orderId: O, command_id: 'rp1-ref', reasonCode: 'honest_absence' });
     expect(refused.status, JSON.stringify(refused.json)).toBe(200);
-    const expired = await custodyOps(custody, '/ops/door/expire', { orderId: O, command_id: 'rp1-exp', at: plus16() });
+    const expired = await objetCustody(custody, 'POST', '/door/expire', { orderId: O, command_id: 'rp1-exp', at: plus16() });
     expect(expired.status, JSON.stringify(expired.json)).toBe(200);
     expect(expired.json['outcome']).toMatchObject({ family: 'reschedule', reasonCode: 'honest_absence' });
 
@@ -553,7 +545,7 @@ describe('REPROGRAMMATION-2 — the dispatcher sends a rescheduled course home, 
 
     // The ladder on the rider's door; the expiry by custody's clock; the wire.
     expect((await riderCustody(custody, '/rider/door/refusal', code, { orderId: O, command_id: 'rpr-ref', reasonCode: 'honest_absence' })).status).toBe(200);
-    const expired = await custodyOps(custody, '/ops/door/expire', { orderId: O, command_id: 'rpr-exp', at: plus16() });
+    const expired = await objetCustody(custody, 'POST', '/door/expire', { orderId: O, command_id: 'rpr-exp', at: plus16() });
     expect(expired.json['outcome']).toMatchObject({ family: 'reschedule', attempt: { number: 2 } });
     await attendre(() => desk(logistics).reprogrammations(), (a) => a.kind === 'ok' && a.value.length === 1, 'the reschedule never reached the console');
     expect(await custodian(custody, O)).toBe(`courier:${RIDER}`);
@@ -573,7 +565,7 @@ describe('REPROGRAMMATION-2 — the dispatcher sends a rescheduled course home, 
     // 2026-09-17), the rider still carries. Logistics: both lists clear, the
     // reschedule forgotten (no passage can be fixed over a package going
     // home), the course still live on the board, the rider still busy.
-    expect((await custodyOps(custody, '/ops/wires/reviver', { orderId: O })).json).toMatchObject({ ok: true, ladder: 'return' });
+    expect((await objetCustody(custody, 'POST', '/wires/reviver', { orderId: O })).json).toMatchObject({ ok: true, ladder: 'return' });
     expect(await custodian(custody, O)).toBe(`courier:${RIDER}`);
     expect(await desk(logistics).reprogrammations()).toEqual({ kind: 'ok', value: [] });
     expect(await desk(logistics).deuxiemesPassages()).toEqual({ kind: 'ok', value: [] });
@@ -638,7 +630,7 @@ describe('REPROGRAMMATION-2 — the dispatcher sends a rescheduled course home, 
     const { code: code2, taskId: T1 } = await courseConfiee(logistics, O2, RIDER2, 'rpr2');
     await jusquaLaPorte(custody, logistics, O2, code2, 'rpr2');
     expect((await riderCustody(custody, '/rider/door/refusal', code2, { orderId: O2, command_id: 'rpr2-ref', reasonCode: 'unusable_location' })).status).toBe(200);
-    expect((await custodyOps(custody, '/ops/door/expire', { orderId: O2, command_id: 'rpr2-exp', at: plus16() })).json['outcome']).toMatchObject({ family: 'reschedule' });
+    expect((await objetCustody(custody, 'POST', '/door/expire', { orderId: O2, command_id: 'rpr2-exp', at: plus16() })).json['outcome']).toMatchObject({ family: 'reschedule' });
     await attendre(() => desk(logistics).reprogrammations(), (a) => a.kind === 'ok' && a.value.some((r) => r.orderId === O2), 'the second reschedule never reached the console');
     const fixed = await desk(logistics).reprogrammer(O2, future, 'cmd-rpr2-fix');
     expect(fixed.kind, JSON.stringify(fixed)).toBe('ok');
@@ -671,7 +663,7 @@ describe('REPROGRAMMATION-2 — the dispatcher sends a rescheduled course home, 
     const { code, assignmentId, taskId: T1 } = await courseConfiee(logistics, O, RIDER, 'rps');
     const { drop } = await jusquaLaPorte(custody, logistics, O, code, 'rps');
     expect((await riderCustody(custody, '/rider/door/refusal', code, { orderId: O, command_id: 'rps-ref', reasonCode: 'honest_absence' })).status).toBe(200);
-    expect((await custodyOps(custody, '/ops/door/expire', { orderId: O, command_id: 'rps-exp', at: plus16() })).json['outcome']).toMatchObject({ family: 'reschedule' });
+    expect((await objetCustody(custody, 'POST', '/door/expire', { orderId: O, command_id: 'rps-exp', at: plus16() })).json['outcome']).toMatchObject({ family: 'reschedule' });
     await attendre(() => desk(logistics).reprogrammations(), (a) => a.kind === 'ok' && a.value.length === 1, 'the reschedule never reached the console');
 
     // THE REVIVER: the founder's board read (the desk's own reads above)
@@ -684,7 +676,7 @@ describe('REPROGRAMMATION-2 — the dispatcher sends a rescheduled course home, 
     await ops(logistics, '/ops/board');
     expect(hold.custodyCalls.filter((c) => c.path === '/produce/wires/reviver')).toHaveLength(1);
     // Custody's own word on what the reviver found: the row was there, delivered.
-    expect((await custodyOps(custody, '/ops/wires/reviver', { orderId: O })).json).toEqual({ ok: true, ladder: 'reschedule', reprogrammation: 'delivered' });
+    expect((await objetCustody(custody, 'POST', '/wires/reviver', { orderId: O })).json).toEqual({ ok: true, ladder: 'reschedule', reprogrammation: 'delivered' });
 
     // THE BUYER REAPPEARS. The rider's tap on « Le client est là » (walked in
     // rendu-retour) leads to this act: the ordinary drop, the SAME course.

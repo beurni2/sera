@@ -332,7 +332,7 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     expect((await acts.endShift(code)).ok).toBe(true);
   }, 60_000);
 
-  it('the doors refuse by name (nothing carried · unknown rider · malformed) — and a course the desk took back over a sealed package CANNOT leave the inventory: the package stays his, with no stop, and still blocks the end of service', async () => {
+  it('the doors refuse by name (nothing carried · unknown rider · malformed) — a sealed course is not taken back: refused by name, it stays his; and once the desk retires it, the package CANNOT leave the inventory: it stays his, with no stop, and still blocks the end of service', async () => {
     const hold: Hold = { custodyCalls: [] };
     spawnLogistics(hold);
     spawnCustody(hold);
@@ -352,10 +352,17 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     // …and the wrong key is the one 401.
     expect(await desk(logistics, 'wrong').autoriserFinDeService(RIDER, { kind: 'reassignment', ref: 'x' }, 'cmd-fs-2e')).toEqual({ kind: 'bad_key' });
 
-    // Custody is his; the desk takes the course back on a FALSE assertion.
+    // Custody is his; the desk asks to take the course back on a FALSE assertion: custody's word refuses it.
     await custodyAuCoursier(custody, logistics, O, code, 'm2');
-    const takenBack = await ops(logistics, '/ops/assignment/take-back', { command_id: 'm2-tb', assignmentId, custodyNotBegun: true });
-    expect(takenBack['ok'], JSON.stringify(takenBack)).toBe(true);
+    const sessionAvant = (await moi(logistics, code))['assignment'];
+    const takenBack = await opsRaw(logistics, '/ops/assignment/take-back', { command_id: 'm2-tb', assignmentId, custodyNotBegun: true });
+    expect(takenBack).toEqual({ status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [O] } });
+    expect((await moi(logistics, code))['assignment']).toEqual(sessionAvant);
+    expect(await custodian(custody, O)).toBe(`courier:${RIDER}`);
+
+    // The road that still ends it: Shop+ cancels, and the desk retires the order (the book forgets the course).
+    await intake(logistics, '/intake/funding', { orderId: O, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
+    expect((await ops(logistics, '/ops/order/retirer', { command_id: 'm2-ret', orderId: O }))['status']).toBe('retire');
     expect((await moi(logistics, code))['assignment']).toBeNull();
     // THE LEDGER WINS: the package is still on his manifest, with no stop, and the manifest is not closed.
     const m = (await moi(logistics, code))['manifest'] as Json;

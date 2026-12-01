@@ -1,5 +1,5 @@
 import { boardCourses, codesBloquesRows, type CodesBloques, type CourseRow } from './courses';
-import { aReprogrammerRows, enDeuxiemePassageRows, type DeuxiemePassageRow, type ReprogRow } from './reprogrammation';
+import { aReprogrammerRows, enDeuxiemePassageRows, renvoiColisOf, type DeuxiemePassageRow, type RenvoiColis, type ReprogRow } from './reprogrammation';
 import { logisticsBase, type OpsAnswer } from './rider-codes-port';
 
 /**
@@ -61,8 +61,9 @@ export interface CoursesPort {
   /** Send a rescheduled package home. The door relays to custody FIRST and
    *  answers only on custody's word; the instant it answers is custody's.
    *  A 200 that names no instant is reported as a refusal — the rider's phone
-   *  would not have turned, and the desk must not say it did. */
-  renvoyer(orderId: string, commandId: string): Promise<OpsAnswer<{ readonly decideAt: string }>>;
+   *  would not have turned, and the desk must not say it did. On a package
+   *  the answer also says what became of each article (`colis`). */
+  renvoyer(orderId: string, commandId: string): Promise<OpsAnswer<{ readonly decideAt: string; readonly colis?: RenvoiColis }>>;
   /**
    * MANIFESTE-1 — the riders' manifests off the board (SE3.1) and the
    * pending end-shift exceptions (SE3.2), one read.
@@ -149,9 +150,11 @@ function remiseStatusOf(body: unknown): { readonly status: 'debloque' | 'pas_blo
   return status === 'debloque' || status === 'pas_bloque' ? { status } : null;
 }
 
-function decideAtOf(body: unknown): { decideAt: string } | null {
+function decideAtOf(body: unknown): { decideAt: string; colis?: RenvoiColis } | null {
   const decideAt = body !== null && typeof body === 'object' ? (body as Record<string, unknown>)['decideAt'] : null;
-  return typeof decideAt === 'string' && decideAt !== '' ? { decideAt } : null;
+  if (typeof decideAt !== 'string' || decideAt === '') return null;
+  const colis = renvoiColisOf(body);
+  return colis === null ? { decideAt } : { decideAt, colis };
 }
 
 function repriseOf(body: unknown): { readonly status: 'taken_back_by_dispatch' } | null {
@@ -238,7 +241,7 @@ export function httpCourses(
       return { kind: 'ok', value: answer.value };
     },
     deuxiemesPassages: () => call('/ops/board', { method: 'GET' }, enDeuxiemePassageRows),
-    async renvoyer(orderId: string, commandId: string): Promise<OpsAnswer<{ readonly decideAt: string }>> {
+    async renvoyer(orderId: string, commandId: string): Promise<OpsAnswer<{ readonly decideAt: string; readonly colis?: RenvoiColis }>> {
       const answer = await call(
         '/ops/retour/decider',
         { method: 'POST', body: JSON.stringify({ command_id: commandId, orderId }) },

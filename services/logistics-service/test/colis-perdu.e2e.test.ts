@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { PackageLostEventSchema } from '@platform/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
+import { objetCustody } from './objet-custody';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -324,10 +325,10 @@ describe('the founder declares a parcel lost on the road — both real Workers',
     for (const o of [A, B]) expect(await custodian(custody, o), o).toBe(`courier:${RIDER}`);
 
     // Today's only claim door is fenced to a return: refused by name.
-    const fenced = await custodyOps(custody, '/return/claim', {
+    const fenced = await objetCustody(custody, 'POST', '/return/claim', {
       orderId: A, command_id: 'claim-today', claim: { orderId: A, cause: 'sera_loss', amount: 12_000, evidenceBundleId: `ev-${A}`, state: 'opened' },
     });
-    expect(fenced).toEqual({ status: 409, json: { ok: false, reason: 'return_not_open' } });
+    expect({ status: fenced.status, json: fenced.json }).toEqual({ status: 409, json: { ok: false, reason: 'return_not_open' } });
     // The course is on the rider's name and he cannot end his shift.
     expect(await moi(logistics, code)).toMatchObject({ assignmentId });
     expect((await appPorts(logistics).acts.endShift(code)).ok).toBe(false);
@@ -437,7 +438,7 @@ describe('the founder declares a parcel lost on the road — both real Workers',
     const callsBefore = shop.calls.length;
 
     const answer = await perdu(logistics, { command_id: 'perdu-livre', orderId: A, montants: [{ orderId: A, amount: 4_000 }, { orderId: B, amount: 6_000 }] });
-    expect(answer).toEqual({ status: 409, json: { ok: false, reason: 'pas_chez_le_livreur' } });
+    expect(answer).toEqual({ status: 409, json: { ok: false, reason: 'pas_chez_le_livreur', orderIds: [B] } });
     // The second article is with the buyer: the first, still in the rider's
     // bag, must not have moved either.
     expect(await custodian(custody, A)).toBe(`courier:${RIDER}`);
@@ -459,7 +460,7 @@ describe('the founder declares a parcel lost on the road — both real Workers',
       orderId: O, command_id: `e-${O}`, bundle: { taskId: chain['task_id'], packageId: chain['package_id'], custodySealId: codeScelle, artifacts: [], capturedAt: T },
     })).status).toBe(200);
     expect((await riderCustody(custody, '/rider/door/refusal', code, { orderId: O, command_id: 'pr-ref', reasonCode: 'insufficient_balance' })).json).toMatchObject({ ok: true, kind: 'window_opened' });
-    const expired = await custodyOps(custody, '/door/expire', { orderId: O, command_id: 'pr-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() });
+    const expired = await objetCustody(custody, 'POST', '/door/expire', { orderId: O, command_id: 'pr-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() });
     expect(expired.json['outcome']).toMatchObject({ family: 'return' });
     const scelleRetour = (await attendre(() => moi(logistics, code), (a) => typeof a?.['codeScelleRetour'] === 'string', 'no return seal'))!['codeScelleRetour'] as string;
     expect((await riderCustody(custody, '/rider/return/open', code, { orderId: O, command_id: 'pr-ret', returnSealId: scelleRetour })).json).toMatchObject({ ok: true, kind: 'return_opened' });
@@ -501,6 +502,39 @@ describe('the founder declares a parcel lost on the road — both real Workers',
     await attendre(async () => shop.accepted.length, (n) => n === 2, 'package.lost.v1 for the second article never reached Shop+');
     await new Promise((r) => setTimeout(r, 1_000));
     expect(shop.accepted.map((e) => (e['payload'] as Json)['orderId']).sort()).toEqual([A, B]);
+  }, 60_000);
+
+  it('custody fails on the second article after declaring the first: the board read again shows the first settled lost and the second still held; a fresh declaration of the second alone declares it — one claim at its typed amount — closes the course and frees the rider', async () => {
+    const A = 'ord-perdu-part-a';
+    const B = 'ord-perdu-part-b';
+    const RIDER = 'rider-perdu-part';
+    const { logistics, custody, hold } = both([A, B]);
+    const { code, assignmentId } = await colisConfie(logistics, [A, B], RIDER, 'pp');
+    await prisEnCharge(custody, logistics, [A, B], code);
+    hold.failRelayOnceFor = B;
+    expect(await perdu(logistics, { command_id: 'perdu-part-1', orderId: A, montants: [{ orderId: A, amount: 3_000 }, { orderId: B, amount: 4_000 }] }))
+      .toEqual({ status: 503, json: { ok: false, reason: 'custody_unreachable' } });
+    expect(await custodian(custody, A)).toBe('lost:sera');
+    expect(await custodian(custody, B)).toBe(`courier:${RIDER}`);
+
+    // The board, read again: the first article is settled lost on the course, the second is still held, the course is still his.
+    const colis = (((await ops(logistics, '/ops/board')).json['board'] as Json)['colisEnCourse'] as Record<string, Json>)[assignmentId];
+    expect(colis).toMatchObject({ orderIds: [A, B], reglement: { [A]: 'perdue' } });
+    expect(colis?.['reglement']).not.toHaveProperty(B);
+    expect(await moi(logistics, code)).toMatchObject({ assignmentId });
+
+    // A fresh declaration names the second article alone, at the amount he types now.
+    const relaisAvant = hold.relays.length;
+    expect(await perdu(logistics, { command_id: 'perdu-part-2', orderId: A, montants: [{ orderId: B, amount: 4_500 }] }))
+      .toEqual({ status: 200, json: { ok: true, status: 'declare' } });
+    expect(hold.relays.slice(relaisAvant), 'only the article still held is told').toEqual([B]);
+    expect(await custodian(custody, B)).toBe('lost:sera');
+    expect(await claims(custody, A)).toEqual([{ orderId: A, cause: 'sera_loss', amount: 3_000, evidenceBundleId: `ev-${A}`, state: 'opened' }]);
+    expect(await claims(custody, B)).toEqual([{ orderId: B, cause: 'sera_loss', amount: 4_500, evidenceBundleId: `ev-${B}`, state: 'opened' }]);
+    // The course is closed and the rider is free.
+    expect(await moi(logistics, code)).toBeNull();
+    expect(JSON.stringify((await ops(logistics, '/ops/board')).json).includes(assignmentId), 'the lost course is off the live board').toBe(false);
+    expect((await appPorts(logistics).acts.endShift(code)).ok).toBe(true);
   }, 60_000);
 
   it('the same declaration sent twice at once: both answered 200, one claim and one event per order', async () => {

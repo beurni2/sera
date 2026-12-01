@@ -122,6 +122,7 @@ import {
   fixationFaite,
   raisonKey,
   refusKey,
+  renvoiArticles,
   renvoiEchoue,
   renvoiFait,
   renvoiRefusKey,
@@ -129,6 +130,7 @@ import {
   saisieKey,
   type FenetreSaisie,
   type FixationUi,
+  type RenvoiColis,
   type RenvoiUi,
   type ReprogRead,
 } from './reprogrammation';
@@ -574,6 +576,8 @@ style.textContent = `
     font-weight: ${typo.scale.label.wght}; letter-spacing: var(--ls-label); text-transform: uppercase;
   }
   .reprog-row-depuis { margin: 0; font-size: var(--type-label); color: var(--muted); }
+  .reprog-row-pourquoi { margin: 0; font-size: var(--type-body); color: var(--ink); }
+  .reprog-fait-article { margin: 0; color: var(--ink); padding: 0 var(--space-sm) 0 var(--space-lg); font-size: var(--type-body); }
   .reprog-form { display: flex; gap: var(--space-sm); align-items: center; flex-wrap: wrap; padding-top: var(--space-xs); }
   .reprog-champ { display: flex; gap: var(--space-xs); align-items: center; color: var(--muted); font-size: var(--type-label); font-weight: ${typo.scale.label.wght}; letter-spacing: var(--ls-label); text-transform: uppercase; }
   .reprog-desk input {
@@ -1960,6 +1964,9 @@ if (app) {
   let reprogRead: ReprogRead = { kind: 'loading' };
   let fixation: FixationUi = FIXATION_IDLE;
   let renvoi: RenvoiUi = RENVOI_IDLE;
+  /** What became of each article of a package sent home, by the order he
+   *  pressed — the decider's own word, shown under the decision. */
+  const renvoisColis = new Map<string, RenvoiColis>();
   /** What he typed, per course — kept across renders so a refusal never
    *  wipes the day he chose. */
   const saisies = new Map<string, FenetreSaisie>();
@@ -2001,6 +2008,8 @@ if (app) {
       return;
     }
     if (answer.kind === 'ok') {
+      if (answer.value.colis === undefined) renvoisColis.delete(orderId);
+      else renvoisColis.set(orderId, answer.value.colis);
       renvoi = renvoiFait(renvoi, orderId, answer.value.decideAt);
       renderReprog();
       await refreshReprog();
@@ -2111,7 +2120,13 @@ if (app) {
       reprogSection.appendChild(line('reprog-fait', `${orderId} — ${t('reprog.fait')} ${fenetreLisible(fenetre)}. ${t('reprog.fait_aide')}`));
     }
     for (const orderId of Object.keys(renvoi.faits)) {
-      reprogSection.appendChild(line('reprog-fait', `${orderId} — ${t('reprog.renvoi_fait')}`));
+      const colis = renvoisColis.get(orderId);
+      reprogSection.appendChild(line('reprog-fait', `${orderId} — ${t(colis === undefined ? 'reprog.renvoi_fait' : 'reprog.renvoi_fait_colis')}`));
+      // On a package, each article in its own line: what went home, then
+      // what had already ended and how.
+      for (const article of colis === undefined ? [] : renvoiArticles(colis)) {
+        reprogSection.appendChild(line('reprog-fait-article', `${article.orderId} — ${t(article.key)}`));
+      }
     }
 
     const view = reprogView(reprogRead);
@@ -2128,6 +2143,14 @@ if (app) {
           ? t(raisonKey(course.reasonCode))
           : `${t(raisonKey(course.reasonCode))} · ${t('reprog.colis_avec')} ${course.riderName}`;
         row.append(line('reprog-row-order', course.orderId), line('reprog-row-etat', etat));
+        if (course.retourSeul === true) {
+          // Part of the package already rides home: home is the only road
+          // left, so no window to fix — one line says why, then the lever.
+          row.appendChild(line('reprog-row-pourquoi', t('reprog.colis_retour_seul')));
+          leverRenvoi(row, course.orderId);
+          reprogSection.appendChild(row);
+          continue;
+        }
         const depuis = new Date(course.recordedAt);
         if (!Number.isNaN(depuis.getTime())) {
           row.appendChild(line('reprog-row-depuis', `${t('reprog.depuis')} ${depuis.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${hhmm(course.recordedAt)}`));
