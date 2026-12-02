@@ -1482,6 +1482,18 @@
     "screenClass": "instruction"
   },
   {
+    "key": "delivery.code_pas_encore",
+    "fr": "Séra n'a pas encore reçu le code de la cliente.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "delivery.code_pas_encore_hint",
+    "fr": "Séra ne peut pas encore le vérifier. Gardez le colis, attendez un moment, puis tapez le même code.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
     "key": "delivery.code_bloque",
     "fr": "Le code est bloqué.",
     "register": "money",
@@ -1652,6 +1664,18 @@
   {
     "key": "verify.code_manquant_hint",
     "fr": "Dès que le fournisseur confirme le ramassage, vous pouvez envoyer. Réessayez dans un instant.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "verify.code_pas_encore",
+    "fr": "Séra n'a pas encore reçu le code de cette course.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "verify.code_pas_encore_hint",
+    "fr": "Rien n'est perdu. Attendez un moment, puis appuyez encore sur « Envoyer la vérification ».",
     "register": "neutral",
     "screenClass": "instruction"
   },

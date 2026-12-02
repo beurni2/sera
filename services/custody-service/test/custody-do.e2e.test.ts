@@ -668,7 +668,7 @@ describe('every route refuses a body that names another order', () => {
         checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-n', at: T,
       });
       expect(use.status).toBe(409);
-      expect(use.json).toMatchObject({ reason: 'pickup_code_refused', detail: 'secret_unknown' });
+      expect(use.json).toMatchObject({ reason: 'pickup_code_not_yet', detail: 'secret_unknown' });
     }
   });
 

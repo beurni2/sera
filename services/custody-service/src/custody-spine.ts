@@ -49,6 +49,8 @@ export type SpineRefusal =
   | 'offline_never_final'
   | 'not_validated'
   | 'drop_code_refused'
+  /** Her code has not reached custody yet: a waiting truth, never a strike. */
+  | 'drop_code_not_yet'
   /** The fifth wrong buyer's code since the last unlock (founder, 2026-11-26). */
   | 'drop_code_locked'
   | 'validation_before_evidence'
@@ -271,6 +273,11 @@ export class CustodySpine {
     if (outcome.kind === 'invalid') return outcome;
     const code = this.secrets.consume('pickup_verification_code', input.orderId, presentedPickupCode, at);
     if (!code.ok) {
+      // Not armed yet: logistics' arm has not landed, and the same check
+      // works once it does. Nothing was consumed either way.
+      if (code.reason === 'secret_unknown') {
+        return { kind: 'invalid' as const, reason: 'pickup_code_not_yet' as const, detail: code.reason };
+      }
       return { kind: 'invalid' as const, reason: 'pickup_code_refused' as const, detail: code.reason };
     }
     const attempt = 1;
@@ -638,6 +645,8 @@ export class CustodySpine {
           return { ok: false, reason: 'drop_code_locked' };
         }
       }
+      // Not armed yet: the same code works the moment Shop+'s arm lands.
+      if (code.reason === 'secret_unknown') return { ok: false, reason: 'drop_code_not_yet' };
       return { ok: false, reason: 'drop_code_refused' };
     }
     const transition = this.ledger.append({
