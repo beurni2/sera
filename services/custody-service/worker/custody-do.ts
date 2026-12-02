@@ -169,6 +169,9 @@ export interface CustodyObjectEnv {
   /** A SHORTER proof window for tests only (`fenetrePreuveMs`); set by no
    *  wrangler.toml, so the deployed Worker keeps the policy's 30 minutes. */
   readonly EVIDENCE_AGING_MS?: string;
+  /** A SHORTER « not delivered » window for tests only (`fenetreMessageMs`);
+   *  set by no wrangler.toml, so the deployed Worker keeps its hour. */
+  readonly MESSAGE_NOT_DELIVERED_MS?: string;
 }
 
 /**
@@ -181,6 +184,8 @@ interface EligibilityOutbox {
   status: 'pending' | 'delivered' | 'unsendable_no_config';
   attempts: number;
   event: unknown;
+  /** When the first send was tried (epoch ms) — the founder's hour counts from it. */
+  firstTriedAt?: number;
 }
 const ELIGIBILITY_OUTBOX_KEY = 'custody:eligibility-outbox:v1';
 
@@ -201,6 +206,7 @@ interface RefusOutbox {
   status: 'pending' | 'delivered' | 'unsendable_no_config';
   attempts: number;
   event: unknown;
+  firstTriedAt?: number;
 }
 const REFUS_OUTBOX_KEY = 'custody:refus-outbox:v1';
 
@@ -232,6 +238,7 @@ interface TransitOutboxRow {
   status: 'pending' | 'delivered' | 'unsendable_no_config';
   attempts: number;
   body: { orderId: string; stage: 'en_route' | 'arrivee'; asOf: string };
+  firstTriedAt?: number;
 }
 type TransitOutbox = Partial<Record<'en_route' | 'arrivee', TransitOutboxRow>>;
 const TRANSIT_OUTBOX_KEY = 'custody:transit-outbox:v1';
@@ -299,6 +306,7 @@ interface LostOutbox {
   status: 'pending' | 'delivered' | 'unsendable_no_config';
   attempts: number;
   event: unknown;
+  firstTriedAt?: number;
 }
 const LOST_OUTBOX_KEY = 'custody:lost-outbox:v1';
 
@@ -357,12 +365,46 @@ export function fenetrePreuveMs(raw: string | undefined): number {
   return Number.isSafeInteger(n) && n > 0 && n <= policy ? n : policy;
 }
 
-/** One alert, one id per order and problem: a resend is the same alert at logistics. */
-function alerteEvent(scenario: OpsObservation['scenario'], orderId: string, correlationId: string, at: string, payload: Record<string, unknown>): PlatformEvent {
+/**
+ * A message to Shop+ still not delivered an hour after its first try is told
+ * to the founder ONCE, per order and per message, on the detectors' wire
+ * (Execution Contract §6: « settlement is eligible but not submitted »). The
+ * hour is E2's « past 60min » and logistics' own `PRET_SANS_COURSE_MS`. The
+ * `message` word names the custody book, from this closed list only; the
+ * alert carries no amount, no person and no code, and moves nothing: the
+ * message keeps its own row, attempts and backoff.
+ */
+const MESSAGE_NON_LIVRE_MS = 60 * 60_000;
+const LIVRES_SHOP: readonly (readonly [message: 'livraison' | 'refus' | 'transit' | 'perdu', key: string])[] = [
+  ['livraison', ELIGIBILITY_OUTBOX_KEY],
+  ['refus', REFUS_OUTBOX_KEY],
+  ['transit', TRANSIT_OUTBOX_KEY],
+  ['perdu', LOST_OUTBOX_KEY],
+];
+const alerteMessageKey = (message: string): string => `custody:alerte-message-${message}-outbox:v1`;
+
+/** The « not delivered » window: the hour, or a SHORTER value a test sets
+ *  (`MESSAGE_NOT_DELIVERED_MS`) — it can shrink for a test, never loosen. */
+export function fenetreMessageMs(raw: string | undefined): number {
+  const n = Number(raw ?? '');
+  return Number.isSafeInteger(n) && n > 0 && n <= MESSAGE_NON_LIVRE_MS ? n : MESSAGE_NON_LIVRE_MS;
+}
+
+/**
+ * How long one send to another app may take before it counts as one failed
+ * try — Shop+'s own flusher and Boutik+'s readiness call keep the same ten
+ * seconds. Every send leaves from the one alarm pass, so a receiver that
+ * never answers must not hold the order's other messages.
+ */
+const ENVOI_LIMITE_MS = 10_000;
+
+/** One alert, one id per order and problem (and per message, for a message
+ *  not delivered): a resend is the same alert at logistics. */
+function alerteEvent(scenario: OpsObservation['scenario'] | 'message_not_delivered', orderId: string, correlationId: string, at: string, payload: Record<string, unknown>): PlatformEvent {
   return PlatformEventSchema.parse({
     name: 'reconciliation.alert.v1',
     envelope: {
-      command_id: `alerte-${scenario}-${orderId}`,
+      command_id: scenario === 'message_not_delivered' ? `alerte-${scenario}-${orderId}-${String(payload['message'])}` : `alerte-${scenario}-${orderId}`,
       correlation_id: correlationId,
       aggregateVersion: 0,
       actor: 'custody-service:ops-monitor',
@@ -1372,6 +1414,33 @@ export class CustodyDO {
     return heal;
   }
 
+  /**
+   * The arrival message, healed on wake like the two wires above. Her code
+   * page opens on the rider's arrival fact (founder ruling, VRAI-ROUTE), and
+   * Shop+ hears that fact only through this row. So a file whose book holds
+   * the arrival and whose outbox holds no `arrivee` row gets the row rebuilt,
+   * at the book's own instant, by any touch of the file: the rider's re-tap,
+   * a later act, logistics' `/wires/reviver`. It never writes an arrival the
+   * book does not hold, and never touches a row that exists, whatever its
+   * state. The row is written whatever the alarm holds; only the wake waits
+   * for a free slot — a wake already standing flushes it.
+   */
+  private async healArriveeWire(): Promise<'armed' | 'present' | 'not_due'> {
+    if (this.chain === null) return 'not_due';
+    const arrivedAt = (await this.state.storage.get<TransitRecord>(TRANSIT_KEY))?.arrivedAt;
+    if (arrivedAt === undefined) return 'not_due';
+    const outbox = (await this.state.storage.get<TransitOutbox>(TRANSIT_OUTBOX_KEY)) ?? {};
+    if (outbox.arrivee !== undefined) return 'present';
+    await this.state.storage.put(TRANSIT_OUTBOX_KEY, {
+      ...outbox,
+      arrivee: { status: 'pending', attempts: 0, body: { orderId: this.chain.order_id, stage: 'arrivee', asOf: arrivedAt } },
+    } satisfies TransitOutbox);
+    if (await this.reveilLibre()) {
+      await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+    }
+    return 'armed';
+  }
+
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname.startsWith(PREFIXE_RESTAURATION)) return repondreRestauration(this.state, request);
     await this.ensureLoaded();
@@ -1459,15 +1528,18 @@ export class CustodyDO {
     // next wake is the earliest of the wires' own backoff (today's, unchanged)
     // and the detectors' own; with no detector row it is today's exactly.
     await this.veillerPreuve();
+    const heureMessage = await this.veillerMessages();
     let alertes = Math.max(
       await this.flushLogisticsWire(ALERTE_GARDE_KEY, '/produce/alerte'),
       await this.flushLogisticsWire(ALERTE_PREUVE_KEY, '/produce/alerte'),
     );
     for (const [key] of ALERTES_PORTE_PAYEE) alertes = Math.max(alertes, await this.flushLogisticsWire(key, '/produce/alerte'));
+    for (const [message] of LIVRES_SHOP) alertes = Math.max(alertes, await this.flushLogisticsWire(alerteMessageKey(message), '/produce/alerte'));
     const veille = await this.state.storage.get<VeillePreuve>(VEILLE_PREUVE_KEY);
     const detecteur = Math.min(
       alertes > 0 ? Date.now() + Math.min(30_000 * 2 ** Math.min(alertes, 7), 3_600_000) : Infinity,
       veille !== undefined && veille.close !== true ? veille.due : Infinity,
+      heureMessage,
     );
     if (attempts > 0) {
       const backoffMs = Math.min(30_000 * 2 ** Math.min(attempts, 7), 3_600_000);
@@ -1556,6 +1628,44 @@ export class CustodyDO {
   }
 
   /**
+   * The founder's hour on each message to Shop+. A book whose message is
+   * still not delivered (pending, or resting with nothing configured) once
+   * its window has run from its first try gets its ONE alert row, written
+   * only if absent — one per order and message, whatever its stages or
+   * retries do after. A message never tried has no hour yet. Returns the
+   * next window still to run, for the alarm. The message's own row is only
+   * read: the alert repairs, retries and decides nothing.
+   */
+  private async veillerMessages(): Promise<number> {
+    const fenetre = fenetreMessageMs(this.env.MESSAGE_NOT_DELIVERED_MS);
+    const now = Date.now();
+    let prochaine = Infinity;
+    for (const [message, key] of LIVRES_SHOP) {
+      const stored = await this.state.storage.get<EligibilityOutbox | TransitOutbox>(key);
+      if (stored === undefined) continue;
+      const rows: { status: string; firstTriedAt?: number }[] =
+        key === TRANSIT_OUTBOX_KEY ? Object.values(stored as TransitOutbox) : [stored as EligibilityOutbox];
+      const essais = rows.filter((r) => r.status !== 'delivered' && r.firstTriedAt !== undefined).map((r) => r.firstTriedAt!);
+      if (essais.length === 0) continue;
+      const alerteKey = alerteMessageKey(message);
+      if ((await this.state.storage.get(alerteKey)) !== undefined) continue;
+      const due = Math.min(...essais) + fenetre;
+      if (due > now) {
+        prochaine = Math.min(prochaine, due);
+        continue;
+      }
+      const chain = await this.state.storage.get<OrderChain>(CHAIN_KEY);
+      if (chain === undefined) continue;
+      await this.state.storage.put(alerteKey, {
+        status: 'pending',
+        attempts: 0,
+        body: alerteEvent('message_not_delivered', chain.order_id, chain.correlation_id, new Date(now).toISOString(), { message }),
+      } satisfies AlerteOutbox);
+    }
+    return prochaine;
+  }
+
+  /**
    * The impossible-custody row, written once per order: the first sight of a
    * file that cannot vouch for itself raises it, and every later one finds it
    * already there. Package and task are named only from a chain that names
@@ -1594,6 +1704,7 @@ export class CustodyDO {
     }
     let delivered = false;
     let panne: Panne = { reason: 'no_answer' };
+    const firstTriedAt = outbox.firstTriedAt ?? Date.now();
     // MESSAGES-PARTAGES-1 — checked against its canon shape before it leaves;
     // the stored event itself is what is sent.
     if (!DeliveryValidatedEventSchema.safeParse(outbox.event).success) {
@@ -1606,6 +1717,7 @@ export class CustodyDO {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
           body: JSON.stringify(outbox.event),
+          signal: AbortSignal.timeout(ENVOI_LIMITE_MS),
         }));
         delivered = res.ok;
         panne = panneDe(res);
@@ -1619,12 +1731,14 @@ export class CustodyDO {
         ...outbox,
         status: 'delivered',
         attempts,
+        firstTriedAt,
       } satisfies EligibilityOutbox);
       return 0;
     }
     await this.state.storage.put(ELIGIBILITY_OUTBOX_KEY, {
       ...outbox,
       attempts,
+      firstTriedAt,
     } satisfies EligibilityOutbox);
     await this.nonLivre(ELIGIBILITY_OUTBOX_KEY, attempts, panne);
     return attempts;
@@ -1648,6 +1762,7 @@ export class CustodyDO {
     }
     let delivered = false;
     let panne: Panne = { reason: 'no_answer' };
+    const firstTriedAt = outbox.firstTriedAt ?? Date.now();
     // MESSAGES-PARTAGES-1 — the same send check as the eligibility wire.
     if (!DeliveryRefusedEventSchema.safeParse(outbox.event).success) {
       panne = { reason: 'shape_refused' };
@@ -1657,6 +1772,7 @@ export class CustodyDO {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
           body: JSON.stringify(outbox.event),
+          signal: AbortSignal.timeout(ENVOI_LIMITE_MS),
         }));
         delivered = res.ok;
         panne = panneDe(res);
@@ -1670,12 +1786,14 @@ export class CustodyDO {
         ...outbox,
         status: 'delivered',
         attempts,
+        firstTriedAt,
       } satisfies RefusOutbox);
       return 0;
     }
     await this.state.storage.put(REFUS_OUTBOX_KEY, {
       ...outbox,
       attempts,
+      firstTriedAt,
     } satisfies RefusOutbox);
     await this.nonLivre(REFUS_OUTBOX_KEY, attempts, panne);
     return attempts;
@@ -1694,11 +1812,13 @@ export class CustodyDO {
     }
     let delivered = false;
     let panne: Panne = { reason: 'no_answer' };
+    const firstTriedAt = outbox.firstTriedAt ?? Date.now();
     try {
       const res = await shop.fetch(new Request('https://shop/fulfillment/progress', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
         body: JSON.stringify(outbox.event),
+        signal: AbortSignal.timeout(ENVOI_LIMITE_MS),
       }));
       delivered = res.ok;
       panne = panneDe(res);
@@ -1706,7 +1826,7 @@ export class CustodyDO {
       delivered = false;
     }
     const attempts = outbox.attempts + 1;
-    await this.state.storage.put(LOST_OUTBOX_KEY, { ...outbox, status: delivered ? 'delivered' : 'pending', attempts } satisfies LostOutbox);
+    await this.state.storage.put(LOST_OUTBOX_KEY, { ...outbox, status: delivered ? 'delivered' : 'pending', attempts, firstTriedAt } satisfies LostOutbox);
     if (!delivered) await this.nonLivre(LOST_OUTBOX_KEY, attempts, panne);
     return delivered ? 0 : attempts;
   }
@@ -1732,18 +1852,18 @@ export class CustodyDO {
     const shop = this.env.SHOP_PROGRESS;
     const secret = this.env.SHOP_PROGRESS_SECRET ?? '';
     let worst = 0;
-    let changed = false;
+    const tried: TransitOutbox = {};
     for (const stage of ['en_route', 'arrivee'] as const) {
       const row = outbox[stage];
       if (row === undefined || row.status !== 'pending') continue;
       if (shop === undefined || secret === '') {
-        outbox[stage] = { ...row, status: 'unsendable_no_config' };
-        changed = true;
+        tried[stage] = { ...row, status: 'unsendable_no_config' };
         await this.nonLivre(TRANSIT_OUTBOX_KEY, row.attempts, { reason: 'not_configured' }, stage);
         continue;
       }
       let delivered = false;
       let panne: Panne = { reason: 'no_answer' };
+      const firstTriedAt = row.firstTriedAt ?? Date.now();
       // MESSAGES-PARTAGES-1 — the same send check as the eligibility wire, per stage.
       if (!TransitMessageV1Schema.safeParse(row.body).success) {
         panne = { reason: 'shape_refused' };
@@ -1753,6 +1873,7 @@ export class CustodyDO {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
             body: JSON.stringify(row.body),
+            signal: AbortSignal.timeout(ENVOI_LIMITE_MS),
           }));
           delivered = res.ok;
           panne = panneDe(res);
@@ -1761,14 +1882,19 @@ export class CustodyDO {
         }
       }
       const attempts = row.attempts + 1;
-      outbox[stage] = { ...row, status: delivered ? 'delivered' : 'pending', attempts };
-      changed = true;
+      tried[stage] = { ...row, status: delivered ? 'delivered' : 'pending', attempts, firstTriedAt };
       if (!delivered) {
         worst = Math.max(worst, attempts);
         await this.nonLivre(TRANSIT_OUTBOX_KEY, attempts, panne, stage);
       }
     }
-    if (changed) await this.state.storage.put(TRANSIT_OUTBOX_KEY, outbox);
+    // The sends do not hold the object's input gate: « Je suis arrivé » can
+    // write its row while the departure is out. Only the stages tried here
+    // are written, onto the outbox as it stands now.
+    if (Object.keys(tried).length > 0) {
+      const now = (await this.state.storage.get<TransitOutbox>(TRANSIT_OUTBOX_KEY)) ?? {};
+      await this.state.storage.put(TRANSIT_OUTBOX_KEY, { ...now, ...tried });
+    }
     return worst;
   }
 
@@ -1835,6 +1961,7 @@ export class CustodyDO {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
         body: JSON.stringify(outbox.body),
+        signal: AbortSignal.timeout(ENVOI_LIMITE_MS),
       }));
       delivered = res.ok;
       panne = panneDe(res);
@@ -1892,6 +2019,7 @@ export class CustodyDO {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${secret}` },
         body: JSON.stringify(outbox.body),
+        signal: AbortSignal.timeout(ENVOI_LIMITE_MS),
       }));
       delivered = res.ok;
       panne = panneDe(res);
@@ -2219,11 +2347,14 @@ export class CustodyDO {
        *
        * Derived from the log, not guessed: `verifyPickup` consumes the pickup
        * code BEFORE it judges anything, so any logged verification that did not
-       * come back `pickup_code_refused` consumed it.
+       * come back `pickup_code_refused` — or `pickup_code_not_yet`, a check
+       * before the code was armed — consumed it.
        */
       if (cmd.secretKind === 'pickup_verification_code') {
         const consumed = this.log.some(
-          (row) => row.cmd.kind === 'verify_pickup' && row.outcome.body['reason'] !== 'pickup_code_refused',
+          (row) => row.cmd.kind === 'verify_pickup'
+            && row.outcome.body['reason'] !== 'pickup_code_refused'
+            && row.outcome.body['reason'] !== 'pickup_code_not_yet',
         );
         if (consumed) body['spent'] = true;
       }
@@ -2391,6 +2522,7 @@ export class CustodyDO {
     // record this object agrees to serve — never on a tampered or misfiled one.
     await this.healReprogrammationWire();
     await this.healRefusWire();
+    await this.healArriveeWire();
 
     if (objectName !== null && request.method !== 'GET') {
       const peek = (await request.clone().json().catch(() => null)) as Record<string, unknown> | null;

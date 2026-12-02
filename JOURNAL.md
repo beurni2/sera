@@ -3,6 +3,66 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-02 · FILS-GARDE-1 + FILS-LOGISTIQUE-1 + FILS-GARDE-2 — « Je suis arrivé » always reaches Shop+, a code still on its way is told as waiting, every send has a time limit, the founder's board answers on time and reads custody's word, a late pickup code is sent again promptly, and a message still not delivered after an hour reaches his alerts · lanes S30, S31, S32 + coordinator · on the branch, NOT merged, NOT deployed
+
+**Founder.** Batch 15 « You can start working on the next batch » (2026-12-02 08:34 UTC). Batch 11's « Only after your go » reading holds: this work stays on this machine until he answers the report.
+
+**Spec.** Execution Contract §3 (a stand-in misbehaves like the real service: duplicates, delays, timeouts, partial failures), §4 (duplicate-event and dead-letter handling), §6 (alert when a ready package has no task past SLA); Sera-Build-Spec SE-I05 (delivery requires the buyer's code and the same seal); platform-contracts assembly/E2-SCENARIOS.md scenario 3 (« past 60min »); CLAUDE.md Laws #3, #6, #7, §5 (cause and effect in plain words) and every §6bis proof law; this journal's CODE-BLOQUE-1 (a code not armed yet never counts against the five tries), MESSAGES-PARTAGES-1 and DETECTEURS-1.
+
+**What changed (FILS-GARDE-1, lane S30: `e3dfbd8`, review fix `da007c2` tests only).**
+- *« Je suis arrivé » always reaches Shop+.* Custody's road to Shop+ for « en route » and « arrivé » writes back only the stages it tried, onto the outbox as it stands after its sends, so an arrival written meanwhile stays. A file whose record says « arrived » with no arrival message has it rebuilt, at the record's own instant, on the next request to the file; only the wake waits if one is held.
+- *A code custody does not hold yet is told as waiting.* A buyer's code or a pickup code custody has not received yet answers `drop_code_not_yet` or `pickup_code_not_yet`: no strike, nothing spent, status 409 as before. A wrong code still strikes. The rider app says it calmly (four new neutral lines: « Séra n'a pas encore reçu le code de la cliente. », « Séra n'a pas encore reçu le code de cette course. », and what to do next), and the next tap is a fresh act.
+- *Every send has the same 10-second limit.* All six of custody's sends to Shop+ and to logistics carry a 10 s signal (Shop+'s and Boutik+'s existing window); a send that runs past it is one failed try on its ladder.
+- *A message still not delivered after an hour tells the founder.* When a message to Shop+ (« livraison », « refus », « transit », « perdu ») is still not delivered an hour after its first try (the E2 scenario-3 window), custody sends one `reconciliation.alert.v1` `message_not_delivered` per order and message to logistics' alert door. It repairs, retries and decides nothing. The hour can only be shortened by a test setting, never lengthened, and no deploy sets it.
+
+**What changed (FILS-LOGISTIQUE-1, lane S31: `60007be`, review fix `f5878b1`).**
+- *The founder's board answers on time.* The board's wire revivals carry custody's read limit (4 s), so a custody that does not answer can no longer hold his board or Boutik+'s « Colis perdu » desk past their own limits.
+- *The board reads custody's word, not only the rider's last read.* Every live article whose stored word does not place it with its rider is asked again, inside the existing 30-call budget after the revivals and lock reads, in whole courses only, and the fresh word is stored. When an article holding a dated word could not be re-read (cut by the budget, or custody did not answer), the board says so (`gardiensPartiel`).
+- *A late pickup code is sent again promptly.* A road into custody resting on a long backoff is woken by the founder's board read and by the rider's own session poll for his course, at most once a minute per order (the reviver's pace), and never when the next try is already booked within that minute.
+- *The new alert reaches his list.* Logistics reads custody's `message_not_delivered` strictly (exactly `scenario`, `order_id`, `message`, the message one of the four words), stores it once (first copy wins), lists it at `/ops/alertes` as `message_not_delivered:<order>:<message>` since custody's instant, and closes it on his « J'ai vu ». The four earlier scenarios are unchanged.
+
+**What changed (FILS-GARDE-2, lane S32: `764a266`, tests only).** One seam on both real Workers: custody, driven until its alert fires, posts into the real logistics book; the book lists exactly one row with custody's own instant, later detector passes add none, his ack closes it and nothing reopens it, and a message Shop+ took raises nothing.
+
+**What did not change.** No money rule, no amount, no custody rule (a wrong code still strikes, a used code is still refused), no new message shape except the alert's payload on the existing alert wire, no migration, no screen in the dispatch console.
+
+**Evidence.** On the real custody and logistics Workers under Miniflare, asking custody's own file and logistics' own book, each red first: arrivee-tenue (an arrival written while « en route » is sending survives; one dropped by an older build is rebuilt), code-pas-encore (a code not received yet answers its waiting reason, strikes nothing, spends nothing), envoi-borne (every send stops at 10 s and counts one try; a call-site pin on all six sends), message-non-livre (one alert per order and message after the window, for « livraison », « transit », « refus » and « perdu », and for a message tried then resting unconfigured, each first-try stamp read from custody's file), tableau-a-temps (the board inside the console's limit while a revival hangs, custody's fresh word stored, the 30-call budget in whole courses and its cut said, the paced wake), alerte-message (the new alert read strictly, the four earlier scenarios unchanged), and alerte-bout-en-bout (custody's alert into the real logistics book: red against the logistics build before this batch, green after). Screen walk on the real rider App with only fetch faked: a code not received yet says so and the next tap goes through. Boutik+'s « Colis perdu » desk rule ran through its certified stand-in, checked side by side with Boutik+'s own rule. Mutations, each anchor matched once, red, restored and checked with `cmp`: S30 17, S31 17, S32 3, and the review fixes 6. Two call-site pins moved by exact counts, approved by name: custody's re-arm sites 12 to 13 (the arrival rebuild), logistics' 9 to 10 (the wake). **Board (coordinator).** ALL GATES GREEN, exit 0, at `da007c2`, turbo forced (0 cached): custody 502, rider app 640, logistics 730, dispatch console 116; recorded answers green (the three board forms carrying `gardiensPartiel` listed « given, not recorded »). Earlier green at `764a266`. **Crossings (coordinator).** Boutik+'s full board ALL GATES GREEN with this Séra (`764a266`) beside the clone, and its Séra crossings re-run against `da007c2`: 10 files, 41 tests green. Shop+'s arrival crossing (an arrival held or refused at the first send still opens her code door) red against the Séra build before this batch, green against this one, with the four-Worker crossings 16/16.
+
+**Verifiers (ONE pass each, fresh context, handled once, not re-inspected).** Custody and rider app: 0 blocker, 0 major, 1 minor, 3 notes. The minor (the refusal and lost-parcel alerts were not driven by any test) is fixed in `da007c2`, with mutations on each first-try stamp. Logistics and the seam: 0 blocker, 0 major, 4 minor, 3 notes. Fixed in `f5878b1`: the « custody did not answer » half of the cut flag now has its test, and the budget never splits a course. The rest is journalled below.
+
+**Still open.**
+- A link to Shop+ that was never set up rests unsendable with no try, so it raises no alert; a row tried before this release has no first-try stamp, so a pending one counts its hour from its first try after the release and one already resting unconfigured never alerts.
+- The hour wake sends each pending wire one try early.
+- `rearmTransitStage` skips the alarm in one path; the router's two inline rider-code calls carry no 10 s signal.
+- Three founder relays in logistics carry no time limit.
+- The wake's once-a-minute pace is kept in memory and per triggering order, while one wake flushes every road (a restarted object may wake once sooner; custody replays).
+- A custody that hangs costs the first board read of each minute two limits (about 8 s), still inside every reader's 12 s and 15 s.
+- A single failed read inside a course can still leave that course mixed for one board; Séra's door re-reads both and refuses.
+- A course with more stale articles than the reads left over is not read fresh by the board while the load stays the same, until the rider reads again; the cut is said each time.
+- The cut flag reaches no screen; a stored « coursier » word is not re-read by the board (the door re-reads).
+
+**Release order.** Logistics before custody (custody's alert would be refused by an older logistics and retried for ever), then the rider app. Boutik+ and Shop+ after Séra (their CI clones Séra main).
+
+---
+
+## 2026-12-02 · Batches 12, 13 and 14 + LECTURE-PATIENTE-1 — MERGED and DEPLOYED; rider app PUBLISHED
+
+**Founder.** « Go » on the batch 14 report (2026-12-02 01:42 UTC): push, open the pull requests, merge and release in order after batch 13. Card 02:37 UTC « Fix the test, then deploy ». Each service deploy waited for his approval in the `production` environment (his « done » at 03:15 and 03:18 UTC).
+
+**Merges.** PR #20 (batch 14) merged as `6db77aa` (merge commit). Main's ci 261 failed on both attempts on one test-harness race (the return test read custody's file while custody wrote it, « database is locked »), every other check green; fixed by LECTURE-PATIENTE-1, PR #21 merged as `e9c7de5`; main's ci 263 green on its first attempt.
+
+**Deployed from main at `e9c7de5`** (carrying batches 12, 13 and 14, which had waited for Boutik+'s offer deploy):
+- logistics-deploy 50 (id 46800842756) green: the guard passed on main's newest commit, every key step ran, « PROVENANCE OK — live logistics Worker is e9c7de56750eb873c481b69dbc80adc50fc8a5f1 speaking canon 3.32.0 » (it was `70429b4`, canon 3.30.0).
+- custody-deploy 35 (id 46801306362, the delivery key left as the Worker holds it) green: « PROVENANCE OK — live custody Worker is e9c7de56750eb873c481b69dbc80adc50fc8a5f1 speaking canon 3.32.0 » (it was `33f3e58`, canon 3.30.0).
+- The only warning on either is GitHub's Node 20 notice.
+
+**Rider app.** expo-preview 184 green on `e9c7de5` (183 was skipped on `6db77aa`, whose ci was red).
+
+**Not checked.** The live services were not called from here; each deploy's own health poll is the evidence above.
+
+**Still open.** As named in the slice entries below.
+
+---
+
 ## 2026-12-02 · LECTURE-PATIENTE-1 — a test that reads custody's file while custody writes it waits a moment instead of failing
 
 **Founder.** Card 2026-12-02 02:37 UTC « Fix the test, then deploy » (asked after main's check on the batch 14 merge failed twice on this test; the other choice was a third re-run).

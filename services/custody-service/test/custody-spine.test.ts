@@ -410,7 +410,7 @@ describe('the buyer\'s code locks after five wrong tries — the count lives in 
     spine.beginCustody({ riderId: 'r-1', verificationOrderId: CHAIN.order_id, custodySealId: 'seal-e1-0001', sealPhotoRefs: [], at: T });
     spine.submitDeliveryEvidence(evidenceBundle(), 'server_confirmed', T);
     spine.decideValidation(T);
-    for (let i = 1; i <= 6; i += 1) expect(spine.confirmDropAndEmitEligibility('drop-9042', T)).toEqual({ ok: false, reason: 'drop_code_refused' });
+    for (let i = 1; i <= 6; i += 1) expect(spine.confirmDropAndEmitEligibility('drop-9042', T)).toEqual({ ok: false, reason: 'drop_code_not_yet' });
     expect(spine.dropCodeLock().locked).toBe(false);
     expect(lockAlerts(spine)).toHaveLength(0);
   });

@@ -64,6 +64,11 @@ export function verifyOutcome(answer: CustodyAnswer): ActOutcomeKeys {
   if (answer.kind === 'refused' && answer.reason === 'verification_code_missing') {
     return { title: 'verify.code_manquant', hint: 'verify.code_manquant_hint', tone: 'waiting' };
   }
+  // Custody does not hold the course's code yet (logistics' arm has not
+  // landed): a waiting truth, so the next tap is a fresh check.
+  if (answer.kind === 'refused' && answer.reason === 'pickup_code_not_yet') {
+    return { title: 'verify.code_pas_encore', hint: 'verify.code_pas_encore_hint', tone: 'waiting' };
+  }
   if (answer.kind === 'recorded') {
     return verificationAccepted(answer)
       ? { title: 'acts.verify_accepted', tone: 'ok' }
@@ -164,6 +169,11 @@ export function dropOutcome(answer: CustodyAnswer): ActOutcomeKeys {
     // « redemandez-le » is honest advice, not a consolation.
     if (answer.reason === 'drop_code_refused') {
       return { title: 'delivery.wrong_code', hint: 'delivery.wrong_code_hint', tone: 'refused' };
+    }
+    // Her code has not reached custody yet — never « not the right code »:
+    // the same code works once Shop+'s arm lands, under a fresh command.
+    if (answer.reason === 'drop_code_not_yet') {
+      return { title: 'delivery.code_pas_encore', hint: 'delivery.code_pas_encore_hint', tone: 'waiting' };
     }
     // Five wrong codes locked it (founder ruling 2026-11-26): a WAITING truth
     // — once Séra unlocks, retyping the buyer's code works — so the next tap

@@ -1213,9 +1213,20 @@ export default function App() {
        * accepted, the rider is now told their accepted goods were refused.
        * A new photo is a new attempt, not a retry of the old one.
        */
-      const attempt = attemptFor(
+      let attempt = attemptFor(
         `verify|${liveAssignment.orderId}|${codeVerification ?? SANS_CODE}|${verifyBundleId ?? SANS_PHOTO}|${JSON.stringify(checks)}`,
       );
+      // The drop's rule: an answer that will change once a fact lands (the
+      // waiting tones — custody not holding the code yet) makes the next tap
+      // a fresh check; any other answer keeps the held id, replay-safe.
+      if (
+        verifyPhase.kind === 'answered' &&
+        verifyPhase.answer.kind === 'refused' &&
+        verifyOutcome(verifyPhase.answer).tone === 'waiting'
+      ) {
+        oublierTentative(attempt.cle);
+        attempt = attemptFor(attempt.cle);
+      }
       // COLIS-FOURNISSEUR-1 — one check at the stall, verified on every
       // article's own ledger with the one machine code logistics armed on
       // each (the same dwell, frozen with the attempt, for all of them).
@@ -1251,7 +1262,7 @@ export default function App() {
         ), tenuVerification(Object.values(checks).some((v) => v === false))),
       );
     },
-    [custodyActs, riderCode, liveAssignment, checks, runAct, attemptFor, verifyBundleId, surColis, ordresEnCours],
+    [custodyActs, riderCode, liveAssignment, checks, runAct, attemptFor, oublierTentative, verifyPhase, verifyBundleId, surColis, ordresEnCours],
   );
 
   /**
