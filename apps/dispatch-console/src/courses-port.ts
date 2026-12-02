@@ -1,4 +1,4 @@
-import { boardCourses, codesBloquesRows, type CodesBloques, type CourseRow } from './courses';
+import { boardCourses, codesBloquesRows, type CodesBloques, type CourseRow, type Verrou } from './courses';
 import { aReprogrammerRows, enDeuxiemePassageRows, renvoiColisOf, type DeuxiemePassageRow, type RenvoiColis, type ReprogRow } from './reprogrammation';
 import { logisticsBase, type OpsAnswer } from './rider-codes-port';
 
@@ -78,9 +78,10 @@ export interface CoursesPort {
   /** The live courses whose buyer's code locked after five wrong tries, off
    *  the same board read, and whether that list may be partial. */
   codesBloques(): Promise<OpsAnswer<CodesBloques>>;
-  /** Unlock the buyer's code on every article of the order's live course.
+  /** Unlock the buyer's code on every article of the order's live course —
+   *  or, named, the pickup check or the return handover (PORTE-TABLEAU-1).
    *  A 200 that names neither status is reported as a refusal. */
-  debloquer(orderId: string, commandId: string): Promise<OpsAnswer<{ readonly status: 'debloque' | 'pas_bloque' }>>;
+  debloquer(orderId: string, commandId: string, lock?: Verrou): Promise<OpsAnswer<{ readonly status: 'debloque' | 'pas_bloque' }>>;
 }
 
 const TIMEOUT_MS = 15_000;
@@ -263,10 +264,11 @@ export function httpCourses(
       return { kind: 'ok', value: answer.value };
     },
     codesBloques: () => call('/ops/board', { method: 'GET' }, codesBloquesRows),
-    async debloquer(orderId: string, commandId: string): Promise<OpsAnswer<{ readonly status: 'debloque' | 'pas_bloque' }>> {
+    async debloquer(orderId: string, commandId: string, lock?: Verrou): Promise<OpsAnswer<{ readonly status: 'debloque' | 'pas_bloque' }>> {
+      // The buyer's code sends today's body exactly; only a named lock adds `lock`.
       const answer = await call(
         '/ops/remise/debloquer',
-        { method: 'POST', body: JSON.stringify({ command_id: commandId, orderId }) },
+        { method: 'POST', body: JSON.stringify({ command_id: commandId, orderId, ...(lock !== undefined ? { lock } : {}) }) },
         remiseStatusOf,
       );
       if (answer.kind !== 'ok') return answer;

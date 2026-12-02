@@ -235,6 +235,14 @@ const CUSTODY_READ_TIMEOUT_MS = 4_000;
  */
 const CUSTODY_CALLS_PER_BOARD = 30;
 /**
+ * PORTE-TABLEAU-1 — custody's two locks beside the buyer's code: the name its
+ * unlock takes as `lock`, and the field its lock read gives each one.
+ */
+const VERROUS_FICHIER = { pickup_check: 'pickupCheck', return_handover: 'returnHandover' } as const;
+type VerrouFichier = keyof typeof VERROUS_FICHIER;
+/** One locked course on the founder's board, as `codesBloques` gives it. */
+type LigneBloquee = { assignmentId: string; riderId: string; orderIds: string[]; depuis: string };
+/**
  * FLOTTE-1 (SE7.2) — the fleet book: motos, their papers and readings, the
  * shifts the registry opened and closed, the courses custody's wires closed
  * (on the moto the rider had), and the founder's cost hypotheses (⏳ his
@@ -1526,9 +1534,15 @@ export class LogisticsDO {
    * course with its locked articles. Bounded (see CUSTODY_CALLS_PER_BOARD),
    * in parallel, each read on the custodian read's own timeout; a read that
    * fails or is cut by the cap makes the list `partiel`, never quietly short.
+   *
+   * PORTE-TABLEAU-1 — the same read gives the pickup check's and the return
+   * handover's locks: one `verrousBloques` row per course and kind, naming
+   * its lock. A custody that does not say them gives no such row, and that
+   * is not partial.
    */
   private async codesBloques(budget: number): Promise<{
-    codesBloques: { assignmentId: string; riderId: string; orderIds: string[]; depuis: string }[];
+    codesBloques: LigneBloquee[];
+    verrousBloques: (LigneBloquee & { verrou: VerrouFichier })[];
     codesBloquesPartiel: boolean;
   }> {
     const courses = this.book
@@ -1536,10 +1550,10 @@ export class LogisticsDO {
       .assignments.map(([, r]) => r)
       .filter((r) => ACTIVE_ASSIGNMENT_STATUSES.includes(r.status));
     const articles = courses.flatMap((course) => this.ordresDeCourse(course).map((orderId) => ({ course, orderId })));
-    if (articles.length === 0) return { codesBloques: [], codesBloquesPartiel: false };
+    if (articles.length === 0) return { codesBloques: [], verrousBloques: [], codesBloquesPartiel: false };
     const custody = this.env.CUSTODY;
     const key = this.env.SERA_PRODUCE_SECRET ?? '';
-    if (custody === undefined || key === '') return { codesBloques: [], codesBloquesPartiel: true };
+    if (custody === undefined || key === '') return { codesBloques: [], verrousBloques: [], codesBloquesPartiel: true };
     const lus = articles.slice(0, Math.max(0, budget));
     let partiel = articles.length > lus.length;
     const answers = await Promise.all(lus.map(async ({ orderId }) => {
@@ -1553,26 +1567,42 @@ export class LogisticsDO {
         );
         const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
         if (!res.ok || body === null || body['ok'] !== true || typeof body['locked'] !== 'boolean') return null;
-        return body['locked'] === true ? { since: typeof body['since'] === 'string' ? body['since'] : '' } : false;
+        const since = (v: unknown): string => (typeof v === 'string' ? v : '');
+        const verrous: [VerrouFichier, string][] = [];
+        for (const [verrou, champ] of Object.entries(VERROUS_FICHIER) as [VerrouFichier, string][]) {
+          const lu = body[champ];
+          if (typeof lu === 'object' && lu !== null && (lu as Record<string, unknown>)['locked'] === true) {
+            verrous.push([verrou, since((lu as Record<string, unknown>)['since'])]);
+          }
+        }
+        return { cliente: body['locked'] === true ? since(body['since']) : null, verrous };
       } catch (e) {
         journalService(orderId).warn('custody_read_failed', { ...idJournal(orderId), error: nomErreur(e) });
         return null;
       }
     }));
-    const rows = new Map<string, { assignmentId: string; riderId: string; orderIds: string[]; depuis: string }>();
+    const ranger = <L extends LigneBloquee>(lignes: Map<string, L>, cle: string, neuve: L, orderId: string, depuis: string): void => {
+      const row = lignes.get(cle) ?? neuve;
+      row.orderIds.push(orderId);
+      if (depuis !== '' && (row.depuis === '' || depuis < row.depuis)) row.depuis = depuis;
+      lignes.set(cle, row);
+    };
+    const rows = new Map<string, LigneBloquee>();
+    const verrousRows = new Map<string, LigneBloquee & { verrou: VerrouFichier }>();
     lus.forEach(({ course, orderId }, i) => {
       const answer = answers[i];
       if (answer === null) {
         partiel = true;
         return;
       }
-      if (answer === false || answer === undefined) return;
-      const row = rows.get(course.assignmentId) ?? { assignmentId: course.assignmentId, riderId: course.riderId, orderIds: [], depuis: answer.since };
-      row.orderIds.push(orderId);
-      if (answer.since !== '' && (row.depuis === '' || answer.since < row.depuis)) row.depuis = answer.since;
-      rows.set(course.assignmentId, row);
+      if (answer === undefined) return;
+      const { assignmentId, riderId } = course;
+      if (answer.cliente !== null) ranger(rows, assignmentId, { assignmentId, riderId, orderIds: [], depuis: answer.cliente }, orderId, answer.cliente);
+      for (const [verrou, depuis] of answer.verrous) {
+        ranger(verrousRows, `${verrou}:${assignmentId}`, { assignmentId, riderId, orderIds: [], depuis, verrou }, orderId, depuis);
+      }
     });
-    return { codesBloques: [...rows.values()], codesBloquesPartiel: partiel };
+    return { codesBloques: [...rows.values()], verrousBloques: [...verrousRows.values()], codesBloquesPartiel: partiel };
   }
 
   /**
@@ -2285,7 +2315,7 @@ export class LogisticsDO {
         .assignments.map(([, r]) => r)
         .filter((r) => ACTIVE_ASSIGNMENT_STATUSES.includes(r.status))
         .reduce((n, course) => n + this.ordresDeCourse(course).length, 0);
-      const [{ codesBloques, codesBloquesPartiel }, gardiensPartiel] = await Promise.all([
+      const [{ codesBloques, verrousBloques, codesBloquesPartiel }, gardiensPartiel] = await Promise.all([
         this.codesBloques(resteVerrous),
         this.gardiensFrais(resteVerrous - Math.min(articles, resteVerrous), now),
       ]);
@@ -2297,6 +2327,7 @@ export class LogisticsDO {
         board: {
           ...this.board(),
           ...(codesBloques.length > 0 ? { codesBloques } : {}),
+          ...(verrousBloques.length > 0 ? { verrousBloques } : {}),
           ...(codesBloquesPartiel ? { codesBloquesPartiel } : {}),
           ...(gardiensPartiel ? { gardiensPartiel } : {}),
         },
@@ -4023,10 +4054,17 @@ export class LogisticsDO {
      * article's failure is the whole answer, by name — never « débloqué » —
      * and a retry under the same command id re-sends to every article: the
      * ones already unlocked replay their recorded answer.
+     *
+     * PORTE-TABLEAU-1 (founder's card 2026-12-02, « Lock it, you unlock ») —
+     * an optional `lock` names custody's pickup check or return handover and
+     * is relayed unchanged; absent, the buyer's code, with today's body. Any
+     * other value is refused before the course is looked up or custody asked.
      */
     if (request.method === 'POST' && pathname === '/ops/remise/debloquer') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
       if (body === null || !isStr(body['command_id']) || !isStr(body['orderId'])) return malformed();
+      const lock = body['lock'];
+      if (lock !== undefined && !(typeof lock === 'string' && Object.hasOwn(VERROUS_FICHIER, lock))) return malformed();
       const commandId = (body['command_id'] as string).trim();
       const active = this.courseDe((body['orderId'] as string).trim());
       if (active === undefined) return Response.json({ ok: false, reason: 'no_active_course' }, { status: 409 });
@@ -4040,7 +4078,7 @@ export class LogisticsDO {
           res = await custody.fetch(new Request('https://custody/produce/drop-code/unlock', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-            body: JSON.stringify({ orderId: id, command_id: `debloque-${commandId}`, at: now }),
+            body: JSON.stringify({ orderId: id, command_id: `debloque-${commandId}`, at: now, ...(lock !== undefined ? { lock } : {}) }),
           }));
         } catch {
           return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });

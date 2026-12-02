@@ -2071,7 +2071,7 @@
   },
   {
     "key": "remise.section",
-    "fr": "Codes de la cliente bloqués",
+    "fr": "Codes bloqués",
     "register": "neutral",
     "screenClass": "general"
   },
@@ -2164,5 +2164,89 @@
     "fr": "Relisez le tableau dans un instant.",
     "register": "neutral",
     "screenClass": "instruction"
+  },
+  {
+    "key": "remise.genre_cliente",
+    "fr": "Code de la cliente",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.genre_ramassage",
+    "fr": "Vérification au ramassage",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.genre_retour",
+    "fr": "Retour chez le vendeur",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.ramassage_intro",
+    "fr": "Cinq essais ont été refusés au ramassage. Le coursier n'a pas pris le colis : le vendeur le garde.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "remise.retour_intro",
+    "fr": "Cinq essais ont été refusés au retour. Le coursier garde le colis.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "remise.avant_vendeur",
+    "fr": "Appelez le vendeur et le coursier avant de débloquer.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "remise.debloquer_ramassage",
+    "fr": "Débloquer la vérification",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.debloquer_retour",
+    "fr": "Débloquer la remise",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.confirmer_ramassage",
+    "fr": "Débloquer cette vérification ?",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "remise.confirmer_retour",
+    "fr": "Débloquer cette remise ?",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "remise.fait_ramassage",
+    "fr": "Vérification débloquée. Le coursier peut l'envoyer encore.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "remise.fait_retour",
+    "fr": "Remise débloquée. Le coursier peut échanger encore les deux codes.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "remise.refus_ramassage",
+    "fr": "La vérification n'a pas pu être débloquée.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "remise.refus_retour",
+    "fr": "La remise n'a pas pu être débloquée.",
+    "register": "neutral",
+    "screenClass": "status"
   }
 ]

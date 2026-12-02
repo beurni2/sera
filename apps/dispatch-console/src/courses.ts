@@ -426,7 +426,15 @@ export interface CodeBloqueRow {
   readonly orderIds: readonly string[];
   /** ISO instant the first article locked; '' when the board did not say. */
   readonly depuis: string;
+  /** PORTE-TABLEAU-1 — the lock this row frees, custody's own word for it;
+   *  absent on the buyer's code row, as before. */
+  readonly verrou?: Verrou;
 }
+
+/** The two locks beside the buyer's code (founder's card 2026-12-02, « Lock
+ *  it, you unlock »), by the name the board gives and the unlock takes. */
+export type Verrou = 'pickup_check' | 'return_handover';
+const VERROUS: readonly Verrou[] = ['pickup_check', 'return_handover'];
 
 export interface CodesBloques {
   readonly rows: readonly CodeBloqueRow[];
@@ -443,10 +451,10 @@ export function codesBloquesRows(body: unknown): CodesBloques {
     riders.set(riderId, name === '' ? riderId : name);
   }
   const rows: CodeBloqueRow[] = [];
-  for (const entry of array(pick(board, 'codesBloques'))) {
+  const lire = (entry: unknown, verrou?: Verrou): void => {
     const assignmentId = str(pick(entry, 'assignmentId'));
     const orderIds = array(pick(entry, 'orderIds')).map(str).filter((id) => id !== '');
-    if (assignmentId === '' || orderIds.length === 0) continue;
+    if (assignmentId === '' || orderIds.length === 0) return;
     const riderId = str(pick(entry, 'riderId'));
     const depuis = str(pick(entry, 'depuis'));
     rows.push({
@@ -455,9 +463,58 @@ export function codesBloquesRows(body: unknown): CodesBloques {
       riderName: riders.get(riderId) ?? riderId,
       orderIds,
       depuis: Number.isFinite(Date.parse(depuis)) ? depuis : '',
+      ...(verrou !== undefined ? { verrou } : {}),
     });
+  };
+  for (const entry of array(pick(board, 'codesBloques'))) lire(entry);
+  // A row naming any other lock, or none, is skipped: never a lever the board
+  // cannot honour.
+  for (const entry of array(pick(board, 'verrousBloques'))) {
+    const verrou = VERROUS.find((v) => v === pick(entry, 'verrou'));
+    if (verrou !== undefined) lire(entry, verrou);
   }
   return { rows, partiel: pick(board, 'codesBloquesPartiel') === true };
+}
+
+/** Each row's own key on the desk: today's assignment id for the buyer's
+ *  code, the lock and the assignment for the others — so two rows of one
+ *  course never share an ask, a refusal or a command id. */
+export function cleRemise(row: CodeBloqueRow): string {
+  return row.verrou === undefined ? row.assignmentId : `${row.verrou}:${row.assignmentId}`;
+}
+
+/** The lock a row key names, `cleRemise` read back (an assignment id is
+ *  `as-…`, never one of the two lock names). */
+export function verrouDeCle(cle: string): Verrou | undefined {
+  return VERROUS.find((v) => cle.startsWith(`${v}:`));
+}
+
+/** Each kind's own lines, as catalog keys; the buyer's code keeps today's. */
+export function remiseMots(verrou?: Verrou): {
+  readonly genre: string;
+  readonly intro: string;
+  readonly avant: string;
+  readonly debloquer: string;
+  readonly question: string;
+  readonly fait: string;
+  readonly refus: string;
+} {
+  if (verrou === 'pickup_check') {
+    return {
+      genre: 'remise.genre_ramassage', intro: 'remise.ramassage_intro', avant: 'remise.avant_vendeur', debloquer: 'remise.debloquer_ramassage',
+      question: 'remise.confirmer_ramassage', fait: 'remise.fait_ramassage', refus: 'remise.refus_ramassage',
+    };
+  }
+  if (verrou === 'return_handover') {
+    return {
+      genre: 'remise.genre_retour', intro: 'remise.retour_intro', avant: 'remise.avant_vendeur', debloquer: 'remise.debloquer_retour',
+      question: 'remise.confirmer_retour', fait: 'remise.fait_retour', refus: 'remise.refus_retour',
+    };
+  }
+  return {
+    genre: 'remise.genre_cliente', intro: 'remise.intro', avant: 'remise.avant', debloquer: 'remise.debloquer',
+    question: 'remise.confirmer_question', fait: 'remise.fait', refus: 'remise.refus',
+  };
 }
 
 export type RemiseRead =
@@ -480,23 +537,24 @@ export function remiseView(read: RemiseRead): RemiseView | null {
   return { kind: 'liste', rows: read.value.rows, partiel: read.value.partiel };
 }
 
+/** Every record below is keyed by the row's own key (`cleRemise`). */
 export interface RemiseUi {
-  /** The course whose confirmation is open. */
+  /** The row whose confirmation is open. */
   readonly demande: string | null;
-  /** The course whose unlock is on the wire. */
+  /** The row whose unlock is on the wire. */
   readonly enVol: string | null;
-  /** The courses unlocked this session, with the order ids he saw on the row. */
+  /** The rows unlocked this session, with the order ids he saw on the row. */
   readonly faits: Readonly<Record<string, readonly string[]>>;
-  /** A refusal's catalog key, per course. */
+  /** A refusal's catalog key, per row. */
   readonly echecs: Readonly<Record<string, string>>;
-  /** The attempt's command id, per course, kept for a retry. */
+  /** The attempt's command id, per row, kept for a retry. */
   readonly commandes: Readonly<Record<string, string>>;
 }
 
 export const REMISE_IDLE: RemiseUi = { demande: null, enVol: null, faits: {}, echecs: {}, commandes: {} };
 
-export function demanderRemise(ui: RemiseUi, assignmentId: string): RemiseUi {
-  return { ...ui, demande: assignmentId };
+export function demanderRemise(ui: RemiseUi, cle: string): RemiseUi {
+  return { ...ui, demande: cle };
 }
 
 export function annulerRemise(ui: RemiseUi): RemiseUi {
@@ -504,31 +562,33 @@ export function annulerRemise(ui: RemiseUi): RemiseUi {
 }
 
 /** The ONE send, from an open confirmation; nothing while another is in flight. */
-export function commencerRemise(ui: RemiseUi, assignmentId: string, mint: () => string): { readonly ui: RemiseUi; readonly commandId: string } | null {
-  if (ui.enVol !== null || ui.demande !== assignmentId) return null;
-  const commandId = ui.commandes[assignmentId] ?? mint();
-  const { [assignmentId]: _gone, ...echecs } = ui.echecs;
-  return { ui: { ...ui, demande: null, enVol: assignmentId, echecs, commandes: { ...ui.commandes, [assignmentId]: commandId } }, commandId };
+export function commencerRemise(ui: RemiseUi, cle: string, mint: () => string): { readonly ui: RemiseUi; readonly commandId: string } | null {
+  if (ui.enVol !== null || ui.demande !== cle) return null;
+  const commandId = ui.commandes[cle] ?? mint();
+  const { [cle]: _gone, ...echecs } = ui.echecs;
+  return { ui: { ...ui, demande: null, enVol: cle, echecs, commandes: { ...ui.commandes, [cle]: commandId } }, commandId };
 }
 
-export function remiseFaite(ui: RemiseUi, assignmentId: string, orderIds: readonly string[]): RemiseUi {
-  const { [assignmentId]: _id, ...commandes } = ui.commandes;
-  return { ...ui, enVol: null, faits: { ...ui.faits, [assignmentId]: orderIds }, commandes };
+export function remiseFaite(ui: RemiseUi, cle: string, orderIds: readonly string[]): RemiseUi {
+  const { [cle]: _id, ...commandes } = ui.commandes;
+  return { ...ui, enVol: null, faits: { ...ui.faits, [cle]: orderIds }, commandes };
 }
 
-/** A board read that lists a course as locked again drops its done mark, so
- *  the re-locked row never sits under a stale « Code débloqué ». */
+/** A board read that lists a row as locked again drops its done mark, so
+ *  the re-locked row never sits under a stale « Code débloqué ». Another
+ *  kind's row on the same course leaves it. */
 export function remiseRelue(ui: RemiseUi, rows: readonly CodeBloqueRow[]): RemiseUi {
-  const relisted = new Set(rows.map((row) => row.assignmentId));
-  const faits = Object.fromEntries(Object.entries(ui.faits).filter(([assignmentId]) => !relisted.has(assignmentId)));
+  const relisted = new Set(rows.map(cleRemise));
+  const faits = Object.fromEntries(Object.entries(ui.faits).filter(([cle]) => !relisted.has(cle)));
   return { ...ui, faits };
 }
 
-export function remiseEchouee(ui: RemiseUi, assignmentId: string, key: string): RemiseUi {
-  return { ...ui, enVol: null, echecs: { ...ui.echecs, [assignmentId]: key } };
+export function remiseEchouee(ui: RemiseUi, cle: string, key: string): RemiseUi {
+  return { ...ui, enVol: null, echecs: { ...ui.echecs, [cle]: key } };
 }
 
-/** Every refusal reads the same calm sentence; its aide says what to do. */
-export function remiseRefusKey(_reason: string): string {
-  return 'remise.refus';
+/** Every refusal of a kind reads that kind's same calm sentence; its aide
+ *  says what to do. */
+export function remiseRefusKey(_reason: string, verrou?: Verrou): string {
+  return remiseMots(verrou).refus;
 }
