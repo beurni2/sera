@@ -3,6 +3,24 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-02 · Batch 16 (PORTE-FICHIER-1 + PORTE-TABLEAU-1) — DEPLOYED, MERGED; rider app PUBLISHED
+
+**Founder.** « Go and Ok » on the batch 16 report (2026-12-02 21:46 UTC): push, open the pull requests, merge and release in order, Séra first, and his OK on the ceiling numbers as written. Each service deploy waited for his approval in the `production` environment.
+
+**Deployed from the pull request head `57234d6`** (its ci green), logistics before custody:
+- logistics-deploy 52 (id 46980610930) green at 22:48 UTC: the `LIMITE_PORTE_LIVREUR` binding (400 requests / 60 s) was bound, « PROVENANCE OK — live logistics Worker is 57234d6480a7b904a1fb1ea2dce5f57a14779b24 speaking canon 3.32.0 » (it was `19a4f96`).
+- custody-deploy 37 (id 46988766842, the delivery key left as the Worker holds it) green at 22:52 UTC: « release allowed — 57234d6… is the head of an open pull request into main, and ci passed on it (newest run green) », the `LIMITE_PORTE_LIVREUR` binding (400 / 60 s) bound, « PROVENANCE OK — live custody Worker is 57234d6480a7b904a1fb1ea2dce5f57a14779b24 speaking canon 3.32.0 » (it was `19a4f96`).
+
+**Merge.** PR #23 merged as `842ef1c` (merge commit) at 22:53 UTC, after both services were live. Main's ci 267 green on its first attempt. The merge commit's tree is the deployed head's, so the daily live-watch reads both services as running main.
+
+**Rider app.** expo-preview 186 green on `842ef1c` (23:05 UTC), after both services.
+
+**Not checked.** The live services were not called from here; each deploy's own health poll is the evidence above. The ceilings are proven on the local limiter only; the platform's limiter is per location, so the numbers stay unproven under real load.
+
+**Still open.** As named in the slice entry below.
+
+---
+
 ## 2026-12-02 · PORTE-FICHIER-1 + PORTE-TABLEAU-1 — only the rider who holds the course writes into a parcel's file, wrong pickup checks and return keys lock after five and the founder frees them from his board, and both rider doors have a per-address ceiling · lanes S33, S34 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** Batch 16 « Go » (2026-12-02 16:09 UTC). His cards the same afternoon: « Per address, twice a busy area » (16:29 UTC) and « Lock it, you unlock » (16:33 UTC). Batch 11's « Only after your go » reading holds: this work stays on this machine until he answers the report.
