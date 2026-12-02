@@ -2,8 +2,14 @@ import { mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { deserialize } from 'node:v8';
-import { DeliveryValidatedEventSchema, PlatformEventSchema, TransitMessageV1Schema } from '@platform/contracts';
+import { deserialize, serialize } from 'node:v8';
+import {
+  DeliveryRefusedEventSchema,
+  DeliveryValidatedEventSchema,
+  PackageLostEventSchema,
+  PlatformEventSchema,
+  TransitMessageV1Schema,
+} from '@platform/contracts';
 import { Miniflare } from 'miniflare';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { objetCustody } from './objet-custody';
@@ -46,6 +52,8 @@ const ONE_HOUR_MS = 60 * 60_000;
 const MESSAGES = ['livraison', 'refus', 'transit', 'perdu'];
 
 const ELIGIBILITY_OUTBOX_KEY = 'custody:eligibility-outbox:v1';
+const REFUS_OUTBOX_KEY = 'custody:refus-outbox:v1';
+const LOST_OUTBOX_KEY = 'custody:lost-outbox:v1';
 
 type Json = Record<string, unknown>;
 
@@ -75,6 +83,8 @@ interface World {
   /** Per order, how many transit sends Shop+ is down for (503) before it answers. */
   transitDown: Map<string, number>;
   eligible: Set<string>;
+  /** The refusal and lost-parcel messages Shop+ recorded, as `message:order`. */
+  kept: Set<string>;
   transit: Map<string, Set<string>>;
   progress: Hit[];
   transits: Hit[];
@@ -85,10 +95,12 @@ interface World {
  * Shop+'s two doors these messages reach, each no kinder than the real one
  * (the Shop+ repository's storefront Worker): `/fulfillment/progress` for
  * `delivery.validated.v1` (worker/index.ts:1267-1285, 1384-1418;
- * order-do.ts:1718-1773) and `/fulfillment/transit` (worker/index.ts:
- * 1439-1475; order-do.ts:1979-2009). The key, then the canon shape, then an
- * unknown order 404 or the first-wins 200. Down is a 503: the network or the
- * Worker, which every wire must survive.
+ * order-do.ts:1718-1773), `delivery.refused.v1` and `package.lost.v1`
+ * (worker/index.ts:1340-1383; order-do.ts:1839-1874, 1923-1941), each
+ * checked against its own canon shape; and `/fulfillment/transit`
+ * (worker/index.ts:1439-1475; order-do.ts:1979-2009). The key, then the canon
+ * shape, then an unknown order 404 or the first-wins 200. Down is a 503: the
+ * network or the Worker, which every wire must survive.
  */
 function shopDoors(w: World) {
   return async (request: Request): Promise<Response> => {
@@ -96,13 +108,19 @@ function shopDoors(w: World) {
     if (request.method !== 'POST' || request.headers.get('Authorization') !== `Bearer ${SHOP_SERA_KEY}`) return Response.json({ error: 'unauthorized' }, { status: 401 });
     const raw = (await request.json().catch(() => null)) as Json | null;
     if (path === '/fulfillment/progress') {
-      if (!DeliveryValidatedEventSchema.safeParse(raw).success) return Response.json({ ok: false, reason: 'event_not_canonical' }, { status: 400 });
-      const orderId = (raw!['payload'] as Json)['order_id'] as string;
-      w.progress.push({ at: Date.now(), orderId });
+      const message = DeliveryValidatedEventSchema.safeParse(raw).success ? 'livraison'
+        : DeliveryRefusedEventSchema.safeParse(raw).success ? 'refus'
+          : PackageLostEventSchema.safeParse(raw).success ? 'perdu'
+            : null;
+      if (message === null) return Response.json({ ok: false, reason: 'event_not_canonical' }, { status: 400 });
+      const payload = raw!['payload'] as Json;
+      const orderId = (message === 'perdu' ? payload['orderId'] : payload['order_id']) as string;
+      w.progress.push({ at: Date.now(), orderId, stage: message });
       if (w.progressDown.has(orderId)) return new Response('unavailable', { status: 503 });
       if (!w.orders.has(orderId)) return Response.json({ ok: false, reason: 'unknown_order' }, { status: 404 });
-      if (w.eligible.has(orderId)) return Response.json({ ok: true, status: 'duplicate' });
-      w.eligible.add(orderId);
+      const [seen, id] = message === 'livraison' ? [w.eligible, orderId] : [w.kept, `${message}:${orderId}`];
+      if (seen.has(id)) return Response.json({ ok: true, status: 'duplicate' });
+      seen.add(id);
       return Response.json({ ok: true, status: 'recorded' });
     }
     if (path === '/fulfillment/transit') {
@@ -134,8 +152,9 @@ function shopDoors(w: World) {
  * `message_not_delivered` its keys are the ones agreed for this wire with
  * logistics' alert door: `scenario`, `order_id` and `message`, the
  * message one of the closed four, with custody's instant as `serverTime`.
- * At this commit logistics does not read this scenario yet; it ships first
- * (release order), and the real seam runs in logistics' own alert test.
+ * Logistics' alert door reads this scenario (its `lireAlerte`); it ships
+ * before custody (release order), and the real seam, custody into
+ * logistics' book, runs in logistics' test/alerte-bout-en-bout.e2e.test.ts.
  */
 function alerteLisible(raw: unknown): boolean {
   const parsed = PlatformEventSchema.safeParse(raw);
@@ -164,7 +183,7 @@ function logisticsDoor(w: World) {
   };
 }
 
-function boot(dir: string, w: World): Miniflare {
+function boot(dir: string, w: World, shop = true): Miniflare {
   const mf = new Miniflare({
     modules: true,
     scriptPath: SCRIPT,
@@ -172,11 +191,11 @@ function boot(dir: string, w: World): Miniflare {
     compatibilityFlags: ['nodejs_compat'],
     durableObjects: { CUSTODY: 'CustodyDO', PACKAGE_CLAIM: 'PackageClaimDO' },
     durableObjectsPersist: dir,
-    serviceBindings: { LOGISTICS: logisticsDoor(w), SHOP_PROGRESS: shopDoors(w) },
+    serviceBindings: { LOGISTICS: logisticsDoor(w), ...(shop ? { SHOP_PROGRESS: shopDoors(w) } : {}) },
     bindings: {
       SERA_CUSTODY_OPS_SECRET: OPS,
       SERA_COURSE_LIVREE_SECRET: LIVREE_KEY,
-      SHOP_PROGRESS_SECRET: SHOP_SERA_KEY,
+      ...(shop ? { SHOP_PROGRESS_SECRET: SHOP_SERA_KEY } : {}),
       MESSAGE_NOT_DELIVERED_MS: String(WINDOW_MS),
     },
   });
@@ -215,6 +234,16 @@ async function delivered(mf: Miniflare, O: string): Promise<void> {
 async function ops(mf: Miniflare, path: string): Promise<Json> {
   const res = await mf.dispatchFetch(`http://custody${path}`, { headers: { Authorization: `Bearer ${OPS}` } });
   return (await res.json()) as Json;
+}
+
+/** The founder's own door, as « Colis perdu » is declared on it. */
+async function opsPost(mf: Miniflare, path: string, body: Json): Promise<{ status: number; json: Json }> {
+  const res = await mf.dispatchFetch(`http://custody${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${OPS}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, json: (await res.json()) as Json };
 }
 
 async function waitFor(what: string, ok: () => boolean, ms = 10_000): Promise<void> {
@@ -258,8 +287,28 @@ function readRowOf(dir: string, key: string, orderId: string): Json | undefined 
   return undefined;
 }
 
+/** Overwrite one order's stored row under `key` — written while no runtime is up. */
+function writeRowOf(dir: string, key: string, orderId: string, value: unknown): number {
+  let n = 0;
+  for (const file of filesUnder(dir).filter((f) => f.endsWith('.sqlite') && !f.includes('metadata'))) {
+    const db = new DatabaseSync(file);
+    try {
+      const rows = db.prepare('select key, value from _cf_KV').all() as unknown as { key: Uint8Array; value: Uint8Array }[];
+      for (const row of rows) {
+        if (Buffer.from(row.key).toString('latin1') !== key) continue;
+        if (!JSON.stringify(deserialize(Buffer.from(row.value))).includes(`"${orderId}"`)) continue;
+        db.prepare('update _cf_KV set value = ? where key = ?').run(serialize(value), row.key);
+        n += 1;
+      }
+    } finally {
+      db.close();
+    }
+  }
+  return n;
+}
+
 const world = (): World => ({
-  orders: new Set(), progressDown: new Set(), transitDown: new Map(), eligible: new Set(),
+  orders: new Set(), progressDown: new Set(), transitDown: new Map(), eligible: new Set(), kept: new Set(),
   transit: new Map(), progress: [], transits: [], alerts: [],
 });
 const alertsFor = (w: World, orderId: string) => w.alerts.filter((a) => (a.body['payload'] as Json)['order_id'] === orderId);
@@ -324,6 +373,117 @@ describe('a message to Shop+ still not delivered after its window tells the foun
     const rowA = readRowOf(dir, ELIGIBILITY_OUTBOX_KEY, A);
     expect(rowA, 'still pending, its attempts its own sends').toMatchObject({ status: 'pending', attempts: w.progress.filter((h) => h.orderId === A).length });
   }, 90_000);
+});
+
+/** The one alert for this order and message: after the window, its own id, exactly the ruled keys. */
+function theOneAlert(w: World, O: string, message: string, first: number): void {
+  const mine = alertsFor(w, O);
+  expect(mine, `${O}: exactly one alert`).toHaveLength(1);
+  const [alert] = mine;
+  expect(alert!.at - first, `${O}: alert +${alert!.at - first} ms after the first try — never before the window`).toBeGreaterThanOrEqual(WINDOW_MS - SLACK_MS);
+  const event = PlatformEventSchema.parse(alert!.body);
+  expect(event.name).toBe('reconciliation.alert.v1');
+  expect(event.envelope.command_id).toBe(`alerte-message_not_delivered-${O}-${message}`);
+  expect(event.payload, 'exactly the ruled keys').toEqual({ scenario: 'message_not_delivered', order_id: O, message });
+}
+
+/** The row's first-try stamp is the first try's own instant (a stamp reset at a later try is a window late). */
+function stampedAtFirstTry(row: Json | undefined, first: number): void {
+  expect(typeof row?.['firstTriedAt'], 'the row carries its first try').toBe('number');
+  expect(Math.abs((row!['firstTriedAt'] as number) - first), 'the first try\'s instant, kept across tries').toBeLessThanOrEqual(1_000);
+}
+
+describe('the refusal and lost-parcel messages tell the founder too', () => {
+  it('a pickup refused while Shop+ never takes its message: one alert naming « refus », after the window; custody\'s file still holds the message undelivered, stamped at its first try', async () => {
+    const w = world();
+    const dir = freshDir('refus');
+    const R = 'ord-nonlivre-refus';
+    w.orders.add(R);
+    w.progressDown.add(R);
+    const mf = boot(dir, w);
+
+    await step(mf, R, '/order/open', { taskId: `task-${R}`, packageId: `pkg-${R}`, correlationId: `corr-${R}`, supplierId: SUPPLIER }, { ok: true });
+    await step(mf, R, '/secrets/arm', { command_id: `arm-p-${R}`, kind: 'pickup_verification_code', secret: `PICK-${R}` }, { ok: true });
+    await step(mf, R, '/verification', {
+      command_id: `v-${R}`, riderId: 'rider-nonlivre-0001', presentedPickupCode: `PICK-${R}`,
+      checkResults: { ...ALL_PASS, emballage_intact: false }, dwellSec: 150, evidenceBundleId: `ev-${R}`,
+    }, { ok: true, kind: 'refused' });
+    await waitFor('R\'s first refusal try', () => w.progress.some((h) => h.orderId === R && h.stage === 'refus'));
+    const first = w.progress.find((h) => h.orderId === R)!.at;
+
+    await waitFor('R\'s alert', () => alertsFor(w, R).length > 0, 15_000);
+    await pause(2_000);
+    theOneAlert(w, R, 'refus', first);
+    expect(w.alerts, 'no other alert').toHaveLength(1);
+
+    const tries = w.progress.filter((h) => h.orderId === R);
+    expect(tries.every((h) => h.stage === 'refus'), 'only the refusal message went to Shop+').toBe(true);
+    await stop(mf);
+    const row = readRowOf(dir, REFUS_OUTBOX_KEY, R);
+    expect(row, 'still undelivered in custody\'s own file, its attempts its own sends').toMatchObject({ status: 'pending', attempts: tries.length });
+    stampedAtFirstTry(row, first);
+  }, 60_000);
+
+  it('a parcel declared lost while Shop+ never takes its message: one alert naming « perdu », after the window; custody\'s file still holds the message undelivered, stamped at its first try', async () => {
+    const w = world();
+    const dir = freshDir('perdu');
+    const L = 'ord-nonlivre-perdu';
+    w.orders.add(L);
+    w.progressDown.add(L);
+    const mf = boot(dir, w);
+
+    await sealed(mf, L);
+    expect(await opsPost(mf, '/ops/colis/perdu', { orderId: L, command_id: `perdu-${L}`, amount: 9_000 }))
+      .toEqual({ status: 200, json: { ok: true, status: 'declare' } });
+    await waitFor('L\'s first lost-parcel try', () => w.progress.some((h) => h.orderId === L && h.stage === 'perdu'));
+    const first = w.progress.find((h) => h.orderId === L)!.at;
+
+    await waitFor('L\'s alert', () => alertsFor(w, L).length > 0, 15_000);
+    await pause(2_000);
+    theOneAlert(w, L, 'perdu', first);
+    expect(w.alerts, 'no other alert').toHaveLength(1);
+
+    const tries = w.progress.filter((h) => h.orderId === L);
+    expect(tries.every((h) => h.stage === 'perdu'), 'only the lost-parcel message went to Shop+').toBe(true);
+    await stop(mf);
+    const row = readRowOf(dir, LOST_OUTBOX_KEY, L);
+    expect(row, 'still undelivered in custody\'s own file, its attempts its own sends').toMatchObject({ status: 'pending', attempts: tries.length });
+    stampedAtFirstTry(row, first);
+  }, 60_000);
+
+  it('a message tried once, then resting for want of Shop+\'s key, keeps its first try\'s instant and still raises its one alert; the alert moves nothing', async () => {
+    const w = world();
+    const dir = freshDir('repos');
+    const P = 'ord-nonlivre-repos';
+    w.orders.add(P);
+    w.progressDown.add(P);
+    let mf = boot(dir, w);
+
+    await sealed(mf, P);
+    expect(await opsPost(mf, '/ops/colis/perdu', { orderId: P, command_id: `perdu-${P}`, amount: 9_000 }))
+      .toEqual({ status: 200, json: { ok: true, status: 'declare' } });
+    await waitFor('P\'s one try', () => w.progress.some((h) => h.orderId === P && h.stage === 'perdu'));
+    const first = w.progress.find((h) => h.orderId === P)!.at;
+    await pause(1_000);
+    expect(alertsFor(w, P), 'stopped well inside the window').toEqual([]);
+    await stop(mf);
+
+    const tried = readRowOf(dir, LOST_OUTBOX_KEY, P);
+    expect(tried, 'tried once, refused').toMatchObject({ status: 'pending', attempts: 1 });
+    stampedAtFirstTry(tried, first);
+    // Shop+'s key is gone: the row has come to rest without it, its stamp kept.
+    const resting = { ...tried!, status: 'unsendable_no_config' };
+    expect(writeRowOf(dir, LOST_OUTBOX_KEY, P, resting), 'one row seeded').toBe(1);
+
+    mf = boot(dir, w, false);
+    await waitFor('P\'s alert', () => alertsFor(w, P).length > 0, 15_000);
+    await pause(2_000);
+    theOneAlert(w, P, 'perdu', first);
+    expect(w.alerts, 'no other alert').toHaveLength(1);
+    expect(w.progress.filter((h) => h.orderId === P), 'nothing more reached Shop+').toHaveLength(1);
+    await stop(mf);
+    expect(readRowOf(dir, LOST_OUTBOX_KEY, P), 'still resting, exactly as it was').toEqual(resting);
+  }, 60_000);
 });
 
 describe('the window can shrink for a test and never loosen', () => {
