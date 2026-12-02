@@ -3,6 +3,65 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-02 · PORTE-FICHIER-1 + PORTE-TABLEAU-1 — only the rider who holds the course writes into a parcel's file, wrong pickup checks and return keys lock after five and the founder frees them from his board, and both rider doors have a per-address ceiling · lanes S33, S34 + coordinator · on the branch, NOT merged, NOT deployed
+
+**Founder.** Batch 16 « Go » (2026-12-02 16:09 UTC). His cards the same afternoon: « Per address, twice a busy area » (16:29 UTC) and « Lock it, you unlock » (16:33 UTC). Batch 11's « Only after your go » reading holds: this work stays on this machine until he answers the report.
+
+**Spec.** Sera-Build-Spec §6.5 (« custody stays with courier/hub until a supplier two-key return handoff + inspection »); Execution Contract §11 (« threat model per ⚠ slice · authn/authz matrices · horizontal+vertical privilege-escalation tests ») and l.10 (a mock must not hide the producer's real identity and failure behaviour); CLAUDE.md Law #3 (custody is sacred; one current custodian) and Law #7.
+
+**What changed.**
+- *A parcel's file takes acts only from the rider holding its course.* Before any rider act, custody asks logistics whether this rider holds this order's course. If he does not, the act is refused 403 `rider_not_assigned` and nothing is written. When logistics no longer counts him because his course just closed, the router marks the request; custody then answers only the rider whose closing act (the drop, or the two-key handover) is on the file. That check comes before any replay of an earlier record.
+- *Five wrong pickup checks lock the pickup; five wrong return key pairs lock the return handover.* This is the same rule as the buyer's code. A code that has not reached custody yet, or a pair before it is armed, never counts. A lock refuses without writing and raises one alert per lock. The rider's phone names each lock and says to call Séra.
+- *The founder's board shows each lock on its own line and frees it by name.* The board read gains `verrousBloques` (one row per course and kind), and it is absent when empty, so `codesBloques` is unchanged. The unlock relay accepts `pickup_check` or `return_handover` and refuses any other value with 400 before a lookup. The console section is now « Codes bloqués », with its own words per kind (14 catalog lines, register neutral).
+- *The seller's return key reaches the phone only once custody holds it.* The rider's session shows it once the supplier has confirmed AND the arm has landed. Until then the app shows its wait line.
+- *Both rider doors have a per-address ceiling.* Custody: namespace 3001; logistics: namespace 3002; binding `LIMITE_PORTE_LIVREUR`; 400 a minute per address; the arithmetic is written in each `wrangler.toml`.
+  - Each is asked first on the rider routes. CF-Connecting-IP is the key, IPv6 by its /64, `sans-adresse` when absent.
+  - It fails open. Past the ceiling the door answers 429 `too_many_requests` with Retry-After 60.
+  - The phone reads that 429 as « Séra ne répond pas. Réessayez dans un moment. Rien n'est perdu. »
+  - The SOS doors, the founder's doors, the producers' doors and the intake doors are never counted.
+
+**What did not change.** No money rule, no new message shape between the apps, no migration. The buyer's code lock is unchanged. The custody spine still decides every two-key handover both-or-neither.
+
+**Evidence.**
+- *Custody's real Worker behind logistics' real Worker, asking custody's file and lock reads.*
+  - A stranger's acts are refused and leave no row.
+  - Five wrong pickup checks lock, and the founder's unlock frees it.
+  - Five wrong pairs lock the handover; an unarmed pair strikes nothing and passes once armed.
+  - A rider whose course was taken back gets no answer from his old act's record, while the closing rider's exact replay still answers « duplicate ».
+  - Past the ceiling nothing reaches logistics, and the founder's and producers' reads answer as from a fresh address.
+- *Seller key.* The session shows no seller key while its arm is held in transit, and the same key once it lands (cle-vendeur-armee, porte-fichier).
+- *Board rows.* Locks made by real rider acts on real custody show as rows. One course holding both locks shows two rows, and each unlock frees only its own. Custody with an older build gives no row, never a partial one.
+- *Rider app walks (real screens, only fetch faked).* Both locks are told by name, a 429 reads as « Séra ne répond pas », and the handover's command id is forgotten after a lock.
+- *Console walks (Playwright, outside the board).* Each lock row's words, its unlock and its done line: 13 of 13.
+- *Mutations.* Each anchor matched once, went red, was restored and checked with `cmp`, and the bundle was rebuilt: 32 + 13 at the two slices, 6 on the review fixes, and 3 by the coordinator.
+- *Gates.* The two-key gate: OK on the positive fixture, refused on the negative. Copy-lint: rider app 393 entries and console 375, 0 violations.
+- *Board (coordinator).* ALL GATES GREEN, exit 0, at the head after both review-fix commits, turbo forced (0 cached of 11): logistics 64 files / 742, custody 44 / 521, rider app 68 / 649, dispatch console 14 / 125, evidence 2 / 5, observability 1 / 3, commerce-core 1 / 7, flags-client 1 / 3. An earlier board at the slices' head was green too (logistics 740, custody 518, console 124). The custody suite ran green twice in a row after the fixes.
+
+**Verifiers (ONE pass per slice, fresh context, handled once, not re-inspected).**
+- PORTE-FICHIER-1: 0 blocker, 1 major, 3 minor, 5 notes. Fixed:
+  - the seller key now shows only once armed;
+  - the router's mark is checked before any replay, at the drop and at the handover;
+  - a test now proves the founder's and producers' doors stay outside the ceiling;
+  - the « burns nothing » comments now state the rule.
+- PORTE-TABLEAU-1: 0 blocker, 0 major, 2 minor, 5 notes. Fixed:
+  - one course with both locks shows two rows (tested);
+  - a re-read with a kind row is tested;
+  - a stale comment and a cast import are corrected.
+- Journalled: the rest, under Still open.
+
+**Still open.**
+- An existing file that already holds five refusals of one kind comes back locked when replayed after the release, as the buyer's code does. The founder frees it from his board.
+- The two locks live in the replayed spine; no test restarts custody between the fifth refusal and the unlock.
+- The bag-return stand-in in the rider app's walks states its own limits; a seam on the real Worker is a follow-on.
+- When an arm attempt fails, the seller key shows only after logistics' next try, about 60 s later. The « not armed yet » test waits up to 90 s for it.
+- « Byte-identical » for `codesBloques` is checked as deep-equal. The source keeps key order.
+- Both ceilings are proven on Miniflare's fixed-window limiter. The platform's limiter is per location and sliding, so they stay unproven until a real `wrangler deploy` runs.
+- The numbers (400 a minute per address, at each service) are shown in the batch report for his OK.
+
+**Release order.** Séra logistics first (custody asks it whether a rider holds the course, and its board reads custody's new lock fields, showing nothing until custody has them), then custody, then the rider app; the console is pulled from main by the founder.
+
+---
+
 ## 2026-12-02 · Batch 15 (FILS-GARDE-1 + FILS-LOGISTIQUE-1 + FILS-GARDE-2) — MERGED and DEPLOYED; rider app PUBLISHED
 
 **Founder.** « go, and the tap on shop+ is done » on the batch 15 report (2026-12-02 13:44 UTC): push, open the pull requests, merge and release in order, Séra first. Each service deploy waited for his approval in the `production` environment.
