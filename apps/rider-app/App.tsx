@@ -1937,10 +1937,12 @@ export default function App() {
     const key = `return-handover|${liveAssignment.orderId}|${sellerKey}|${riderKey}`;
     // A refused pair burns nothing and is committed under its id: the retry
     // once logistics' arm has landed is a fresh act (the same law as above).
+    // The lock (PORTE-FICHIER-1) too: once Séra unlocks, the held id would
+    // replay the committed lock for ever.
     if (
       handoverPhase.kind === 'answered' &&
       handoverPhase.answer.kind === 'refused' &&
-      handoverPhase.answer.reason === 'return_two_key_refused'
+      (handoverPhase.answer.reason === 'return_two_key_refused' || handoverPhase.answer.reason === 'return_handover_locked')
     ) {
       oublierTentative(key);
     }

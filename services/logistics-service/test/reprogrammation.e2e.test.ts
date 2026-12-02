@@ -623,7 +623,10 @@ describe('REPROGRAMMATION-2 — the dispatcher sends a rescheduled course home, 
     // The lever after the fact: nothing live to decide on.
     expect(await desk(logistics).renvoyer(O, 'cmd-rpr-late')).toEqual({ kind: 'refused', reason: 'no_active_course' });
     // The buyer's code moves nothing any more.
-    expect((await riderCustody(custody, '/rider/delivery/drop', code, { orderId: O, command_id: 'rpr-d-late', dropCode: 'DROP-rpr' })).status).toBe(409);
+    const rows = async () => JSON.stringify(await (await custody.dispatchFetch(`http://custody/ops/attestations?orderId=${O}`, { headers: { Authorization: `Bearer ${CUSTODY_OPS}` } })).json());
+    const rowsAvant = await rows();
+    expect((await riderCustody(custody, '/rider/delivery/drop', code, { orderId: O, command_id: 'rpr-d-late', dropCode: 'DROP-rpr' })).status).toBe(403);
+    expect(await rows(), 'the refused act wrote nothing').toBe(rowsAvant);
 
     // ═══ A COURSE ALREADY ON ITS 2E PASSAGE: listed with the window the
     // founder fixed, the rider by name — and the same lever home. ═══

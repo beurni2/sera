@@ -744,6 +744,9 @@ export type CustodyCommand =
       kind: 'unlock_drop_code';
       command_id: string;
       attribution: 'founder_attested';
+      /** PORTE-FICHIER-1 — which lock the same road lifts; absent is the
+       *  buyer's code, so every row written before it replays unchanged. */
+      lock?: 'pickup_check' | 'return_handover';
       at: string;
     }
   /**
@@ -1324,7 +1327,13 @@ export class CustodyDO {
       case 'apply_return':
         return spine.applyDispatcherReturn(cmd.at);
       case 'unlock_drop_code':
-        return { ok: spine.unlockDropCode() };
+        return {
+          ok: cmd.lock === 'pickup_check'
+            ? spine.unlockPickupCheck()
+            : cmd.lock === 'return_handover'
+              ? spine.unlockReturnHandover()
+              : spine.unlockDropCode(),
+        };
       case 'declare_lost':
         return spine.declareLost(cmd.amount, cmd.at);
     }
@@ -2692,10 +2701,15 @@ export class CustodyDO {
     }
 
     /** Is the buyer's code locked? Never the code, never its digest. A file
-     *  not opened yet is simply not locked. */
+     *  not opened yet is simply not locked. PORTE-FICHIER-1 — the pickup
+     *  check's and the return handover's locks beside it, by name; the
+     *  buyer's code keeps the top-level fields its readers already know. */
     if (request.method === 'GET' && pathname === '/drop-code/lock') {
-      const lock = this.spine === null ? { locked: false, since: null } : this.spine.dropCodeLock();
-      return Response.json({ ok: true, ...lock });
+      const ouvert = { locked: false, since: null };
+      const lock = this.spine === null ? ouvert : this.spine.dropCodeLock();
+      const pickupCheck = this.spine === null ? ouvert : this.spine.pickupCheckLock();
+      const returnHandover = this.spine === null ? ouvert : this.spine.returnHandoverLock();
+      return Response.json({ ok: true, ...lock, pickupCheck, returnHandover });
     }
 
     /**
@@ -2729,6 +2743,9 @@ export class CustodyDO {
     }
 
     if (this.chain === null || this.spine === null) {
+      // PORTE-FICHIER-1 — a rider the course does not count learns nothing of
+      // whether this file exists: the router's own 403.
+      if (request.headers.get('X-Rider-Course-Not-Accepted') !== null) return Response.json({ ok: false, reason: 'rider_not_assigned' }, { status: 403 });
       return Response.json({ ok: false, reason: 'order_not_open' }, { status: 409 });
     }
 
@@ -2911,6 +2928,12 @@ export class CustodyDO {
       if (repete !== null) return this.replayOutcome(repete, cmd);
       if (this.tooLargeToCommit(cmd)) {
         return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
+      }
+      // PORTE-FICHIER-1 — five refused checks lock this file's pickup check:
+      // every fresh check, the right one too, is refused here and writes
+      // NOTHING (the drop code's rule); only the founder's unlock lifts it.
+      if (this.spine.pickupCheckLock().locked) {
+        return Response.json({ ok: false, reason: 'pickup_check_locked' }, { status: 409 });
       }
       const outcome = this.apply(this.spine, cmd) as { kind: string; reason?: string; detail?: string };
       /**
@@ -3372,6 +3395,16 @@ export class CustodyDO {
         if (Object.keys(missing).length > 0) await this.state.storage.put(missing);
         await this.reviveDropOutboxRows();
         return this.replayOutcome(prior.outcome, cmd);
+      }
+      // PORTE-FICHIER-1 — the router's mark: logistics no longer counts this
+      // rider on the course. Only the rider this file records as having
+      // delivered it is still answered (his re-typed code, the recovery road
+      // above); anyone else is refused here and nothing is written.
+      if (request.headers.get('X-Rider-Course-Not-Accepted') !== null) {
+        const livraison = this.log.find((r) => r.cmd.kind === 'confirm_drop' && r.outcome.httpStatus === 200 && r.outcome.body['status'] === 'custody_with_customer');
+        if (livraison === undefined || livraison.cmd.kind !== 'confirm_drop' || livraison.cmd.riderId !== doorRider) {
+          return Response.json({ ok: false, reason: 'rider_not_assigned' }, { status: 403 });
+        }
       }
       if (this.notTheHand(doorRider)) {
         return Response.json({ ok: false, reason: 'not_the_custodian' }, { status: 409 });
@@ -3836,6 +3869,14 @@ export class CustodyDO {
         await this.reviveRetourRows();
         return this.replayOutcome(prior.outcome, cmd);
       }
+      // PORTE-FICHIER-1 — the router's mark, as at the drop: only the rider
+      // this file records as having handed it back is still answered.
+      if (request.headers.get('X-Rider-Course-Not-Accepted') !== null) {
+        const remise = this.log.find((r) => r.cmd.kind === 'return_handover' && r.outcome.httpStatus === 200 && r.outcome.body['kind'] === 'returned_to_supplier');
+        if (remise === undefined || remise.cmd.kind !== 'return_handover' || remise.cmd.riderId !== handoverRider) {
+          return Response.json({ ok: false, reason: 'rider_not_assigned' }, { status: 403 });
+        }
+      }
       if (this.notTheHand(handoverRider)) {
         return Response.json({ ok: false, reason: 'not_the_custodian' }, { status: 409 });
       }
@@ -3844,6 +3885,12 @@ export class CustodyDO {
       }
       if (this.tooLargeToCommit(cmd)) {
         return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
+      }
+      // PORTE-FICHIER-1 — five wrong keys lock the handover: every fresh
+      // pair, the right one too, is refused here and writes NOTHING; only the
+      // founder's unlock lifts it.
+      if (this.spine.returnHandoverLock().locked) {
+        return Response.json({ ok: false, reason: 'return_handover_locked' }, { status: 409 });
       }
       const applied = this.apply(this.spine, cmd) as
         | { ok: true; event: unknown }
@@ -3910,13 +3957,22 @@ export class CustodyDO {
         return Response.json({ ok: false, reason: 'not_founder_door' }, { status: 409 });
       }
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-      if (body === null || !isBoundedStr(body['command_id'], MAX_ID) || (body['at'] !== undefined && !isIso(body['at']))) {
+      if (
+        body === null ||
+        !isBoundedStr(body['command_id'], MAX_ID) ||
+        (body['at'] !== undefined && !isIso(body['at'])) ||
+        (body['lock'] !== undefined && body['lock'] !== 'pickup_check' && body['lock'] !== 'return_handover')
+      ) {
         return malformed();
       }
+      // PORTE-FICHIER-1 — the same road names the lock it lifts; none named
+      // is the buyer's code, as every caller of this door already sends.
+      const nommee = body['lock'] as 'pickup_check' | 'return_handover' | undefined;
       const cmd: CustodyCommand = {
         kind: 'unlock_drop_code',
         command_id: (body['command_id'] as string).trim(),
         attribution: 'founder_attested',
+        ...(nommee !== undefined ? { lock: nommee } : {}),
         at: (body['at'] as string | undefined) ?? new Date().toISOString(),
       };
       const prior = this.priorFor(cmd);
@@ -3924,7 +3980,13 @@ export class CustodyDO {
       if (prior.kind === 'conflict') {
         return Response.json({ ok: false, reason: 'command_id_reused_with_other_content' }, { status: 409 });
       }
-      if (!this.spine.dropCodeLock().locked) return Response.json({ ok: true, status: 'pas_bloque' });
+      const verrou =
+        nommee === 'pickup_check'
+          ? this.spine.pickupCheckLock()
+          : nommee === 'return_handover'
+            ? this.spine.returnHandoverLock()
+            : this.spine.dropCodeLock();
+      if (!verrou.locked) return Response.json({ ok: true, status: 'pas_bloque' });
       if (this.tooLargeToCommit(cmd)) {
         return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
       }

@@ -304,8 +304,11 @@ async function readAnswer(res: Response): Promise<CustodyAnswer> {
   if (res.status === 401) return { kind: 'unauthorized' };
   // 503 is the door's own « I could not reach the object / the rider
   // directory » (custody_object_unavailable · rider_directory_unavailable),
-  // and 5xx generally is not an answer about custody at all.
-  if (res.status >= 500) {
+  // and 5xx generally is not an answer about custody at all. Nor is 429, the
+  // door's ceiling per address (PORTE-FICHIER-1): nothing was read or
+  // written, so it is a wait, the held command id is kept, and the same
+  // press goes through once the minute has passed.
+  if (res.status >= 500 || res.status === 429) {
     const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     const reason = typeof body?.['reason'] === 'string' ? (body['reason'] as string) : undefined;
     return { kind: 'unreachable', reason };

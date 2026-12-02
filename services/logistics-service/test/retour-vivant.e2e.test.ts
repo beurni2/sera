@@ -374,8 +374,11 @@ describe('RETOUR-VIVANT-1 — the road home crosses BOTH real Workers', () => {
     expect(reouvert.json).toEqual({ ok: true, status: 'aucune_course' });
 
     // The buyer's code can no longer move the package anywhere.
+    const rows = async () => JSON.stringify(await (await custody.dispatchFetch(`http://custody/ops/attestations?orderId=${O}`, { headers: { Authorization: `Bearer ${CUSTODY_OPS}` } })).json());
+    const rowsAvant = await rows();
     const drop = await riderCustody(custody, '/rider/delivery/drop', code, { orderId: O, command_id: 'rv1-d-late', dropCode: 'DROP-rv1' });
-    expect(drop.status).toBe(409);
+    expect(drop.status).toBe(403);
+    expect(await rows(), 'the refused act wrote nothing').toBe(rowsAvant);
 
     // ═══ THE RIDER IS FREE: the same rider takes a new course — if the
     // returned course's lease had not released, the authority would refuse

@@ -387,10 +387,12 @@ describe('the founder declares a parcel lost on the road — both real Workers',
 
     // A later door act on a lost article is refused by name.
     const { codeScelle, chains } = sealed;
+    const rowsAvant = JSON.stringify((await custodyOps(custody, `/attestations?orderId=${A}`)).json);
     const evidence = await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: A, command_id: 'e-after', bundle: { taskId: chains[A]!['task_id'], packageId: chains[A]!['package_id'], custodySealId: codeScelle, artifacts: [], capturedAt: T },
     });
-    expect(evidence).toEqual({ status: 409, json: expect.objectContaining({ ok: false, reason: 'custody_not_with_courier' }) });
+    expect(evidence).toEqual({ status: 403, json: { ok: false, reason: 'rider_not_assigned' } });
+    expect(JSON.stringify((await custodyOps(custody, `/attestations?orderId=${A}`)).json), 'the refused act wrote nothing').toBe(rowsAvant);
     expect(await custodian(custody, A)).toBe('lost:sera');
 
     // He takes the next course: the lease was released.
@@ -479,8 +481,10 @@ describe('the founder declares a parcel lost on the road — both real Workers',
       .toEqual({ status: 200, json: { ok: true, status: 'declare' } });
     expect(await custodian(custody, O)).toBe('lost:sera');
     expect(await claims(custody, O)).toEqual([{ orderId: O, cause: 'sera_loss', amount: 9_000, evidenceBundleId: `ev-${O}`, state: 'opened' }]);
+    const rowsAvant = JSON.stringify((await custodyOps(custody, `/attestations?orderId=${O}`)).json);
     const handover = await riderCustody(custody, '/rider/return/handover', code, { orderId: O, command_id: 'pr-ho', sellerKey: 'ABC-DEF', riderKey: ouvert!['codeRetour'] });
-    expect(handover.json['reason']).toBe('custody_not_with_courier');
+    expect(handover.json['reason']).toBe('rider_not_assigned');
+    expect(JSON.stringify((await custodyOps(custody, `/attestations?orderId=${O}`)).json), 'the refused act wrote nothing').toBe(rowsAvant);
     expect(await custodian(custody, O)).toBe('lost:sera');
     await attendre(async () => shop.accepted.filter((e) => (e['payload'] as Json)['orderId'] === O).length, (n) => n === 1, 'package.lost.v1 never reached Shop+');
   }, 120_000);

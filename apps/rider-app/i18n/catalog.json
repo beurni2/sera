@@ -1680,6 +1680,18 @@
     "screenClass": "instruction"
   },
   {
+    "key": "verify.bloque",
+    "fr": "La vérification est bloquée.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "verify.bloque_hint",
+    "fr": "Cinq essais ont été refusés. Ne prenez pas le colis et appelez Séra. Quand Séra débloque, appuyez encore sur « Envoyer la vérification ».",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
     "key": "route.depart_titre",
     "fr": "Colis scellé. La route est à vous.",
     "register": "neutral",
@@ -1958,6 +1970,18 @@
   {
     "key": "retour.refuse_deux_cles_hint",
     "fr": "Réessayez dans un moment. Le colis reste avec vous.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "retour.bloque",
+    "fr": "La remise est bloquée.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "retour.bloque_hint",
+    "fr": "Cinq essais ont été refusés. Gardez le colis et appelez Séra. Quand Séra débloque, échangez encore les deux codes.",
     "register": "neutral",
     "screenClass": "instruction"
   },

@@ -259,9 +259,11 @@ describe('VRAI-ROUTE — the whole road, machine-armed, in the rider her own han
     // THE ROAD IS THE CUSTODIAN'S ALONE (verifier MAJOR): a second, perfectly
     // authenticated rider — never this order's — can narrate NOTHING. A
     // forged arrival would have opened the buyer's code reveal early.
+    // PORTE-FICHIER-1: he does not hold the course, so the door refuses him
+    // before the file.
     const forgeDep = await call(mf, 'POST', '/rider/transit/depart', FORAIN_CODE, { orderId: O, command_id: 'forge-dep' });
-    expect(forgeDep.status).toBe(409);
-    expect(forgeDep.json).toMatchObject({ ok: false, reason: 'not_the_custodian' });
+    expect(forgeDep.status).toBe(403);
+    expect(forgeDep.json).toEqual({ ok: false, reason: 'rider_not_assigned' });
 
     // « En route » — first-wins, and the replay answers the ORIGINAL instant.
     const dep = await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId: O, command_id: 'dep-1' });
@@ -271,8 +273,8 @@ describe('VRAI-ROUTE — the whole road, machine-armed, in the rider her own han
     // ...and the foreign hand cannot forge the ARRIVAL either, which is the
     // fact the remise reveal turns on.
     const forgeArr = await call(mf, 'POST', '/rider/transit/arrive', FORAIN_CODE, { orderId: O, command_id: 'forge-arr' });
-    expect(forgeArr.status).toBe(409);
-    expect(forgeArr.json).toMatchObject({ ok: false, reason: 'not_the_custodian' });
+    expect(forgeArr.status).toBe(403);
+    expect(forgeArr.json).toEqual({ ok: false, reason: 'rider_not_assigned' });
     const depAgain = await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId: O, command_id: 'dep-2' });
     expect(depAgain.json).toMatchObject({ ok: true, status: 'deja', at: dep.json['at'] });
 
@@ -309,6 +311,8 @@ describe('VRAI-ROUTE — the whole road, machine-armed, in the rider her own han
     expect(att.json['transit']).toMatchObject({
       departedAt: dep.json['at'], departedBy: RIDER, arrivedAt: arr.json['at'], arrivedBy: RIDER,
     });
+    // The foreign rider's two tries wrote nothing.
+    expect(JSON.stringify(att.json).includes(FORAIN), 'the foreign rider is nowhere in the attestations').toBe(false);
 
     // BOTH WIRES: the two transit facts and the one eligibility event cross.
     for (let i = 0; i < 80 && (inbox.transit.length < 2 || inbox.progress.length < 1); i += 1) {
