@@ -3,6 +3,25 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-02 · Batches 12, 13 and 14 + LECTURE-PATIENTE-1 — MERGED and DEPLOYED; rider app PUBLISHED
+
+**Founder.** « Go » on the batch 14 report (2026-12-02 01:42 UTC): push, open the pull requests, merge and release in order after batch 13. Card 02:37 UTC « Fix the test, then deploy ». Each service deploy waited for his approval in the `production` environment (his « done » at 03:15 and 03:18 UTC).
+
+**Merges.** PR #20 (batch 14) merged as `6db77aa` (merge commit). Main's ci 261 failed on both attempts on one test-harness race (the return test read custody's file while custody wrote it, « database is locked »), every other check green; fixed by LECTURE-PATIENTE-1, PR #21 merged as `e9c7de5`; main's ci 263 green on its first attempt.
+
+**Deployed from main at `e9c7de5`** (carrying batches 12, 13 and 14, which had waited for Boutik+'s offer deploy):
+- logistics-deploy 50 (id 46800842756) green: the guard passed on main's newest commit, every key step ran, « PROVENANCE OK — live logistics Worker is e9c7de56750eb873c481b69dbc80adc50fc8a5f1 speaking canon 3.32.0 » (it was `70429b4`, canon 3.30.0).
+- custody-deploy 35 (id 46801306362, the delivery key left as the Worker holds it) green: « PROVENANCE OK — live custody Worker is e9c7de56750eb873c481b69dbc80adc50fc8a5f1 speaking canon 3.32.0 » (it was `33f3e58`, canon 3.30.0).
+- The only warning on either is GitHub's Node 20 notice.
+
+**Rider app.** expo-preview 184 green on `e9c7de5` (183 was skipped on `6db77aa`, whose ci was red).
+
+**Not checked.** The live services were not called from here; each deploy's own health poll is the evidence above.
+
+**Still open.** As named in the slice entries below.
+
+---
+
 ## 2026-12-02 · LECTURE-PATIENTE-1 — a test that reads custody's file while custody writes it waits a moment instead of failing
 
 **Founder.** Card 2026-12-02 02:37 UTC « Fix the test, then deploy » (asked after main's check on the batch 14 merge failed twice on this test; the other choice was a third re-run).
