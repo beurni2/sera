@@ -3,6 +3,24 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-02 · Batch 15 (FILS-GARDE-1 + FILS-LOGISTIQUE-1 + FILS-GARDE-2) — MERGED and DEPLOYED; rider app PUBLISHED
+
+**Founder.** « go, and the tap on shop+ is done » on the batch 15 report (2026-12-02 13:44 UTC): push, open the pull requests, merge and release in order, Séra first. Each service deploy waited for his approval in the `production` environment.
+
+**Merge.** PR #22 merged as `19a4f96` (merge commit) at 14:01 UTC; main's ci 265 green on its first attempt.
+
+**Deployed from main at `19a4f96`**, logistics before custody:
+- logistics-deploy 51 (id 46900650850) green: the guard passed on main's newest commit with ci green, « PROVENANCE OK — live logistics Worker is 19a4f9674ba280e036c918157f8d139e4d7da3f6 speaking canon 3.32.0 » (it was `e9c7de5`, canon 3.32.0).
+- custody-deploy 36 (id 46902149792, the delivery key left as the Worker holds it) green: « release allowed — 19a4f96… is main's newest commit, and ci passed on it », « PROVENANCE OK — live custody Worker is 19a4f9674ba280e036c918157f8d139e4d7da3f6 speaking canon 3.32.0 » (it was `e9c7de5`).
+
+**Rider app.** expo-preview 185 green on `19a4f96`. It published by itself after the merge at 14:11 UTC, before the two services went live (14:23 and 14:26 UTC). Harmless: in those minutes the new screens read the older services' answers exactly as the previous app did; the calm « Séra n'a pas encore reçu le code » answer only exists once custody carries this batch.
+
+**Not checked.** The live services were not called from here; each deploy's own health poll is the evidence above.
+
+**Still open.** As named in the slice entry below.
+
+---
+
 ## 2026-12-02 · FILS-GARDE-1 + FILS-LOGISTIQUE-1 + FILS-GARDE-2 — « Je suis arrivé » always reaches Shop+, a code still on its way is told as waiting, every send has a time limit, the founder's board answers on time and reads custody's word, a late pickup code is sent again promptly, and a message still not delivered after an hour reaches his alerts · lanes S30, S31, S32 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** Batch 15 « You can start working on the next batch » (2026-12-02 08:34 UTC). Batch 11's « Only after your go » reading holds: this work stays on this machine until he answers the report.
