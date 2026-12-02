@@ -282,8 +282,9 @@ export function returnOpenOutcome(answer: CustodyAnswer): ActOutcomeKeys {
 }
 
 /** After « Échanger les deux codes » (`POST /rider/return/handover`). A refused
- *  pair burns nothing (the registry checks both before consuming either), so
- *  « réessayez » is honest: the keys logistics armed land within moments. */
+ *  pair spends neither key (the registry checks both before consuming either),
+ *  so « réessayez » is honest. A refusal while the keys are armed counts toward
+ *  the five-try lock; one before they are armed does not. */
 export function handoverOutcome(answer: CustodyAnswer): ActOutcomeKeys {
   if (returnedToSupplier(answer)) return { title: 'retour.done', tone: 'ok' };
   if (answer.kind === 'refused') {

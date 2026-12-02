@@ -538,8 +538,11 @@ describe('only the rider who holds the course writes into a parcel\'s file', () 
       body: JSON.stringify({ command_id: 'r1-sv', orderId: O, code: codeRetour }),
     });
     expect(((await verdict.json()) as Json)['verdict']).toBe('confirme');
-    const codeVendeur = (await assignmentDe(w.logistics, code))!['codeRetourFournisseur'] as string;
     await arme(w, O, 'seller_return_acceptance');
+    const codeVendeur = await attendre('the seller key once armed', async () => {
+      const x = await assignmentDe(w.logistics, code);
+      return typeof x?.['codeRetourFournisseur'] === 'string' ? (x['codeRetourFournisseur'] as string) : undefined;
+    });
 
     // The handover is a door act too: one question.
     const avantRemise = w.seen.versLogistique.length;
@@ -644,8 +647,11 @@ describe('a closed file answers its closing rider\'s replay and re-type, and nob
       method: 'POST', headers: { Authorization: `Bearer ${INTAKE}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ command_id: 'h1-sv', orderId: O, code: codeRetour }),
     }).then((r) => r.text());
-    const codeVendeur = (await assignmentDe(w.logistics, code))!['codeRetourFournisseur'] as string;
     await arme(w, O, 'seller_return_acceptance');
+    const codeVendeur = await attendre('the seller key once armed', async () => {
+      const x = await assignmentDe(w.logistics, code);
+      return typeof x?.['codeRetourFournisseur'] === 'string' ? (x['codeRetourFournisseur'] as string) : undefined;
+    });
     expect(await acts.completeReturn({ commandId: id('h1-h'), orderId: O, sellerKey: codeVendeur, riderKey: codeRetour }, code)).toMatchObject({ kind: 'recorded', body: { kind: 'returned_to_supplier' } });
     await attendre('the course closed `returned`', async () => ((await assignmentDe(w.logistics, code)) === null ? true : undefined));
 
@@ -662,6 +668,96 @@ describe('a closed file answers its closing rider\'s replay and re-type, and nob
     const renvoi = await custodyCall(w.custody, 'POST', '/rider/return/handover', code, { orderId: O, command_id: 'h1-h-encore', sellerKey: codeVendeur, riderKey: codeRetour });
     expect(renvoi, 'today\'s road for the closing rider').toMatchObject({ status: 409, json: { ok: false, reason: 'return_not_open' } });
     expect((await lignes(w, O)).total).toBe(avantLignes.total + 1);
+  }, TIMEOUT);
+});
+
+describe('a rider whose course was taken back gets no answer from his old act\'s record', () => {
+  /** The founder takes the course back from R1 before any seal and gives it to R2; custody holds R2's pickup code. */
+  async function redonnee(w: World, O: string, assignmentId: string, R2: string, prefix: string, paymentMode?: string): Promise<string> {
+    const pickups = () => w.seen.arms.filter((a) => a.orderId === O && a.kind === 'pickup_verification_code' && a.status === 200).length;
+    const avant = pickups();
+    const reprise = await ops(w.logistics, '/ops/assignment/take-back', { command_id: `${prefix}-rep`, assignmentId, custodyNotBegun: true });
+    expect((reprise['assignment'] as Json | undefined)?.['status'], JSON.stringify(reprise)).toBe('taken_back_by_dispatch');
+    const { code } = await courseConfiee(w.logistics, O, R2, prefix, paymentMode);
+    await attendre('R2\'s pickup code armed', async () => (pickups() > avant ? true : undefined));
+    return code;
+  }
+
+  it('the drop: R1 sent it before the seal and it was refused on the record; R2 sealed and delivered; R1\'s exact re-send is refused by name, writes nothing and revives no message, while R2\'s exact replay still answers « duplicate »', async () => {
+    const w = monde({ shopWired: false });
+    const O = 'ord-fichier-repris-livre';
+    const DROP = 'DROP-REPRIS';
+    const r1 = await courseConfiee(w.logistics, O, 'rider-fichier-repris-1', 'p1');
+    await arme(w, O, 'pickup_verification_code');
+    const avantSceau = await custodyCall(w.custody, 'POST', '/rider/delivery/drop', r1.code, { orderId: O, command_id: 'p1-d', dropCode: DROP });
+    expect(avantSceau, 'before the seal: the spine\'s refusal').toMatchObject({ status: 409, json: { ok: false, reason: 'not_validated' } });
+
+    const code2 = await redonnee(w, O, r1.assignmentId, 'rider-fichier-repris-2', 'p2');
+    await jusquaLaPorte(w, O, code2, 'p2', DROP);
+    expect(await appCustody(w).confirmDrop({ commandId: id('p2-d'), orderId: O, dropCode: DROP }, code2)).toMatchObject({ kind: 'recorded', body: { status: 'custody_with_customer' } });
+    await attendre('R2\'s course closed', async () => ((await assignmentDe(w.logistics, code2)) === null ? true : undefined));
+
+    // Shop+'s key set and custody redeployed: the delivery's message rests until something revives it.
+    await relancerCustody(w, { shopWired: true });
+    const validated = () => w.seen.shop.filter((m) => m.body['name'] === 'delivery.validated.v1' && JSON.stringify(m.body).includes(O));
+    await new Promise((r) => setTimeout(r, 1_500));
+    expect(validated(), 'nothing is sent before a revive').toEqual([]);
+
+    const avant = await fichier(w, O);
+    const encore = await custodyCall(w.custody, 'POST', '/rider/delivery/drop', r1.code, { orderId: O, command_id: 'p1-d', dropCode: DROP });
+    expect(encore, 'R1\'s exact re-send').toMatchObject({ status: 403, json: { ok: false, reason: 'rider_not_assigned' } });
+    await new Promise((r) => setTimeout(r, 1_500));
+    expect(validated(), 'his re-send revived no message').toEqual([]);
+    expect(await fichier(w, O), 'his re-send wrote nothing').toBe(avant);
+
+    // R2 closed the file: his exact replay is answered, and it does revive the message.
+    const replay = await custodyCall(w.custody, 'POST', '/rider/delivery/drop', code2, { orderId: O, command_id: 'p2-d', dropCode: DROP });
+    expect(replay).toMatchObject({ status: 200, json: { ok: true, status: 'custody_with_customer', duplicate: true } });
+    await attendre('the message reached Shop+', async () => (validated().length > 0 ? true : undefined));
+    expect(validated(), 'sent once').toHaveLength(1);
+  }, TIMEOUT);
+
+  it('the two-key handover: R1 sent it before any return and it was refused on the record; R2 handed the parcel back; R1\'s exact re-send is refused by name and writes nothing, while R2\'s exact replay still answers « duplicate »', async () => {
+    const w = monde();
+    const O = 'ord-fichier-repris-rendu';
+    const r1 = await courseConfiee(w.logistics, O, 'rider-fichier-repris-h1', 'q1', DOOR);
+    await arme(w, O, 'pickup_verification_code');
+    const corps = { orderId: O, command_id: 'q1-h', sellerKey: 'AAA-AAA', riderKey: 'BBB-BBB' };
+    const avantRetour = await custodyCall(w.custody, 'POST', '/rider/return/handover', r1.code, corps);
+    expect(avantRetour, 'before any return: the spine\'s refusal').toMatchObject({ status: 409, json: { ok: false, reason: 'return_not_open' } });
+
+    const code2 = await redonnee(w, O, r1.assignmentId, 'rider-fichier-repris-h2', 'q2', DOOR);
+    const acts = appCustody(w);
+    await jusquaLaPorte(w, O, code2, 'q2', 'DROP-Q2');
+    expect(await acts.refuseAtDoor({ commandId: id('q2-ref'), orderId: O, reasonCode: 'insufficient_balance' }, code2)).toMatchObject({ kind: 'recorded' });
+    expect((await objetCustody(w.custody, 'POST', '/door/expire', { orderId: O, command_id: 'q2-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() })).status).toBe(200);
+    const scelleRetour = (await assignmentDe(w.logistics, code2))!['codeScelleRetour'] as string;
+    expect(await acts.openReturn({ commandId: id('q2-o'), orderId: O, returnSealId: scelleRetour }, code2)).toMatchObject({ kind: 'recorded' });
+    const codeRetour = await attendre('the rider key', async () => {
+      const x = await assignmentDe(w.logistics, code2);
+      return typeof x?.['codeRetour'] === 'string' ? (x['codeRetour'] as string) : undefined;
+    });
+    await w.logistics.dispatchFetch('http://logistics/intake/retour/verify', {
+      method: 'POST', headers: { Authorization: `Bearer ${INTAKE}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command_id: 'q2-sv', orderId: O, code: codeRetour }),
+    }).then((r) => r.text());
+    await arme(w, O, 'seller_return_acceptance');
+    const codeVendeur = await attendre('the seller key once armed', async () => {
+      const x = await assignmentDe(w.logistics, code2);
+      return typeof x?.['codeRetourFournisseur'] === 'string' ? (x['codeRetourFournisseur'] as string) : undefined;
+    });
+    const fin = { orderId: O, command_id: 'q2-h', sellerKey: codeVendeur, riderKey: codeRetour };
+    expect(await custodyCall(w.custody, 'POST', '/rider/return/handover', code2, fin)).toMatchObject({ status: 200, json: { ok: true, kind: 'returned_to_supplier' } });
+    await attendre('R2\'s course closed `returned`', async () => ((await assignmentDe(w.logistics, code2)) === null ? true : undefined));
+
+    const avant = await fichier(w, O);
+    const encore = await custodyCall(w.custody, 'POST', '/rider/return/handover', r1.code, corps);
+    expect(encore, 'R1\'s exact re-send').toMatchObject({ status: 403, json: { ok: false, reason: 'rider_not_assigned' } });
+    expect(await fichier(w, O), 'his re-send wrote nothing').toBe(avant);
+
+    const replay = await custodyCall(w.custody, 'POST', '/rider/return/handover', code2, fin);
+    expect(replay).toMatchObject({ status: 200, json: { ok: true, kind: 'returned_to_supplier', duplicate: true } });
+    expect(await fichier(w, O), 'a replay writes nothing').toBe(avant);
   }, TIMEOUT);
 });
 
@@ -793,8 +889,11 @@ describe('wrong pickup checks and wrong return keys lock after five, and only th
       method: 'POST', headers: { Authorization: `Bearer ${INTAKE}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ command_id: 'k1-sv', orderId: O, code: codeRetour }),
     }).then((r) => r.text());
-    const codeVendeur = (await assignmentDe(w.logistics, code))!['codeRetourFournisseur'] as string;
     await arme(w, O, 'seller_return_acceptance');
+    const codeVendeur = await attendre('the seller key once armed', async () => {
+      const x = await assignmentDe(w.logistics, code);
+      return typeof x?.['codeRetourFournisseur'] === 'string' ? (x['codeRetourFournisseur'] as string) : undefined;
+    });
     const remise = (n: string, seller: string, rider: string) => custodyCall(w.custody, 'POST', '/rider/return/handover', code, { orderId: O, command_id: `k1-${n}`, sellerKey: seller, riderKey: rider });
 
     for (let i = 1; i <= 4; i += 1) {
@@ -846,9 +945,11 @@ describe('a return key not armed yet is not a wrong key', () => {
       method: 'POST', headers: { Authorization: `Bearer ${INTAKE}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ command_id: 'u1-sv', orderId: O, code: codeRetour }),
     }).then((r) => r.text());
-    const codeVendeur = (await assignmentDe(w.logistics, code))!['codeRetourFournisseur'] as string;
     await arme(w, O, 'rider_return_confirmation');
     await attendre('the seller key held in transit', async () => (w.hold.retenus.length > 0 ? true : undefined));
+    // The RIGHT key, still on its way: logistics' own arm message carries it.
+    const codeVendeur = (JSON.parse(w.hold.retenus[0]!.text) as Json)['secret'] as string;
+    expect((await assignmentDe(w.logistics, code))!['codeRetourFournisseur'], 'the session shows no seller key while it is held').toBeNull();
 
     const avant = (await lignes(w, O)).total;
     for (let i = 1; i <= 7; i += 1) {
@@ -861,7 +962,16 @@ describe('a return key not armed yet is not a wrong key', () => {
 
     await livrerRetenus(w);
     await arme(w, O, 'seller_return_acceptance');
-    const remise = await acts.completeReturn({ commandId: id('u1-h8'), orderId: O, sellerKey: codeVendeur, riderKey: codeRetour }, code);
+    // Logistics learns the key landed on its next try, after its own backoff
+    // (a minute after the held one): a longer wait than `attendre`'s.
+    let codeSession: string | undefined;
+    for (let i = 0; i < 360 && codeSession === undefined; i += 1) {
+      const x = await assignmentDe(w.logistics, code);
+      if (typeof x?.['codeRetourFournisseur'] === 'string') codeSession = x['codeRetourFournisseur'] as string;
+      else await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(codeSession, 'the session shows the key that landed').toBe(codeVendeur);
+    const remise = await acts.completeReturn({ commandId: id('u1-h8'), orderId: O, sellerKey: codeSession!, riderKey: codeRetour }, code);
     expect(remise, JSON.stringify(remise)).toMatchObject({ kind: 'recorded', body: { kind: 'returned_to_supplier' } });
     expect((await custodyCall(w.custody, 'GET', `/ops/ledger?orderId=${O}`, CUSTODY_OPS)).json['currentCustodian']).toBe(`seller:${SUPPLIER}`);
   }, TIMEOUT);
@@ -893,6 +1003,27 @@ describe('the rider door has a ceiling per address, asked before logistics', () 
     expect(questionsDepuis(w, 0).length, 'logistics was never asked past the ceiling').toBe(asked);
     expect((await knock(B, 'b1')).status, 'another address has its own budget').not.toBe(429);
     expect(questionsDepuis(w, 0).length).toBe(asked + 1);
+  }, TIMEOUT);
+
+  it('an address past the rider ceiling still reaches the founder\'s door and the producers\' door, answered as a fresh address is', async () => {
+    const w = monde({ ceiling: 3 });
+    const code = await riderAvecCode(w.logistics, 'rider-fichier-plafond-portes', 'pp');
+    const O = 'ord-fichier-plafond-portes';
+    const knock = (n: string) => custodyCall(w.custody, 'POST', '/rider/door/refusal', code, { orderId: O, command_id: `pp-${n}`, reasonCode: 'insufficient_balance' }, A);
+    for (let i = 1; i <= 3; i += 1) expect((await knock(`a${i}`)).status, `knock ${i} reaches the door`).not.toBe(429);
+    expect((await knock('a4')).status, 'A is past the rider ceiling').toBe(429);
+
+    const FRESH = '192.0.2.43';
+    const portes = [
+      ['the founder\'s read', (ip: string) => custodyCall(w.custody, 'GET', `/ops/ledger?orderId=${O}`, CUSTODY_OPS, undefined, ip)],
+      ['the producers\' read', (ip: string) => custodyCall(w.custody, 'GET', `/produce/custodian?orderId=${O}`, PRODUCE_KEY, undefined, ip)],
+    ] as const;
+    for (const [what, call] of portes) {
+      const depuisA = await call(A);
+      expect(depuisA.status, `${what} from A`).not.toBe(429);
+      const frais = await call(FRESH);
+      expect({ status: depuisA.status, json: depuisA.json }, `${what} from A answers as from a fresh address`).toEqual({ status: frais.status, json: frais.json });
+    }
   }, TIMEOUT);
 
   it('with no ceiling bound, the door stays open', async () => {

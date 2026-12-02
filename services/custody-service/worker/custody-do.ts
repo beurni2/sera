@@ -3384,6 +3384,17 @@ export class CustodyDO {
         doorRule: 2,
         at: doorRider !== null && doorRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
+      // PORTE-FICHIER-1 — the router's mark: logistics no longer counts this
+      // rider on the course. Only the rider this file records as having
+      // delivered it is still answered (his re-typed code, the recovery road
+      // below); anyone else is refused here, before any record of his own is
+      // replayed, and nothing is written.
+      if (request.headers.get('X-Rider-Course-Not-Accepted') !== null) {
+        const livraison = this.log.find((r) => r.cmd.kind === 'confirm_drop' && r.outcome.httpStatus === 200 && r.outcome.body['status'] === 'custody_with_customer');
+        if (livraison === undefined || livraison.cmd.kind !== 'confirm_drop' || livraison.cmd.riderId !== doorRider) {
+          return Response.json({ ok: false, reason: 'rider_not_assigned' }, { status: 403 });
+        }
+      }
       const prior = this.priorFor(cmd);
       if (prior.kind === 'duplicate') {
         // The at-least-once recovery hook (the shop outbox's own precedent):
@@ -3395,16 +3406,6 @@ export class CustodyDO {
         if (Object.keys(missing).length > 0) await this.state.storage.put(missing);
         await this.reviveDropOutboxRows();
         return this.replayOutcome(prior.outcome, cmd);
-      }
-      // PORTE-FICHIER-1 — the router's mark: logistics no longer counts this
-      // rider on the course. Only the rider this file records as having
-      // delivered it is still answered (his re-typed code, the recovery road
-      // above); anyone else is refused here and nothing is written.
-      if (request.headers.get('X-Rider-Course-Not-Accepted') !== null) {
-        const livraison = this.log.find((r) => r.cmd.kind === 'confirm_drop' && r.outcome.httpStatus === 200 && r.outcome.body['status'] === 'custody_with_customer');
-        if (livraison === undefined || livraison.cmd.kind !== 'confirm_drop' || livraison.cmd.riderId !== doorRider) {
-          return Response.json({ ok: false, reason: 'rider_not_assigned' }, { status: 403 });
-        }
       }
       if (this.notTheHand(doorRider)) {
         return Response.json({ ok: false, reason: 'not_the_custodian' }, { status: 409 });
@@ -3864,18 +3865,19 @@ export class CustodyDO {
         // Rider-attributed: THIS Worker's clock (the ladder's law, `/door/refusal`).
         at: handoverRider !== null && handoverRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
-      const prior = this.priorFor(cmd);
-      if (prior.kind === 'duplicate') {
-        await this.reviveRetourRows();
-        return this.replayOutcome(prior.outcome, cmd);
-      }
       // PORTE-FICHIER-1 — the router's mark, as at the drop: only the rider
-      // this file records as having handed it back is still answered.
+      // this file records as having handed it back is still answered, and
+      // anyone else is refused before any record of his own is replayed.
       if (request.headers.get('X-Rider-Course-Not-Accepted') !== null) {
         const remise = this.log.find((r) => r.cmd.kind === 'return_handover' && r.outcome.httpStatus === 200 && r.outcome.body['kind'] === 'returned_to_supplier');
         if (remise === undefined || remise.cmd.kind !== 'return_handover' || remise.cmd.riderId !== handoverRider) {
           return Response.json({ ok: false, reason: 'rider_not_assigned' }, { status: 403 });
         }
+      }
+      const prior = this.priorFor(cmd);
+      if (prior.kind === 'duplicate') {
+        await this.reviveRetourRows();
+        return this.replayOutcome(prior.outcome, cmd);
       }
       if (this.notTheHand(handoverRider)) {
         return Response.json({ ok: false, reason: 'not_the_custodian' }, { status: 409 });

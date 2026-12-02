@@ -1935,8 +1935,9 @@ export default function App() {
     const riderKey = liveAssignment.codeRetour;
     if (sellerKey === null || riderKey === null) return;
     const key = `return-handover|${liveAssignment.orderId}|${sellerKey}|${riderKey}`;
-    // A refused pair burns nothing and is committed under its id: the retry
-    // once logistics' arm has landed is a fresh act (the same law as above).
+    // A refused pair spends neither key and is committed under its id, so the
+    // retry is a fresh act (the same law as above). Each refusal of armed keys
+    // counts toward the five-try lock; a refusal before they are armed does not.
     // The lock (PORTE-FICHIER-1) too: once Séra unlocks, the held id would
     // replay the committed lock for ever.
     if (

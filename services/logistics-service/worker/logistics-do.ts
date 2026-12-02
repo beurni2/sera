@@ -4896,8 +4896,12 @@ export class LogisticsDO {
                */
               codeRetour: this.retours[assignment.assignmentId]?.codeRetour ?? null,
               retourConfirmeAt: this.retours[assignment.assignmentId]?.confirmeAt ?? null,
+              // …and only once custody holds this round's key on every
+              // article's file: the phone only ever presents a pair custody
+              // already holds.
               codeRetourFournisseur:
-                this.retours[assignment.assignmentId]?.confirmeAt !== undefined
+                this.retours[assignment.assignmentId]?.confirmeAt !== undefined &&
+                this.retours[assignment.assignmentId]?.armPhase === 'done'
                   ? (this.retours[assignment.assignmentId]?.codeFournisseur ?? null)
                   : null,
               /**
