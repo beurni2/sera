@@ -501,7 +501,10 @@ function ligneCustody(dir: string, key: string): Json | undefined {
   };
   walk(dir);
   for (const file of files) {
-    const db = new DatabaseSync(file, { readOnly: true });
+    // Custody's Worker keeps writing this file while the test polls it (its
+    // retry alarm); without a busy wait a read that lands on a write throws
+    // « database is locked » instead of seeing the row a moment later.
+    const db = new DatabaseSync(file, { readOnly: true, timeout: 2_000 });
     try {
       const rows = db.prepare('select key, value from _cf_KV').all() as unknown as { key: Uint8Array; value: Uint8Array }[];
       for (const row of rows) {
