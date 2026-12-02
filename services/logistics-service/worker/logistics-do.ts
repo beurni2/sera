@@ -1579,24 +1579,31 @@ export class LogisticsDO {
    * The founder's board reads custody's word, not only the rider's last read:
    * every live article whose stored word does not place it with its course's
    * rider is asked again, custody's own custodian read on its own time limit,
-   * in board order and in parallel, up to `budget` (see
-   * CUSTODY_CALLS_PER_BOARD). A fresh word is stored at once — a GET is not
-   * persisted by the wrapper. Answers whether an article holding a dated word
-   * was cut by the budget or not answered: its reading on this board is as
-   * last heard, and that is said. An article never heard reads `inconnue`,
-   * which says so on its own.
+   * in parallel, up to `budget` (see CUSTODY_CALLS_PER_BOARD) — in WHOLE
+   * courses, in board order: a course read in part would show one article
+   * with its rider and its package-mates elsewhere, so a course whose
+   * articles do not all fit in what is left is not read fresh this time. A
+   * fresh word is stored at once — a GET is not persisted by the wrapper.
+   * Answers whether an article holding a dated word was left unread or not
+   * answered: its reading on this board is as last heard, and that is said.
+   * An article never heard reads `inconnue`, which says so on its own.
    */
   private async gardiensFrais(budget: number, now: string): Promise<boolean> {
-    const aRelire = this.book
+    const parCourse = this.book
       .snapshot()
       .assignments.map(([, r]) => r)
       .filter((r) => ACTIVE_ASSIGNMENT_STATUSES.includes(r.status))
-      .flatMap((course) => this.ordresDeCourse(course).filter((orderId) => this.custodyFacts[orderId]?.custodian !== courierActor(course.riderId)));
-    const date = new Set(aRelire.filter((orderId) => this.custodyFacts[orderId] !== undefined));
-    const lus = aRelire.slice(0, budget);
+      .map((course) => this.ordresDeCourse(course).filter((orderId) => this.custodyFacts[orderId]?.custodian !== courierActor(course.riderId)));
+    const date = new Set(parCourse.flat().filter((orderId) => this.custodyFacts[orderId] !== undefined));
+    const lus: string[] = [];
+    const laisses: string[] = [];
+    for (const ids of parCourse) {
+      if (lus.length + ids.length <= budget) lus.push(...ids);
+      else laisses.push(...ids);
+    }
     const answers = await Promise.all(lus.map((orderId) => this.readCustodian(orderId, now)));
     if (answers.includes('known')) await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
-    return aRelire.slice(lus.length).some((orderId) => date.has(orderId)) || lus.some((orderId, i) => answers[i] !== 'known' && date.has(orderId));
+    return laisses.some((orderId) => date.has(orderId)) || lus.some((orderId, i) => answers[i] !== 'known' && date.has(orderId));
   }
 
   /** The courses the manifest reads for one rider: every LIVE course, plus

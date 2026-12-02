@@ -538,6 +538,54 @@ describe('one board read makes at most 30 custody calls, and says what it could 
     expect(Object.keys(lecture.board).sort()).toEqual(FORME_SANS_CUSTODY);
     expect(lectures(lecture.board, RIDER)).toEqual([{ orderId: O, reading: 'inconnue', asOf: null }]);
   }, LONG);
+
+  it('custody does not answer one article\'s fresh read: the board says so, and that article keeps its stored word and its date', async () => {
+    const hold = both();
+    const O = 'ord-tat-muet';
+    const RIDER = 'rider-tat-muet';
+    const { code } = await courseAcceptee(hold, [O], RIDER, 'tat-muet');
+    const codes = await confirme(hold, code, O, 'tat-muet');
+    await scelle(hold, code, O, codes, RIDER);
+    const avant = faitsStockes(hold)[O];
+    expect(avant?.custodian, 'his last read was at the stall').toBeNull();
+    hold.enPanne = (path, orderId) => path === '/produce/custodian' && orderId === O;
+    const lecture = await lire(hold);
+    expect(appelsDe(hold, '/produce/custodian', O).at(-1)?.status, 'the fresh read was asked, and custody did not answer').toBe(503);
+    expect(lecture.board['gardiensPartiel'], 'the unanswered read is said').toBe(true);
+    expect(lectures(lecture.board, RIDER)).toEqual([{ orderId: O, reading: 'ailleurs', asOf: avant!.asOf }]);
+    expect(faitsStockes(hold)[O], 'the stored word and its date stand').toEqual(avant);
+    expect(colisEnMainBoutik(lecture.json)).toEqual([]);
+  }, LONG);
+
+  it('the budget never splits a course: a course whose articles do not all fit is not read fresh this time, its stored words stand, and the cut is said', async () => {
+    const hold = both();
+    // Two packages (a package holds at most ten orders), every article
+    // sealed with its rider after his last read, at the stall.
+    const A = Array.from({ length: 8 }, (_, i) => `ord-tat-entier-a-${i}`);
+    const B = Array.from({ length: 10 }, (_, i) => `ord-tat-entier-b-${i}`);
+    const [RA, RB] = ['rider-tat-entier-a', 'rider-tat-entier-b'];
+    for (const [ids, riderId, prefix] of [[A, RA, 'tat-entier-a'], [B, RB, 'tat-entier-b']] as const) {
+      const { code } = await courseAcceptee(hold, [...ids], riderId, prefix);
+      const codes = await confirme(hold, code, ids[0], prefix);
+      for (const o of ids) await scelle(hold, code, o, codes, riderId);
+    }
+    const avant = faitsStockes(hold);
+    for (const o of [...A, ...B]) expect(avant[o]?.custodian, o).toBeNull();
+
+    // First read: 18 revivals, 12 lock reads, nothing left for re-reads.
+    const une = await lire(hold);
+    expect([une.revivals, une.verrous.length, une.gardiens.length]).toEqual([18, 12, 0]);
+    // Second read, inside the minute: 18 lock reads leave 12 — all of A's 8, and only 4 of B's 10.
+    const deux = await lire(hold);
+    expect([deux.revivals, deux.verrous.length]).toEqual([0, 18]);
+    expect(deux.gardiens, 'custody is asked for whole courses only: A, and nothing of B').toEqual([...A].sort());
+    expect(deux.board['gardiensPartiel'], 'the cut is said').toBe(true);
+    const apres = faitsStockes(hold);
+    for (const o of A) expect(apres[o]?.custodian, o).toBe(`courier:${RA}`);
+    for (const o of B) expect(apres[o], `${o}: the stored word and its date stand`).toEqual(avant[o]);
+    expect(new Set(lectures(deux.board, RB).map((r) => r['reading'])), 'never one article with him and its package-mates elsewhere').toEqual(new Set(['ailleurs']));
+    expect(colisEnMainBoutik(deux.json), 'the desk is offered whole packages only').toEqual([{ orderId: A[0], commandes: A, riderId: RA, nom: RA }]);
+  }, 180_000);
 });
 
 describe('a late pickup code is sent again soon after custody answers, never faster than the pace', () => {
