@@ -265,6 +265,36 @@ async function jusquaLaPorte(w: Monde, orderId: string, code: string, prefix: st
   }), 200, `evidence ${orderId}`);
 }
 
+/** Five refused pickup checks on one article: its check locks. */
+async function verificationVerrouillee(w: Monde, orderId: string, code: string, ids: string): Promise<void> {
+  for (let i = 1; i <= 5; i += 1) {
+    attendu(await riderCustody(w, '/rider/verification', code, {
+      orderId, command_id: `${ids}${i}`, presentedPickupCode: `FAUX-${i}`, evidenceBundleId: `ev-${ids}${i}`, dwellSec: 150, checkResults: ALL_PASS,
+    }), 409, `wrong check ${i} on ${orderId}`, i === 5 ? { reason: 'pickup_check_locked' } : { reason: 'pickup_code_refused' });
+  }
+}
+
+/** A pay-at-door article at the door, refused (the buyer could not pay), on
+ *  its way home with the supplier's confirmation, then five wrong key pairs
+ *  at the handover: its return handover locks. */
+async function retourVerrouille(w: Monde, orderId: string, code: string, ids: string): Promise<void> {
+  attendu(await riderCustody(w, '/rider/door/refusal', code, { orderId, command_id: `${ids}ref`, reasonCode: 'insufficient_balance' }), 200, `refusal ${orderId}`);
+  const expire = await objetCustody(w.custody, 'POST', '/door/expire', { orderId, command_id: `${ids}exp`, at: new Date(Date.now() + 16 * 60_000).toISOString() });
+  if (expire.status !== 200) throw new Error(`expire ${orderId} → ${expire.status} ${expire.text}`);
+  const scelleRetour = (await assignment(w, code))['codeScelleRetour'];
+  attendu(await riderCustody(w, '/rider/return/open', code, { orderId, command_id: `${ids}open`, returnSealId: scelleRetour }), 200, `return open ${orderId}`);
+  const codeRetour = await attendre('the rider key', async () => {
+    const v = (await assignment(w, code))['codeRetour'];
+    return typeof v === 'string' ? v : undefined;
+  });
+  await intake(w, '/intake/retour/verify', { command_id: `${ids}sv`, orderId, code: codeRetour });
+  await arme(w, orderId, 'seller_return_acceptance');
+  for (let i = 1; i <= 5; i += 1) {
+    attendu(await riderCustody(w, '/rider/return/handover', code, { orderId, command_id: `${ids}h${i}`, sellerKey: `ZZ${i}-ZZZ`, riderKey: codeRetour }),
+      409, `wrong pair ${i} on ${orderId}`, { reason: i === 5 ? 'return_handover_locked' : 'return_two_key_refused' });
+  }
+}
+
 export interface TroisVerrous {
   /** The package course: X's pickup check locked, Y's buyer's code locked. */
   readonly colis: { readonly assignmentId: string; readonly riderId: string; readonly X: string; readonly Y: string };
@@ -281,11 +311,7 @@ export async function troisVerrous(w: Monde, tag: string): Promise<TroisVerrous>
 
   // ── The package course ──
   const colis = await courseConfiee(w, [X, Y], riderColis, `${tag}c`, 'FULL_PREPAY');
-  for (let i = 1; i <= 5; i += 1) {
-    attendu(await riderCustody(w, '/rider/verification', colis.code, {
-      orderId: X, command_id: `${tag}-px${i}`, presentedPickupCode: `FAUX-${i}`, evidenceBundleId: `ev-${tag}-px${i}`, dwellSec: 150, checkResults: ALL_PASS,
-    }), 409, `wrong check ${i} on X`, i === 5 ? { reason: 'pickup_check_locked' } : { reason: 'pickup_code_refused' });
-  }
+  await verificationVerrouillee(w, X, colis.code, `${tag}-px`);
   await jusquaLaPorte(w, Y, colis.code, `${tag}y`);
   attendu(await riderCustody(w, '/rider/door/inspection', colis.code, {
     orderId: Y, command_id: `${tag}-yi`, inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
@@ -299,24 +325,35 @@ export async function troisVerrous(w: Monde, tag: string): Promise<TroisVerrous>
   // ── The return course ──
   const retour = await courseConfiee(w, [R], riderRetour, `${tag}r`, DOOR);
   await jusquaLaPorte(w, R, retour.code, `${tag}r`);
-  attendu(await riderCustody(w, '/rider/door/refusal', retour.code, { orderId: R, command_id: `${tag}-rref`, reasonCode: 'insufficient_balance' }), 200, 'refusal R');
-  const expire = await objetCustody(w.custody, 'POST', '/door/expire', { orderId: R, command_id: `${tag}-rexp`, at: new Date(Date.now() + 16 * 60_000).toISOString() });
-  if (expire.status !== 200) throw new Error(`expire R → ${expire.status} ${expire.text}`);
-  const scelleRetour = (await assignment(w, retour.code))['codeScelleRetour'];
-  attendu(await riderCustody(w, '/rider/return/open', retour.code, { orderId: R, command_id: `${tag}-ropen`, returnSealId: scelleRetour }), 200, 'return open R');
-  const codeRetour = await attendre('the rider key', async () => {
-    const v = (await assignment(w, retour.code))['codeRetour'];
-    return typeof v === 'string' ? v : undefined;
-  });
-  await intake(w, '/intake/retour/verify', { command_id: `${tag}-rsv`, orderId: R, code: codeRetour });
-  await arme(w, R, 'seller_return_acceptance');
-  for (let i = 1; i <= 5; i += 1) {
-    attendu(await riderCustody(w, '/rider/return/handover', retour.code, { orderId: R, command_id: `${tag}-rh${i}`, sellerKey: `ZZ${i}-ZZZ`, riderKey: codeRetour }),
-      409, `wrong pair ${i} on R`, { reason: i === 5 ? 'return_handover_locked' : 'return_two_key_refused' });
-  }
+  await retourVerrouille(w, R, retour.code, `${tag}-r`);
 
   return {
     colis: { assignmentId: colis.assignmentId, riderId: riderColis, X, Y },
     retour: { assignmentId: retour.assignmentId, riderId: riderRetour, R },
   };
+}
+
+export interface DeuxVerrousUneCourse {
+  readonly assignmentId: string;
+  readonly riderId: string;
+  /** Its pickup check locked: never picked up. */
+  readonly X: string;
+  /** Carried, refused at the door, its return handover locked. */
+  readonly Y: string;
+}
+
+/**
+ * ONE pay-at-door course of two articles holding both new locks: X's pickup
+ * check refused five times, the course going on with Y alone, Y refused at
+ * the door and on its way home, five wrong key pairs at its handover.
+ */
+export async function deuxVerrousUneCourse(w: Monde, tag: string): Promise<DeuxVerrousUneCourse> {
+  const X = `ord-${tag}-x`;
+  const Y = `ord-${tag}-y`;
+  const riderId = `rider-${tag}`;
+  const course = await courseConfiee(w, [X, Y], riderId, tag, DOOR);
+  await verificationVerrouillee(w, X, course.code, `${tag}-px`);
+  await jusquaLaPorte(w, Y, course.code, `${tag}y`);
+  await retourVerrouille(w, Y, course.code, `${tag}-y`);
+  return { assignmentId: course.assignmentId, riderId, X, Y };
 }

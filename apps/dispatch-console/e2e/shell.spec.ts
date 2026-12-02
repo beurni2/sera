@@ -31,8 +31,9 @@ test('the console shell boots on the sera theme with catalog strings', async ({ 
   // and what he carries, with the end-of-shift lever — live work, first of
   // the live sections. FLOTTE-1 (SE7.2) adds a TENTH: « Flotte », the
   // founder's fleet book and cost table — administration, before the codes.
-  // An ELEVENTH: « Codes bloqués », the founder unlocks the
-  // buyer's code after five wrong tries — live work, after the next passage.
+  // An ELEVENTH: « Codes bloqués », the founder unlocks a buyer's code, a
+  // pickup check or a return handover locked after five wrong tries — live
+  // work, after the next passage.
   // The count is pinned deliberately so a section cannot appear or vanish
   // unnoticed, so it is raised here on purpose rather than loosened.
   await expect(page.locator('h2')).toHaveCount(11);

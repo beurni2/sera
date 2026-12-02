@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import * as courses from '../src/courses';
-import { REMISE_IDLE, codesBloquesRows, commencerRemise, demanderRemise, type CodeBloqueRow } from '../src/courses';
+import { REMISE_IDLE, cleRemise, codesBloquesRows, commencerRemise, demanderRemise, remiseMots, remiseRelue } from '../src/courses';
 import { httpCourses } from '../src/courses-port';
 import { t } from '../src/i18n';
 
@@ -16,8 +15,6 @@ import { t } from '../src/i18n';
 
 type Json = Record<string, unknown>;
 type Verrou = 'pickup_check' | 'return_handover';
-const cleRemise = (courses as unknown as { cleRemise: (row: CodeBloqueRow) => string }).cleRemise;
-const remiseMots = (courses as unknown as { remiseMots: (verrou?: Verrou) => Record<string, string> }).remiseMots;
 
 const board = (extra: Json) => ({
   ok: true,
@@ -83,6 +80,12 @@ describe('each row keeps its own state, even two rows of one course', () => {
     const done = { ...first.ui, enVol: null };
     const second = commencerRemise(demanderRemise(done, cleRemise(achat!)), cleRemise(achat!), mint)!;
     expect(second.commandId).not.toBe(first.commandId);
+  });
+
+  it('a re-read that lists one kind again drops only that row\'s done line, never the other kind\'s on the same course', () => {
+    const ui = { ...REMISE_IDLE, faits: { 'as-1': ['ord-y'], 'pickup_check:as-1': ['ord-x'] } };
+    expect(remiseRelue(ui, [ramassage!]).faits).toEqual({ 'as-1': ['ord-y'] });
+    expect(remiseRelue(ui, [achat!]).faits).toEqual({ 'pickup_check:as-1': ['ord-x'] });
   });
 });
 

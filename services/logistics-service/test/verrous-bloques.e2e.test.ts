@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { httpCourses } from '../../../apps/dispatch-console/src/courses-port';
-import { monde, ops, OPS, troisVerrous, verrouLu, type Monde } from './verrous-reels';
+import { deuxVerrousUneCourse, monde, ops, OPS, troisVerrous, verrouLu, type Monde } from './verrous-reels';
 
 /**
  * ═══ THE FOUNDER'S BOARD SHOWS EVERY LOCKED CHECK, AND FREES ONLY THE ONE HE PRESSES ═══
@@ -21,7 +21,9 @@ import { monde, ops, OPS, troisVerrous, verrouLu, type Monde } from './verrous-r
  *     kinds have their own list, each row naming its lock;
  *   · a custody that does not yet say the two new locks gives no new row;
  *   · each unlock frees its own lock and no other; an unknown lock is refused
- *     before custody is asked anything.
+ *     before custody is asked anything;
+ *   · one course holding both new locks gives two rows on that course, one
+ *     per kind, and each is freed alone.
  */
 
 type Json = Record<string, unknown>;
@@ -139,5 +141,47 @@ describe('each unlock frees the lock it names and no other — both real Workers
     expect(deblocages(w, mark), 'custody was asked nothing').toEqual([]);
     expect(await verrouLu(w, X)).toEqual({ locked: false, pickupCheck: true, returnHandover: false });
     expect(await verrouLu(w, Y)).toEqual({ locked: true, pickupCheck: false, returnHandover: false });
+  }, TIMEOUT);
+});
+
+describe('one course holding both new locks — both real Workers', () => {
+  it('X\'s pickup check and Y\'s return handover on ONE course give two rows on that course, one per kind; each « Débloquer » frees its own lock alone, asked of custody', async () => {
+    w = await monde();
+    const { assignmentId, riderId, X, Y } = await deuxVerrousUneCourse(w, 'vb4');
+    expect(await verrouLu(w, X)).toEqual({ locked: false, pickupCheck: true, returnHandover: false });
+    expect(await verrouLu(w, Y)).toEqual({ locked: false, pickupCheck: false, returnHandover: true });
+
+    const board = (await ops(w, '/ops/board')).json['board'] as Json;
+    expect(board['codesBloques']).toBeUndefined();
+    expect(board['verrousBloques'], 'one course, two kinds: two rows').toEqual([
+      { assignmentId, riderId, orderIds: [X], depuis: expect.any(String), verrou: 'pickup_check' },
+      { assignmentId, riderId, orderIds: [Y], depuis: expect.any(String), verrou: 'return_handover' },
+    ]);
+
+    // Through the console's own port: two rows on the one course, each with its kind.
+    const lu = await bureau(w).codesBloques();
+    expect(lu.kind).toBe('ok');
+    if (lu.kind !== 'ok') return;
+    expect(lu.value.rows.map((r) => [r.assignmentId, r.orderIds, (r as { verrou?: string }).verrou])).toEqual([
+      [assignmentId, [X], 'pickup_check'],
+      [assignmentId, [Y], 'return_handover'],
+    ]);
+
+    const port = bureau(w) as unknown as { debloquer(orderId: string, commandId: string, lock?: string): Promise<unknown> };
+    let mark = w.fil.length;
+    expect(await port.debloquer(X, 'cmd-console-debloque-vb4-p', 'pickup_check')).toEqual({ kind: 'ok', value: { status: 'debloque' } });
+    expect(deblocages(w, mark).map((a) => [a.orderId, a.body?.['lock']])).toEqual([[X, 'pickup_check'], [Y, 'pickup_check']]);
+    expect(await verrouLu(w, X)).toEqual({ locked: false, pickupCheck: false, returnHandover: false });
+    expect(await verrouLu(w, Y), 'the return handover is not the pickup check').toEqual({ locked: false, pickupCheck: false, returnHandover: true });
+    expect(((await ops(w, '/ops/board')).json['board'] as Json)['verrousBloques']).toEqual([
+      { assignmentId, riderId, orderIds: [Y], depuis: expect.any(String), verrou: 'return_handover' },
+    ]);
+
+    mark = w.fil.length;
+    expect(await port.debloquer(Y, 'cmd-console-debloque-vb4-r', 'return_handover')).toEqual({ kind: 'ok', value: { status: 'debloque' } });
+    expect(deblocages(w, mark).map((a) => [a.orderId, a.body?.['lock']])).toEqual([[X, 'return_handover'], [Y, 'return_handover']]);
+    expect(await verrouLu(w, Y)).toEqual({ locked: false, pickupCheck: false, returnHandover: false });
+    expect(await verrouLu(w, X)).toEqual({ locked: false, pickupCheck: false, returnHandover: false });
+    expect(((await ops(w, '/ops/board')).json['board'] as Json)['verrousBloques']).toBeUndefined();
   }, TIMEOUT);
 });
