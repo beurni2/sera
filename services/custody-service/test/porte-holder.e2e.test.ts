@@ -208,8 +208,10 @@ async function settled(seen: Seen): Promise<void> {
   throw new Error('the wires never settled');
 }
 
-function refusedNotTheCustodian(answer: CustodyAnswer, what: string): void {
-  expect(answer, what).toEqual({ kind: 'refused', reason: 'not_the_custodian' });
+/** PORTE-FICHIER-1 — a rider logistics does not count on this order's
+ *  accepted course is refused before the file, at any stage of it. */
+function refusedNotAssigned(answer: CustodyAnswer, what: string): void {
+  expect(answer, what).toEqual({ kind: 'refused', reason: 'rider_not_assigned' });
 }
 
 async function attendre(seen: Seen, path: string, orderId: string): Promise<void> {
@@ -236,25 +238,31 @@ describe('only the parcel\'s holder acts at the door; every door act names its r
     const DROP = 'DROP-HOLDER-A1';
     await opened(mf, A, 'FULL_PREPAY', 'PICKUP-HOLDER-A', DROP);
 
-    // ── before the seal nobody holds it: R2 gets the spine's own refusals ──
+    // ── before the seal nobody holds it, and R2 does not hold the course:
+    //    refused before the file, nothing written ──
     const preRefusal = () => acts.refuseAtDoor({ commandId: id('r2-pre-r'), orderId: A, reasonCode: 'insufficient_balance' }, R2_CODE);
     const preDrop = () => acts.confirmDrop({ commandId: id('r2-pre-d'), orderId: A, dropCode: DROP }, R2_CODE);
-    expect(await preRefusal()).toEqual({ kind: 'refused', reason: 'refusal_before_custody' });
-    expect(await preDrop()).toEqual({ kind: 'refused', reason: 'not_validated' });
+    {
+      const before = await snapshot(mf, A, seen);
+      refusedNotAssigned(await preRefusal(), 'R2 refusal before the seal');
+      refusedNotAssigned(await preDrop(), 'R2 drop before the seal');
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(await snapshot(mf, A, seen), 'R2 before the seal changed nothing').toBe(before);
+    }
 
     await r1HoldsIt(mf, A, 'PICKUP-HOLDER-A', SEAL);
     await settled(seen);
 
-    // ── a true duplicate of R2's own command replays its first answer, even
-    //    now that the parcel is R1's: the replay comes before the holder check ──
-    for (const [what, again, reason] of [['refusal', preRefusal, 'refusal_before_custody'], ['drop', preDrop, 'not_validated']] as const) {
+    // ── R2's own command ids sent again: nothing of his was recorded, so
+    //    there is nothing to replay — the same refusal, nothing written ──
+    for (const [what, again] of [['refusal', preRefusal], ['drop', preDrop]] as const) {
       const before = await snapshot(mf, A, seen);
-      expect(await again(), `R2's own ${what} replays`).toEqual({ kind: 'refused', reason });
+      refusedNotAssigned(await again(), `R2's own ${what} again`);
       await new Promise((r) => setTimeout(r, 1_500));
-      expect(await snapshot(mf, A, seen), `R2's replayed ${what} changed nothing`).toBe(before);
+      expect(await snapshot(mf, A, seen), `R2's ${what} again changed nothing`).toBe(before);
     }
     const replayed = await call(mf, 'POST', '/rider/delivery/drop', R2_CODE, { orderId: A, command_id: 'r2-pre-d', dropCode: DROP });
-    expect(replayed).toEqual({ status: 409, json: { ok: false, reason: 'not_validated', duplicate: true } });
+    expect(replayed).toEqual({ status: 403, json: { ok: false, reason: 'rider_not_assigned' } });
 
     // ── a rider id that would misrender is refused before anything is logged ──
     {
@@ -266,7 +274,7 @@ describe('only the parcel\'s holder acts at the door; every door act names its r
 
     // ── R2, never this order's hand: evidence, then the RIGHT buyer code ──
     let before = await snapshot(mf, A, seen);
-    refusedNotTheCustodian(await acts.submitDeliveryEvidence(evidenceAct(A, 'r2-e', SEAL), R2_CODE), 'R2 evidence');
+    refusedNotAssigned(await acts.submitDeliveryEvidence(evidenceAct(A, 'r2-e', SEAL), R2_CODE), 'R2 evidence');
     await new Promise((r) => setTimeout(r, 1_500));
     expect(await snapshot(mf, A, seen), 'R2 evidence changed nothing').toBe(before);
 
@@ -275,7 +283,7 @@ describe('only the parcel\'s holder acts at the door; every door act names its r
     await settled(seen);
 
     before = await snapshot(mf, A, seen);
-    refusedNotTheCustodian(await acts.confirmDrop({ commandId: id('r2-d'), orderId: A, dropCode: DROP }, R2_CODE), 'R2 drop with the right code');
+    refusedNotAssigned(await acts.confirmDrop({ commandId: id('r2-d'), orderId: A, dropCode: DROP }, R2_CODE), 'R2 drop with the right code');
     await new Promise((r) => setTimeout(r, 1_500));
     expect(await snapshot(mf, A, seen), 'R2 drop changed nothing').toBe(before);
     expect(await custodian(mf, A)).toBe(`courier:${R1}`);
@@ -293,22 +301,20 @@ describe('only the parcel\'s holder acts at the door; every door act names its r
 
     // ── after custody left the road, R2 still learns nothing ──
     before = await snapshot(mf, A, seen);
-    refusedNotTheCustodian(await acts.confirmDrop({ commandId: id('r2-d-after'), orderId: A, dropCode: DROP }, R2_CODE), 'R2 fresh drop after delivery');
-    refusedNotTheCustodian(await acts.confirmDrop({ commandId: id('r1-d'), orderId: A, dropCode: DROP }, R2_CODE), 'R2 sending R1\'s command id');
+    refusedNotAssigned(await acts.confirmDrop({ commandId: id('r2-d-after'), orderId: A, dropCode: DROP }, R2_CODE), 'R2 fresh drop after delivery');
+    refusedNotAssigned(await acts.confirmDrop({ commandId: id('r1-d'), orderId: A, dropCode: DROP }, R2_CODE), 'R2 sending R1\'s command id');
     await new Promise((r) => setTimeout(r, 1_500));
     expect(await snapshot(mf, A, seen), 'R2 after delivery changed nothing').toBe(before);
 
     // ── the record names who stood there, and carries no secret ──
     const { raw, rows } = await doorActs(mf, A);
     expect(rows.map((r) => [r.kind, r.command_id, r.riderId, r.attribution, r.recorded])).toEqual([
-      // R2's two pre-seal refusals are on the record, under his own name.
-      ['door_refusal', 'r2-pre-r', R2, 'rider_authenticated', false],
-      ['confirm_drop', 'r2-pre-d', R2, 'rider_authenticated', false],
       ['delivery_evidence', 'r1-e', R1, 'rider_authenticated', true],
       ['confirm_drop', 'r1-d', R1, 'rider_authenticated', true],
       ['confirm_drop', 'r1-d-again', R1, 'rider_authenticated', true],
     ]);
-    expect(rows.filter((r) => r.riderId === R2).every((r) => !r.recorded)).toBe(true);
+    // R2 never held the course: no row of his, before the seal or after.
+    expect(raw.includes(R2), 'R2 is nowhere in the attestations').toBe(false);
     for (const secret of [DROP, SEAL]) {
       expect(raw.includes(secret), `attestations carry ${secret}`).toBe(false);
       expect(raw.includes(createHash('sha256').update(secret, 'utf8').digest('hex')), `attestations carry the digest of ${secret}`).toBe(false);
@@ -337,7 +343,7 @@ describe('only the parcel\'s holder acts at the door; every door act names its r
     ];
     for (const [what, act] of foreign) {
       const before = await snapshot(mf, B, seen);
-      refusedNotTheCustodian(await act(), `R2 ${what}`);
+      refusedNotAssigned(await act(), `R2 ${what}`);
       await new Promise((r) => setTimeout(r, 1_500));
       expect(await snapshot(mf, B, seen), `R2 ${what} changed nothing`).toBe(before);
     }
@@ -358,7 +364,7 @@ describe('only the parcel\'s holder acts at the door; every door act names its r
 
     // ── after the handover: R2 is still not the hand; R1 gets the spine's own answer ──
     const before = await snapshot(mf, B, seen);
-    refusedNotTheCustodian(await acts.refuseAtDoor({ commandId: id('r2-r-after'), orderId: B, reasonCode: 'insufficient_balance' }, R2_CODE), 'R2 after the handover');
+    refusedNotAssigned(await acts.refuseAtDoor({ commandId: id('r2-r-after'), orderId: B, reasonCode: 'insufficient_balance' }, R2_CODE), 'R2 after the handover');
     await new Promise((r) => setTimeout(r, 1_500));
     expect(await snapshot(mf, B, seen), 'R2 after the handover changed nothing').toBe(before);
     expect(await acts.refuseAtDoor({ commandId: id('r1-r-after'), orderId: B, reasonCode: 'insufficient_balance' }, R1_CODE))
@@ -571,7 +577,10 @@ describe('the custody key reads, unlocks and declares lost — nothing more', ()
     expect(await lire('/attestations')).toMatchObject({ status: 200, json: { ok: true } });
     expect((await lire('/events')).status).toBe(200);
     expect(await lire('/custodian')).toMatchObject({ status: 200, json: { ok: true, open: true, currentCustodian: `courier:${R1}`, custodyBegun: true } });
-    expect(await lire('/drop-code/lock')).toEqual({ status: 200, json: { ok: true, locked: false, since: null } });
+    expect(await lire('/drop-code/lock')).toEqual({
+      status: 200,
+      json: { ok: true, locked: false, since: null, pickupCheck: { locked: false, since: null }, returnHandover: { locked: false, since: null } },
+    });
     expect(await lire('/liability-claims')).toEqual({ status: 200, json: { ok: true, claims: [] } });
 
     expect(await call(mf, 'POST', '/ops/drop-code/unlock', OPS, { orderId: G, command_id: 'cle-u', at: T }))

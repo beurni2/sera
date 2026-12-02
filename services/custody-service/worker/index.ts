@@ -3,6 +3,7 @@ import { CORRELATION_HEADER, correlationIdFrom, createLogger } from '@sera/obser
 import { CustodyDO, idJournal, nomErreur } from './custody-do.js';
 import { PackageClaimDO } from './package-claim-do.js';
 import { cheminRestauration, porteRestauration } from './restauration.js';
+import { admis, refusLimite, type Limiteur } from '../src/limite.js';
 
 export { CustodyDO, PackageClaimDO };
 
@@ -103,6 +104,9 @@ export interface Env {
    * could only ever be a standing door someone forgot to take off.
    */
   readonly RESTAURATION_CLE?: string;
+  /** PORTE-FICHIER-1 — the rider door's ceiling per address (wrangler.toml
+   *  `[[ratelimits]]`); absent ⇒ open. */
+  readonly LIMITE_PORTE_LIVREUR?: Limiteur;
 }
 
 const BEARER_PREFIX = 'Bearer ';
@@ -203,6 +207,21 @@ const RIDER_ROUTES: ReadonlySet<string> = new Set([
  * the object.
  */
 const PICKUP_ACTS: ReadonlySet<string> = new Set(['POST /verification', 'POST /custody/begin']);
+
+/**
+ * PORTE-FICHIER-1 — every rider write is asked the same course question, and
+ * a rider logistics does not count on this order's accepted course is
+ * refused here, before anything is written. Except the two acts that CLOSE a
+ * course: the drop and the return handover. Their closing rider still has to
+ * be answered once the course is closed — the lost answer replayed, the
+ * re-typed code that revives a stranded message — so those two go on, under
+ * the mark below, and the object answers only the rider who closed the file
+ * with that act; anyone else gets the same 403 there, with nothing written.
+ */
+const CLOSING_ACTS: ReadonlySet<string> = new Set(['POST /delivery/drop', 'POST /return/handover']);
+/** Set by this router alone, on a request it builds with fresh headers, so
+ *  no caller can send it or strip it. */
+const COURSE_NOT_ACCEPTED = 'X-Rider-Course-Not-Accepted';
 
 /**
  * ═══ VRAI-ROUTE — THE TWO PRODUCER DOORS, each opening almost nothing ═══
@@ -529,12 +548,19 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
     const producePath = !produceShopPath && url.pathname.startsWith('/produce/');
     let attestedRider: string | null = null;
     let riderCode = '';
+    // The rider door's door acts read the body BEFORE logistics (one course
+    // question about THIS order, below); every other door reads it after.
+    let corps: string | undefined;
+    let horsCourse = false;
 
     if (riderPath) {
+      // PORTE-FICHIER-1 — the ceiling before anything, logistics included.
+      if (!(await admis(env.LIMITE_PORTE_LIVREUR, request))) return refusLimite();
+      const acte = `${request.method} ${url.pathname.replace(/^\/rider/, '')}`;
       // ⚠ THE ALLOWLIST RUNS FIRST — see RIDER_ROUTES. Answered with the same
       // `not_found` the unknown-path branch below returns, so the rider door
       // never becomes a way to enumerate what the founder's door has.
-      if (!RIDER_ROUTES.has(`${request.method} ${url.pathname.replace(/^\/rider/, '')}`)) {
+      if (!RIDER_ROUTES.has(acte)) {
         return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
       }
       const header = request.headers.get('Authorization') ?? '';
@@ -543,6 +569,25 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
         // Fail closed, and identically: an unwired custody Worker must not be
         // distinguishable from a wrong code.
         return unauthorized();
+      }
+      /**
+       * PORTE-FICHIER-1 — a door act asks logistics ONE question: who this
+       * code is, and whether he holds this order's accepted course. An order
+       * the body does not name usably is asked identity only, so a bad code
+       * is still the 401 before the 400 below. The two pickup acts keep
+       * their own second question (`courseRefusee`).
+       */
+      const question: { code: string; orderId?: string } = { code };
+      if (!PICKUP_ACTS.has(acte)) {
+        corps = await request.text();
+        let lu: unknown = null;
+        try {
+          lu = corps === '' ? null : JSON.parse(corps);
+        } catch {
+          lu = null;
+        }
+        const ordre = orderIdOf(url, lu);
+        if (ordre !== null && isUsableOrderId(ordre)) question.orderId = ordre;
       }
       let resolved: Response;
       try {
@@ -553,7 +598,7 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
               'Content-Type': 'application/json',
               Authorization: `${BEARER_PREFIX}${env.SERA_RIDER_VERIFY_SECRET}`,
             },
-            body: JSON.stringify({ code }),
+            body: JSON.stringify(question),
           }),
         );
       } catch {
@@ -582,6 +627,15 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
       }
       attestedRider = riderId.trim();
       riderCode = code;
+      if (question.orderId !== undefined) {
+        // Only a clear `courseAcceptee` counts, as for the pickup acts.
+        const acceptee = answer['courseAcceptee'];
+        if (typeof acceptee !== 'boolean') return directoryUnavailable();
+        if (!acceptee) {
+          if (!CLOSING_ACTS.has(acte)) return Response.json({ ok: false, reason: 'rider_not_assigned' }, { status: 403 });
+          horsCourse = true;
+        }
+      }
     } else if (produceShopPath || producePath) {
       // The allowlist first, answered as `not_found` — same discipline as the
       // rider door: a producer key must not become a way to enumerate routes.
@@ -608,7 +662,7 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
 
     // The body is read ONCE here (a Request body cannot be read twice) and
     // forwarded verbatim to the object, so the DO parses exactly what arrived.
-    const raw = request.method === 'GET' ? null : await request.text();
+    const raw = corps !== undefined ? corps : request.method === 'GET' ? null : await request.text();
     let parsed: unknown = null;
     if (raw !== null && raw !== '') {
       try {
@@ -683,6 +737,7 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
         // rather than founder-attested — so attribution is a property of the
         // door the request came through, never of anything a caller wrote.
         ...(attestedRider !== null ? { 'X-Rider-Authenticated': attestedRider } : {}),
+        ...(horsCourse ? { [COURSE_NOT_ACCEPTED]: '1' } : {}),
       },
       ...(raw !== null && raw !== '' ? { body: raw } : {}),
     });

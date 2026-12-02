@@ -33,6 +33,10 @@ import { checkProducerActor } from './actor-provenance.js';
 
 /** Founder ruling 2026-11-26: « drop code locks after 5 tries ». */
 export const DROP_CODE_STRIKES_TO_LOCK = 5;
+/** PORTE-FICHIER-1 — the pickup check and the return handover lock like the
+ *  buyer's code: the same five, each under its own name. */
+export const PICKUP_CHECK_STRIKES_TO_LOCK = DROP_CODE_STRIKES_TO_LOCK;
+export const RETURN_KEY_STRIKES_TO_LOCK = DROP_CODE_STRIKES_TO_LOCK;
 
 export type SpineRefusal =
   | 'verification_not_accepted'
@@ -63,6 +67,8 @@ export type SpineRefusal =
   | 'return_seal_refused'
   | 'return_not_open'
   | 'return_two_key_refused'
+  /** The fifth wrong key at the two-key handover since the last unlock. */
+  | 'return_handover_locked'
   | 'door_payment_not_confirmed'
   | 'inspection_not_accepted'
   | 'door_signal_not_awaited'
@@ -202,6 +208,17 @@ export class CustodySpine {
   private lostDeclared = false;
   private dropLockCycle = 0;
   private dropLockedAt: string | null = null;
+  /**
+   * PORTE-FICHIER-1 — the pickup check and the two-key handover count their
+   * refusals like the buyer's code, here in the replayed spine; the refusal
+   * WHILE locked lives at their routes, never here, for the drop's reason.
+   */
+  private pickupCheckStrikes = 0;
+  private pickupLockCycle = 0;
+  private pickupLockedAt: string | null = null;
+  private returnKeyStrikes = 0;
+  private returnLockCycle = 0;
+  private returnLockedAt: string | null = null;
 
   constructor(
     private readonly chain: ChainIds,
@@ -268,17 +285,20 @@ export class CustodySpine {
      * app ships the same list. What it buys is that a mismatched build costs
      * a refusal the rider can retry, not a package nobody can ever take.
      */
-    if (this.pickupRefusal !== null) return this.pickupRefusal;
+    // PORTE-FICHIER-1 — a check sent again after the recorded refusal, and an
+    // out-of-policy check, are refusals the file keeps: each one strikes.
+    if (this.pickupRefusal !== null) return this.strikePickupCheck(at) ?? this.pickupRefusal;
     const outcome = runPickupVerification(input);
-    if (outcome.kind === 'invalid') return outcome;
+    if (outcome.kind === 'invalid') return this.strikePickupCheck(at) ?? outcome;
     const code = this.secrets.consume('pickup_verification_code', input.orderId, presentedPickupCode, at);
     if (!code.ok) {
       // Not armed yet: logistics' arm has not landed, and the same check
       // works once it does. Nothing was consumed either way.
+      // Never a strike: the code has not reached custody yet.
       if (code.reason === 'secret_unknown') {
         return { kind: 'invalid' as const, reason: 'pickup_code_not_yet' as const, detail: code.reason };
       }
-      return { kind: 'invalid' as const, reason: 'pickup_code_refused' as const, detail: code.reason };
+      return this.strikePickupCheck(at) ?? { kind: 'invalid' as const, reason: 'pickup_code_refused' as const, detail: code.reason };
     }
     const attempt = 1;
     this.ledger.append({
@@ -322,6 +342,37 @@ export class CustodySpine {
     this.verificationAccepted = true;
     this.pickupEvidenceBundleId = input.evidenceBundleId;
     return outcome;
+  }
+
+  /** One refused pickup check. The fifth since the last unlock locks the
+   *  check and raises ONE founder alert, the drop code's way; any other
+   *  strike answers nothing of its own. */
+  private strikePickupCheck(at: string) {
+    this.pickupCheckStrikes += 1;
+    if (this.pickupCheckStrikes !== PICKUP_CHECK_STRIKES_TO_LOCK) return null;
+    this.pickupLockCycle += 1;
+    this.pickupLockedAt = at;
+    this.emit('reconciliation.alert.v1', `pickup-check-locked-${this.chain.order_id}-${this.pickupLockCycle}`, {
+      scenario: 'pickup_check_locked',
+      order_id: this.chain.order_id,
+      refusals: PICKUP_CHECK_STRIKES_TO_LOCK,
+    }, at);
+    return { kind: 'invalid' as const, reason: 'pickup_check_locked' as const };
+  }
+
+  /** Locked = five refused checks since the last unlock. */
+  pickupCheckLock(): { locked: boolean; since: string | null } {
+    const locked = this.pickupCheckStrikes >= PICKUP_CHECK_STRIKES_TO_LOCK;
+    return { locked, since: locked ? this.pickupLockedAt : null };
+  }
+
+  /** The founder's unlock of the pickup check: five fresh checks; nothing
+   *  burned, re-minted or released. Answers whether there was a lock. */
+  unlockPickupCheck(): boolean {
+    if (!this.pickupCheckLock().locked) return false;
+    this.pickupCheckStrikes = 0;
+    this.pickupLockedAt = null;
+    return true;
   }
 
   /** VRAI-ROUTE (founder, 2026-08-10) — does the courier hold custody RIGHT
@@ -1331,6 +1382,21 @@ export class CustodySpine {
       at,
     );
     if (!keys.ok) {
+      // PORTE-FICHIER-1 — a wrong key strikes, whichever of the two; a key
+      // logistics has not armed yet never does (it opens once the arm lands).
+      if (keys.reason === 'secret_mismatch') {
+        this.returnKeyStrikes += 1;
+        if (this.returnKeyStrikes === RETURN_KEY_STRIKES_TO_LOCK) {
+          this.returnLockCycle += 1;
+          this.returnLockedAt = at;
+          this.emit('reconciliation.alert.v1', `return-handover-locked-${this.chain.order_id}-${this.returnLockCycle}`, {
+            scenario: 'return_handover_locked',
+            order_id: this.chain.order_id,
+            refusals: RETURN_KEY_STRIKES_TO_LOCK,
+          }, at);
+          return { ok: false, reason: 'return_handover_locked' };
+        }
+      }
       return { ok: false, reason: 'return_two_key_refused', detail: `${keys.failedKey}:${keys.reason}` };
     }
     const transition = this.ledger.append({
@@ -1346,6 +1412,21 @@ export class CustodySpine {
       order_id: this.chain.order_id, package_id: this.chain.package_id,
     }, at);
     return { ok: true, event };
+  }
+
+  /** Locked = five wrong keys at the handover since the last unlock. */
+  returnHandoverLock(): { locked: boolean; since: string | null } {
+    const locked = this.returnKeyStrikes >= RETURN_KEY_STRIKES_TO_LOCK;
+    return { locked, since: locked ? this.returnLockedAt : null };
+  }
+
+  /** The founder's unlock of the handover: five fresh tries; no key burned,
+   *  re-minted or released. Answers whether there was a lock. */
+  unlockReturnHandover(): boolean {
+    if (!this.returnHandoverLock().locked) return false;
+    this.returnKeyStrikes = 0;
+    this.returnLockedAt = null;
+    return true;
   }
 
   /**

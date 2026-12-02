@@ -72,7 +72,7 @@ test('the key comes first → the locked course is listed with its rider, both a
 
   await page.goto('/');
   const desk = page.locator('.remise-desk');
-  await expect(page.getByRole('heading', { name: 'Codes de la cliente bloqués' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Codes bloqués' })).toBeVisible();
   // Before the key, the desk says what to do — and nothing was read.
   await expect(desk).toContainText('Entrez la clé dans « Codes coursiers » pour voir ces courses.');
   expect(boardReads).toBe(0);

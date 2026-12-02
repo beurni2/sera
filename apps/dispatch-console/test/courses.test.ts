@@ -359,7 +359,7 @@ describe('codes bloqués — the board\'s list, read defensively', () => {
       'remise.vide', 'remise.partiel', 'remise.partiel_aide']) {
       expect(t(key), key).not.toBe(key);
     }
-    expect(t('remise.section')).toBe('Codes de la cliente bloqués');
+    expect(t('remise.section')).toBe('Codes bloqués');
     expect(t('remise.partiel')).toBe('Cette liste n\'est peut-être pas complète.');
   });
 });

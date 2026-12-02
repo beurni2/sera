@@ -65,13 +65,17 @@ import {
   type RetraitUi,
   REMISE_IDLE,
   annulerRemise,
+  cleRemise,
   commencerRemise,
   demanderRemise,
   remiseEchouee,
   remiseFaite,
+  remiseMots,
   remiseRelue,
   remiseRefusKey,
   remiseView,
+  verrouDeCle,
+  type CodeBloqueRow,
   type RemiseRead,
   type RemiseUi,
 } from './courses';
@@ -2227,6 +2231,11 @@ if (app) {
    * keeps the parcel; the founder calls the buyer and the rider, then
    * unlocks: ASK → CONFIRM → ONE SEND → RESULT, and the row leaves only on the
    * board's own re-read. The code itself never reaches this screen.
+   *
+   * PORTE-TABLEAU-1 (founder's card 2026-12-02, « Lock it, you unlock ») —
+   * the pickup check and the return handover, locked the same way, are listed
+   * beside it: each row says its kind in its own words and keeps its own ask,
+   * refusal and command id, and its lever frees that lock alone.
    */
   const remiseHeading = document.createElement('h2');
   remiseHeading.textContent = t('remise.section');
@@ -2248,26 +2257,27 @@ if (app) {
     renderRemise();
   }
 
-  async function debloquerCode(assignmentId: string, orderIds: readonly string[]): Promise<void> {
-    const orderId = orderIds[0]!;
-    const started = commencerRemise(remise, assignmentId, () => remiseCommandId(orderId));
+  async function debloquerCode(course: CodeBloqueRow): Promise<void> {
+    const cle = cleRemise(course);
+    const orderId = course.orderIds[0]!;
+    const started = commencerRemise(remise, cle, () => remiseCommandId(orderId));
     if (started === null) return;
     remise = started.ui;
     renderRemise();
-    const answer = await coursesPort().debloquer(orderId, started.commandId);
+    const answer = await coursesPort().debloquer(orderId, started.commandId, course.verrou);
     if (answer.kind === 'bad_key') {
-      remise = remiseEchouee(remise, assignmentId, 'codes.cle_refusee');
+      remise = remiseEchouee(remise, cle, 'codes.cle_refusee');
       remiseRead = { kind: 'bad_key' };
       renderRemise();
       return;
     }
     if (answer.kind === 'ok') {
-      remise = remiseFaite(remise, assignmentId, orderIds);
+      remise = remiseFaite(remise, cle, course.orderIds);
       renderRemise();
       await refreshRemise();
       return;
     }
-    remise = remiseEchouee(remise, assignmentId, remiseRefusKey(answer.kind === 'refused' ? answer.reason : 'unreachable'));
+    remise = remiseEchouee(remise, cle, remiseRefusKey(answer.kind === 'refused' ? answer.reason : 'unreachable', course.verrou));
     renderRemise();
   }
 
@@ -2285,9 +2295,8 @@ if (app) {
       remiseSection.append(line('remise-state', t('codes.cle_refusee')), line('remise-hint', t('codes.cle_refusee_aide')));
       return;
     }
-    remiseSection.append(line('remise-hint', t('remise.intro')), line('remise-hint', t('remise.avant')));
-    for (const orderIds of Object.values(remise.faits)) {
-      remiseSection.appendChild(line('remise-fait', `${orderIds.join(' · ')} — ${t('remise.fait')}`));
+    for (const [cle, orderIds] of Object.entries(remise.faits)) {
+      remiseSection.appendChild(line('remise-fait', `${orderIds.join(' · ')} — ${t(remiseMots(verrouDeCle(cle)).fait)}`));
     }
 
     const view = remiseView(remiseRead);
@@ -2299,9 +2308,14 @@ if (app) {
       if (view.kind === 'empty') remiseSection.appendChild(line('remise-state', t(view.message)));
       else {
         for (const course of view.rows) {
+          const cle = cleRemise(course);
+          const mots = remiseMots(course.verrou);
           const row = document.createElement('div');
           row.className = 'remise-row';
           row.append(
+            line('remise-row-genre', t(mots.genre)),
+            line('remise-hint', t(mots.intro)),
+            line('remise-hint', t(mots.avant)),
             line('remise-row-rider', course.riderName),
             line('remise-row-orders', course.orderIds.join(' · ')),
           );
@@ -2309,16 +2323,16 @@ if (app) {
             const depuis = new Date(course.depuis);
             row.appendChild(line('remise-row-depuis', `${t('remise.depuis')} ${depuis.toLocaleDateString([], { day: 'numeric', month: 'short' })} ${hhmm(course.depuis)}`));
           }
-          if (remise.demande === course.assignmentId) {
+          if (remise.demande === cle) {
             const card = document.createElement('div');
             card.className = 'remise-card';
-            card.append(line('remise-titre', t('remise.confirmer_question')), line('remise-ligne', t('remise.confirmer_aide')));
+            card.append(line('remise-titre', t(mots.question)), line('remise-ligne', t('remise.confirmer_aide')));
             const oui = document.createElement('button');
             oui.className = 'remise-confirmer';
             oui.textContent = t('remise.confirmer');
             oui.disabled = remise.enVol !== null;
             oui.addEventListener('click', () => {
-              void debloquerCode(course.assignmentId, course.orderIds);
+              void debloquerCode(course);
             });
             const non = document.createElement('button');
             non.className = 'remise-annuler';
@@ -2332,14 +2346,14 @@ if (app) {
           } else {
             const lever = document.createElement('button');
             lever.className = 'remise-debloquer';
-            lever.textContent = t(remise.enVol === course.assignmentId ? 'remise.en_cours' : 'remise.debloquer');
+            lever.textContent = t(remise.enVol === cle ? 'remise.en_cours' : mots.debloquer);
             lever.disabled = remise.enVol !== null;
             lever.addEventListener('click', () => {
-              remise = demanderRemise(remise, course.assignmentId);
+              remise = demanderRemise(remise, cle);
               renderRemise();
             });
             row.appendChild(lever);
-            const echec = remise.echecs[course.assignmentId];
+            const echec = remise.echecs[cle];
             if (echec !== undefined) {
               const notice = document.createElement('div');
               notice.className = 'remise-notice';

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * « Codes de la cliente bloqués », in a real browser, NOT connected.
+ * « Codes bloqués », in a real browser, NOT connected.
  *
  * The preview server serves a build made with no `VITE_SERA_LOGISTICS_BASE`,
  * so what a browser proves here is the not-connected state: the desk says so
@@ -15,7 +15,7 @@ import { expect, test } from '@playwright/test';
 test('the locked-codes desk says it is not connected, and offers no button', async ({ page }) => {
   await page.goto('/');
 
-  await expect(page.getByRole('heading', { name: 'Codes de la cliente bloqués' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Codes bloqués' })).toBeVisible();
 
   const desk = page.locator('.remise-desk');
   await expect(desk).toBeVisible();

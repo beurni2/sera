@@ -205,8 +205,11 @@ describe('the buyer\'s code locks after five wrong tries, unlocked by the founde
 
     await fiveWrong(mf, A, 'w');
     expect(await drop(mf, A, 'right-while-locked', RIGHT), 'the right code while locked').toEqual(refused('drop_code_locked'));
-    // Another rider learns nothing, not even that it is locked: « not you » first.
-    expect(await drop(mf, A, 'r2-while-locked', RIGHT, R2_CODE)).toEqual(refused('not_the_custodian'));
+    // Another rider learns nothing, not even that it is locked: the door
+    // refuses him before the file, and nothing is written.
+    const rangsAvant = await doorActCount(mf, A);
+    expect(await drop(mf, A, 'r2-while-locked', RIGHT, R2_CODE)).toEqual(refused('rider_not_assigned'));
+    expect(await doorActCount(mf, A), 'the other rider wrote nothing').toBe(rangsAvant);
 
     expect(await custodian(mf, A)).toBe(`courier:${R1}`);
     const names = (await events(mf, A)).map((e) => e.name);
@@ -349,9 +352,11 @@ describe('the buyer\'s code locks after five wrong tries, unlocked by the founde
     const RIGHT = 'DROP-LOCK-FOREIGN';
     await opened(mf, F, RIGHT);
     await r1AtTheDoor(mf, F);
+    const rangsAvant = await doorActCount(mf, F);
     for (let i = 1; i <= 5; i += 1) {
-      expect(await drop(mf, F, `r2-${i}`, `WRONG-F-${i}`, R2_CODE), `foreign try ${i}`).toEqual(refused('not_the_custodian'));
+      expect(await drop(mf, F, `r2-${i}`, `WRONG-F-${i}`, R2_CODE), `foreign try ${i}`).toEqual(refused('rider_not_assigned'));
     }
+    expect(await doorActCount(mf, F), 'the foreign tries wrote nothing').toBe(rangsAvant);
     expect((await call(mf, 'GET', `/ops/drop-code/lock?orderId=${F}`, OPS)).json).toMatchObject({ locked: false });
     expect(await drop(mf, F, 'r1-right', RIGHT)).toMatchObject({ kind: 'recorded', body: { status: 'custody_with_customer' } });
     await mf.dispose();

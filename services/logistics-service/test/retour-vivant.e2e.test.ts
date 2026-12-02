@@ -374,8 +374,11 @@ describe('RETOUR-VIVANT-1 — the road home crosses BOTH real Workers', () => {
     expect(reouvert.json).toEqual({ ok: true, status: 'aucune_course' });
 
     // The buyer's code can no longer move the package anywhere.
+    const rows = async () => JSON.stringify(await (await custody.dispatchFetch(`http://custody/ops/attestations?orderId=${O}`, { headers: { Authorization: `Bearer ${CUSTODY_OPS}` } })).json());
+    const rowsAvant = await rows();
     const drop = await riderCustody(custody, '/rider/delivery/drop', code, { orderId: O, command_id: 'rv1-d-late', dropCode: 'DROP-rv1' });
-    expect(drop.status).toBe(409);
+    expect(drop.status).toBe(403);
+    expect(await rows(), 'the refused act wrote nothing').toBe(rowsAvant);
 
     // ═══ THE RIDER IS FREE: the same rider takes a new course — if the
     // returned course's lease had not released, the authority would refuse
@@ -478,7 +481,7 @@ describe('the arm flush cannot erase the supplier’s confirmation', () => {
     const ouvert = await produceDoor(logistics, '/produce/retour-ouvert', LIVREE_KEY, { orderId: O, command_id: `retour-ouvert-${O}`, at: T });
     expect(ouvert.json).toEqual({ ok: true, status: 'retour_ouvert' });
     // The alarm arms the rider's key; the stand-in confirms it mid-flight.
-    const confirme = await attendreMoi(logistics, code, (a) => a !== null && typeof a['retourConfirmeAt'] === 'string', 'the confirmation typed mid-arm was erased by the flush');
+    const confirme = await attendreMoi(logistics, code, (a) => a !== null && typeof a['retourConfirmeAt'] === 'string' && typeof a['codeRetourFournisseur'] === 'string', 'the confirmation typed mid-arm was erased by the flush, or its seller key never showed');
     expect(confirme!['retourConfirmeAt']).toEqual(expect.any(String));
     expect(confirme!['codeRetourFournisseur']).toMatch(CODE_SHAPE);
     // …and it STAYS after the flush wrote its own state back: the arm is done

@@ -1,4 +1,5 @@
 import { CORRELATION_HEADER, correlationIdFrom, createLogger } from '@sera/observability';
+import { admis, refusLimite, type Limiteur } from './limite.js';
 import { LOGISTICS_BOOK_NAME, LogisticsDO, nomErreur } from './logistics-do.js';
 import { cheminRestauration, porteRestauration } from './restauration.js';
 
@@ -102,6 +103,12 @@ export interface Env {
    * ever be a standing door someone forgot to take off.
    */
   readonly RESTAURATION_CLE?: string;
+  /**
+   * PORTE-TABLEAU-1 — the rider door's ceiling per address (worker/limite.ts),
+   * Cloudflare's Rate Limiting binding from wrangler.toml. Absent, the door
+   * stays open.
+   */
+  readonly LIMITE_PORTE_LIVREUR?: Limiteur;
 }
 
 const BEARER_PREFIX = 'Bearer ';
@@ -375,6 +382,11 @@ async function repondre(request: Request, env: Env, resolu: { classe?: string; a
     }
 
     if (url.pathname.startsWith('/rider/')) {
+      // PORTE-TABLEAU-1 — the ceiling per address is asked before the book
+      // hashes the code, so a knock past it costs the book nothing. The SOS
+      // act stays outside it: a rider in danger is never told to wait.
+      const sos = request.method === 'POST' && url.pathname === '/rider/sos';
+      if (!sos && !(await admis(env.LIMITE_PORTE_LIVREUR, request))) return withCors(refusLimite(), request, env);
       // Personal codes are resolved inside the DO (the hashes live there);
       // its refusal is the same uniform 401 this router speaks.
       return withCors(await stub().fetch(request), request, env);

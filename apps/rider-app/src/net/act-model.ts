@@ -69,6 +69,12 @@ export function verifyOutcome(answer: CustodyAnswer): ActOutcomeKeys {
   if (answer.kind === 'refused' && answer.reason === 'pickup_code_not_yet') {
     return { title: 'verify.code_pas_encore', hint: 'verify.code_pas_encore_hint', tone: 'waiting' };
   }
+  // Five refused checks locked it (PORTE-FICHIER-1): a WAITING truth — once
+  // Séra unlocks, the same send works — so the next tap is a fresh check,
+  // never a replay of this answer.
+  if (answer.kind === 'refused' && answer.reason === 'pickup_check_locked') {
+    return { title: 'verify.bloque', hint: 'verify.bloque_hint', tone: 'waiting' };
+  }
   if (answer.kind === 'recorded') {
     return verificationAccepted(answer)
       ? { title: 'acts.verify_accepted', tone: 'ok' }
@@ -276,13 +282,19 @@ export function returnOpenOutcome(answer: CustodyAnswer): ActOutcomeKeys {
 }
 
 /** After « Échanger les deux codes » (`POST /rider/return/handover`). A refused
- *  pair burns nothing (the registry checks both before consuming either), so
- *  « réessayez » is honest: the keys logistics armed land within moments. */
+ *  pair spends neither key (the registry checks both before consuming either),
+ *  so « réessayez » is honest. A refusal while the keys are armed counts toward
+ *  the five-try lock; one before they are armed does not. */
 export function handoverOutcome(answer: CustodyAnswer): ActOutcomeKeys {
   if (returnedToSupplier(answer)) return { title: 'retour.done', tone: 'ok' };
   if (answer.kind === 'refused') {
     if (answer.reason === 'return_two_key_refused') {
       return { title: 'retour.refuse_deux_cles', hint: 'retour.refuse_deux_cles_hint', tone: 'waiting' };
+    }
+    // Five wrong keys locked it (PORTE-FICHIER-1): the parcel stays with him
+    // until Séra unlocks; then the same exchange works, as a fresh act.
+    if (answer.reason === 'return_handover_locked') {
+      return { title: 'retour.bloque', hint: 'retour.bloque_hint', tone: 'waiting' };
     }
     if (answer.reason === 'return_not_open') return { title: 'retour.not_open', tone: 'refused' };
     return { title: 'acts.refused', tone: 'refused' };
