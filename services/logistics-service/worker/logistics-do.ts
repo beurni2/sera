@@ -225,11 +225,13 @@ const SNAP_FIN_DE_SERVICE = 'snap:fin-de-service:v1';
  *  fresh read: the check re-asks; this bounds the fallback only. */
 const CUSTODY_READ_TIMEOUT_MS = 4_000;
 /**
- * Custody calls one board read may make, the wire revivals first and the
- * buyer's code-lock reads with what is left, in board order (coordinator
- * ruling, 2026-11-26). The platform allows 32 Worker invocations per request
- * and every service-binding call counts, later ones throw: 32, minus this
- * Worker's own, minus one spare. A cut is said (`codesBloquesPartiel`).
+ * Custody calls one board read may make, the wire revivals first, the
+ * buyer's code-lock reads with what is left, then the fresh custodian reads
+ * with what those leave, each in board order (coordinator rulings,
+ * 2026-11-26 and 2026-12-02). The platform allows 32 Worker invocations per
+ * request and every service-binding call counts, later ones throw: 32, minus
+ * this Worker's own, minus one spare. A cut is said (`codesBloquesPartiel`,
+ * `gardiensPartiel`).
  */
 const CUSTODY_CALLS_PER_BOARD = 30;
 /**
@@ -482,13 +484,18 @@ const RAISONS_GARDE = [
   'replay_diverged',
   'chain_does_not_name_this_object',
 ];
+/** The messages custody may say did not reach their person — the only words a
+ *  message-not-delivered alert may carry. */
+const MESSAGES_NON_LIVRES = ['livraison', 'refus', 'transit', 'perdu'];
 const idAlerte = (v: unknown): v is string => isStr(v) && v.length <= 256;
 
-/** One alert as the founder reads it. `detail` only on impossible_custody. */
+/** One alert as the founder reads it. `detail` only on impossible_custody,
+ *  `message` only on message_not_delivered. */
 interface AlerteVue {
   id: string;
-  scenario: 'ready_package_no_task' | 'impossible_custody' | 'evidence_not_validated_aging' | 'door_paid_then_refused' | 'door_paid_but_course_refused';
+  scenario: 'ready_package_no_task' | 'impossible_custody' | 'evidence_not_validated_aging' | 'door_paid_then_refused' | 'door_paid_but_course_refused' | 'message_not_delivered';
   orderId: string;
+  message?: string;
   packageId?: string;
   orderIds?: string[];
   taskId?: string;
@@ -557,6 +564,15 @@ function lireAlerte(raw: unknown): AlerteVue | null {
     if (p['fault_class'] !== 'unknown' && !FaultClassSchema.safeParse(p['fault_class']).success) return null;
     if (typeof p['fee_retained'] !== 'boolean' || !isIso(since)) return null;
     return { id: `door_paid_but_course_refused:${orderId}`, scenario: 'door_paid_but_course_refused', orderId, since };
+  }
+  // One of custody's messages that did not reach its person: one line per
+  // order and message, since custody's instant. It repairs and decides nothing.
+  if (p['scenario'] === 'message_not_delivered') {
+    const message = p['message'];
+    const since = parsed.data.envelope.serverTime;
+    if (!seules(['scenario', 'order_id', 'message'])) return null;
+    if (typeof message !== 'string' || !MESSAGES_NON_LIVRES.includes(message) || !isIso(since)) return null;
+    return { id: `message_not_delivered:${orderId}:${message}`, scenario: 'message_not_delivered', orderId, message, since };
   }
   return null;
 }
@@ -855,6 +871,10 @@ export class LogisticsDO {
   /** REPROGRAMMATION-2 — when each live course's custody wires were last
    *  asked to revive (in memory: a throttle, never a fact). */
   private wiresRevivedAt: Record<string, number> = {};
+  /** When each order's road into custody was last woken by a read
+   *  (`reveillerProduce`), on the revivals' own pace but apart from them: a
+   *  wake never postpones a revival (in memory: a throttle, never a fact). */
+  private reveilleAt: Record<string, number> = {};
   /** Records and pointers to store in the next persist batch (see COURSE_PREFIX). */
   private aEcrire: Record<string, unknown> = {};
   private queue!: ReadyQueue;
@@ -1265,6 +1285,7 @@ export class LogisticsDO {
     delete this.custodyOutbox[orderId];
     delete this.custodyFacts[orderId];
     delete this.wiresRevivedAt[orderId];
+    delete this.reveilleAt[orderId];
     return faits;
   }
 
@@ -1554,6 +1575,30 @@ export class LogisticsDO {
     return { codesBloques: [...rows.values()], codesBloquesPartiel: partiel };
   }
 
+  /**
+   * The founder's board reads custody's word, not only the rider's last read:
+   * every live article whose stored word does not place it with its course's
+   * rider is asked again, custody's own custodian read on its own time limit,
+   * in board order and in parallel, up to `budget` (see
+   * CUSTODY_CALLS_PER_BOARD). A fresh word is stored at once — a GET is not
+   * persisted by the wrapper. Answers whether an article holding a dated word
+   * was cut by the budget or not answered: its reading on this board is as
+   * last heard, and that is said. An article never heard reads `inconnue`,
+   * which says so on its own.
+   */
+  private async gardiensFrais(budget: number, now: string): Promise<boolean> {
+    const aRelire = this.book
+      .snapshot()
+      .assignments.map(([, r]) => r)
+      .filter((r) => ACTIVE_ASSIGNMENT_STATUSES.includes(r.status))
+      .flatMap((course) => this.ordresDeCourse(course).filter((orderId) => this.custodyFacts[orderId]?.custodian !== courierActor(course.riderId)));
+    const date = new Set(aRelire.filter((orderId) => this.custodyFacts[orderId] !== undefined));
+    const lus = aRelire.slice(0, budget);
+    const answers = await Promise.all(lus.map((orderId) => this.readCustodian(orderId, now)));
+    if (answers.includes('known')) await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
+    return aRelire.slice(lus.length).some((orderId) => date.has(orderId)) || lus.some((orderId, i) => answers[i] !== 'known' && date.has(orderId));
+  }
+
   /** The courses the manifest reads for one rider: every LIVE course, plus
    *  any closed-by-the-desk course whose package the ledger still places with
    *  him (« cancelled task can't leave custody inventory »). */
@@ -1647,8 +1692,9 @@ export class LogisticsDO {
    * reschedule row its spine says is due and wakes any rested return row —
    * so an order that was already in `reschedule` when the wire shipped tells
    * logistics on the founder's first read, not on its next act. Throttled to
-   * once a minute per course, bounded, and never in the request's way: a
-   * custody that does not answer costs the board nothing.
+   * once a minute per course, bounded, and each call on the custody reads'
+   * own time limit: a custody that does not answer costs the board that
+   * limit, never its answer.
    */
   private async reviveCustodyWires(): Promise<number> {
     const custody = this.env.CUSTODY;
@@ -1669,6 +1715,7 @@ export class LogisticsDO {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
           body: JSON.stringify({ orderId }),
+          signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
         }));
         await res.text();
       } catch (e) {
@@ -1892,6 +1939,29 @@ export class LogisticsDO {
     if (!Object.values(this.custodyOutbox).some((r) => r.phase !== 'done')) return;
     if ((await this.state.storage.getAlarm()) !== null) return;
     await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+  }
+
+  /**
+   * A road into custody resting on a long backoff is brought forward by a
+   * read that already happens — the founder's board, or the rider's own poll
+   * for HIS course (`orderIds`) — so a code custody could not take earlier
+   * reaches it soon after custody answers. Never faster than the wire
+   * revivals' own pace per order (once a minute, kept in `reveilleAt`), and
+   * never when the next try is already booked within that pace: a sooner try
+   * is never pushed back. Every row it wakes is stamped, since the flush
+   * re-judges every row itself.
+   */
+  private async reveillerProduce(orderIds?: readonly string[]): Promise<void> {
+    const nowMs = Date.now();
+    const dus = (orderIds ?? Object.keys(this.custodyOutbox)).filter((orderId) => {
+      const row = this.custodyOutbox[orderId];
+      return row !== undefined && row.phase !== 'done' && (this.reveilleAt[orderId] ?? 0) + 60_000 < nowMs;
+    });
+    if (dus.length === 0) return;
+    const reserve = await this.state.storage.getAlarm();
+    if (reserve !== null && reserve <= nowMs + 60_000) return;
+    for (const [orderId, row] of Object.entries(this.custodyOutbox)) if (row.phase !== 'done') this.reveilleAt[orderId] = nowMs;
+    await this.state.storage.setAlarm(nowMs).catch((e) => this.rearmeEchoue(e));
   }
 
   /**
@@ -2196,17 +2266,32 @@ export class LogisticsDO {
       // VRAI-ROUTE — the founder's daily read doubles as the recovery hook
       // for a producer row parked before its config or supplier existed.
       await this.reviveCustodyProduce();
+      // …and a road resting on a long backoff, at the pace.
+      await this.reveillerProduce();
       // REPROGRAMMATION-2 — and for custody's own wires back to this book.
       const revivals = await this.reviveCustodyWires();
-      const { codesBloques, codesBloquesPartiel } = await this.codesBloques(CUSTODY_CALLS_PER_BOARD - revivals);
+      // The lock reads take what the revivals leave, the fresh custodian
+      // reads what both leave (see CUSTODY_CALLS_PER_BOARD).
+      const resteVerrous = CUSTODY_CALLS_PER_BOARD - revivals;
+      const articles = this.book
+        .snapshot()
+        .assignments.map(([, r]) => r)
+        .filter((r) => ACTIVE_ASSIGNMENT_STATUSES.includes(r.status))
+        .reduce((n, course) => n + this.ordresDeCourse(course).length, 0);
+      const [{ codesBloques, codesBloquesPartiel }, gardiensPartiel] = await Promise.all([
+        this.codesBloques(resteVerrous),
+        this.gardiensFrais(resteVerrous - Math.min(articles, resteVerrous), now),
+      ]);
       // Additive, and only when there is something to say: a board with no
-      // locked code keeps the exact form other apps' walks already copy.
+      // locked code and every word fresh keeps the exact form other apps'
+      // walks already copy.
       return Response.json({
         ok: true,
         board: {
           ...this.board(),
           ...(codesBloques.length > 0 ? { codesBloques } : {}),
           ...(codesBloquesPartiel ? { codesBloquesPartiel } : {}),
+          ...(gardiensPartiel ? { gardiensPartiel } : {}),
         },
       });
     }
@@ -4294,6 +4379,13 @@ export class LogisticsDO {
         // The lazy sweep (see /ops/board): a rider polling their session must
         // never be shown a course whose lease already died.
         if ((await this.balayer(now)).requeued.length > 0) await this.persist();
+        // His course's road into custody, brought forward at the pace if it
+        // rests on a long backoff: the code he will present at the stall.
+        const course = this.book
+          .snapshot()
+          .assignments.map(([, r]) => r)
+          .find((r) => r.riderId === riderId && ACTIVE_ASSIGNMENT_STATUSES.includes(r.status));
+        if (course !== undefined) await this.reveillerProduce(this.ordresDeCourse(course));
         // MANIFESTE-1 — custody's word on his package, fresh for this read
         // (one bounded call per live course; the pilot has one).
         await this.refreshCustody(riderId, now);
