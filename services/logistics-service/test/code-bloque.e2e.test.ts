@@ -240,6 +240,8 @@ describe('the buyer\'s code locks after five wrong tries, and the founder unlock
       });
       expect(armed.status).toBe(200);
       await armed.text();
+      // On the road, then at her door: every door act comes after the arrival.
+      for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: o, command_id: `${etape}-${o}` })).status).toBe(200);
       expect((await riderCustody(custody, '/rider/delivery/evidence', code, {
         orderId: o, command_id: `e-${o}`,
         bundle: { taskId: chain['task_id'], packageId: chain['package_id'], custodySealId: a.codeScelle, artifacts: [], capturedAt: T },

@@ -78,6 +78,8 @@ interface Hold {
   logistics?: Miniflare;
   /** Every fact custody sent to Shop+'s progress door. */
   shop: Json[];
+  /** Every message custody sent to Shop+'s transit door (the rider's road). */
+  transit: Json[];
   /** Every call logistics made to custody: path, order, custody's status. */
   relais: { path: string; orderId: string; status: number }[];
   /** ONE call cut before custody is reached. */
@@ -90,15 +92,36 @@ interface Hold {
   cables: { path: string; orderId: string; json: Json }[];
 }
 
+/**
+ * Shop+'s two doors Séra writes to. `/fulfillment/transit` answers as the
+ * storefront Worker does (shop-plus services/storefront-service/worker/
+ * index.ts from l.1439): the body is exactly {orderId, stage: en_route|
+ * arrivee, asOf (a date)} — another key is 400 `unknown_field`, any other
+ * shape 400 `malformed` — and an order Shop+ knows is recorded (200).
+ */
 async function shopRecorder(hold: Hold, request: Request): Promise<Response> {
   if (request.headers.get('Authorization') !== `Bearer ${SERA_PROGRESS}`) return Response.json({ error: 'unauthorized' }, { status: 401 });
-  if (new URL(request.url).pathname !== '/fulfillment/progress') return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
+  const path = new URL(request.url).pathname;
+  if (path === '/fulfillment/transit') {
+    const body = (await request.json().catch(() => null)) as unknown;
+    if (body === null || typeof body !== 'object' || Array.isArray(body)) return Response.json({ ok: false, reason: 'malformed' }, { status: 400 });
+    const b = body as Json;
+    const extra = Object.keys(b).find((k) => k !== 'orderId' && k !== 'stage' && k !== 'asOf');
+    if (extra !== undefined) return Response.json({ ok: false, reason: 'unknown_field', field: extra }, { status: 400 });
+    if (typeof b['orderId'] !== 'string' || b['orderId'] === '' || (b['stage'] !== 'en_route' && b['stage'] !== 'arrivee')
+      || typeof b['asOf'] !== 'string' || Number.isNaN(Date.parse(b['asOf']))) {
+      return Response.json({ ok: false, reason: 'malformed' }, { status: 400 });
+    }
+    hold.transit.push(b);
+    return Response.json({ ok: true, status: 'recorded' });
+  }
+  if (path !== '/fulfillment/progress') return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
   hold.shop.push((await request.json()) as Json);
   return Response.json({ ok: true, status: 'recorded' });
 }
 
 function both(): { logistics: Miniflare; custody: Miniflare; hold: Hold } {
-  const hold: Hold = { shop: [], relais: [], cables: [] };
+  const hold: Hold = { shop: [], transit: [], relais: [], cables: [] };
   hold.custody = new Miniflare({
     modules: [{ type: 'ESModule', path: 'custody-worker.mjs', contents: readFileSync(CUSTODY_SCRIPT, 'utf8') }],
     compatibilityDate: '2025-07-05',
@@ -302,6 +325,10 @@ async function aLaPorte(custody: Miniflare, logistics: Miniflare, orderIds: stri
     });
     expect(armed.status).toBe(200);
     await armed.text();
+    // On the road, then at her door: every door act comes after the arrival.
+    for (const etape of ['depart', 'arrive'] as const) {
+      expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: o, command_id: `${prefix}-${etape}-${o}` })).status).toBe(200);
+    }
     const e = await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: o, command_id: `${prefix}-e-${o}`,
       bundle: { taskId: chain['task_id'], packageId: chain['package_id'], custodySealId: a.codeScelle, artifacts: [], capturedAt: T },

@@ -418,6 +418,8 @@ describe('custody SENDS Shop+ each live refused course in its canon form', () =>
     // The buyer validly rejects at the door, the seal broken: the valid_rejection form.
     await arme(mf, VALIDE, 'PICKUP-MP-V', 'DROP-MP-V', DOOR);
     await scelle(mf, VALIDE, 'PICKUP-MP-V', 'SEAL-MP-V');
+    expect((await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId: VALIDE, command_id: 'dep-v' })).status).toBe(200);
+    expect((await call(mf, 'POST', '/rider/transit/arrive', RIDER_CODE, { orderId: VALIDE, command_id: 'arr-v' })).status).toBe(200);
     await preuve(mf, VALIDE, 'SEAL-MP-V');
     const rejet = await call(mf, 'POST', '/rider/door/inspection', RIDER_CODE,
       inspection(VALIDE, 'insp-v', { buyerAccepts: false, refusalColumn: 'valid', custodySealIntact: false }));
@@ -427,6 +429,8 @@ describe('custody SENDS Shop+ each live refused course in its canon form', () =>
     // The buyer cannot pay, the one window runs out: the buyer form, fee retained.
     await arme(mf, ACHETEUR, 'PICKUP-MP-A', 'DROP-MP-A', DOOR);
     await scelle(mf, ACHETEUR, 'PICKUP-MP-A', 'SEAL-MP-A');
+    expect((await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId: ACHETEUR, command_id: 'dep-a' })).status).toBe(200);
+    expect((await call(mf, 'POST', '/rider/transit/arrive', RIDER_CODE, { orderId: ACHETEUR, command_id: 'arr-a' })).status).toBe(200);
     await preuve(mf, ACHETEUR, 'SEAL-MP-A');
     const fenetre = await call(mf, 'POST', '/rider/door/refusal', RIDER_CODE, { orderId: ACHETEUR, command_id: 'ref-a', reasonCode: 'insufficient_balance' });
     expect(fenetre.json).toMatchObject({ ok: true, kind: 'window_opened' });
@@ -535,6 +539,8 @@ describe('a stored message that is no longer its canon shape never leaves custod
     let mf = boot(dir, inbox, { shopWired: false });
     await arme(mf, O, 'PICKUP-FE', 'DROP-FE');
     await scelle(mf, O, 'PICKUP-FE', 'SEAL-FE');
+    expect((await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId: O, command_id: 'dep-fe' })).status).toBe(200);
+    expect((await call(mf, 'POST', '/rider/transit/arrive', RIDER_CODE, { orderId: O, command_id: 'arr-fe' })).status).toBe(200);
     await preuve(mf, O, 'SEAL-FE');
     const drop = { orderId: O, command_id: 'drop-1', dropCode: 'DROP-FE' };
     expect((await call(mf, 'POST', '/rider/delivery/drop', RIDER_CODE, drop)).json).toMatchObject({ status: 'custody_with_customer' });
@@ -636,6 +642,8 @@ describe("Shop+'s door READS the three canon messages, and refuses a field they 
     const O = 'ord-mp-lit-signal';
     await arme(mf, O, 'PICKUP-LIT-S', 'DROP-LIT-S', DOOR);
     await scelle(mf, O, 'PICKUP-LIT-S', 'SEAL-LIT-S');
+    expect((await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId: O, command_id: 'dep-lit-s' })).status).toBe(200);
+    expect((await call(mf, 'POST', '/rider/transit/arrive', RIDER_CODE, { orderId: O, command_id: 'arr-lit-s' })).status).toBe(200);
     await preuve(mf, O, 'SEAL-LIT-S');
     expect((await call(mf, 'POST', '/rider/door/inspection', RIDER_CODE, inspection(O, 'insp-lit'))).json).toEqual({ ok: true, kind: 'accepted' });
     const canon = DoorSignalMessageV1Schema.parse({ orderId: O, command_id: 'sig-lit-1', event: confirmationPorte(O, 'evt-lit-1') });

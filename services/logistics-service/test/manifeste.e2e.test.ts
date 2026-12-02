@@ -7,6 +7,7 @@ import { createManualConnectivity } from '../../../apps/rider-app/src/offline/co
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
 import { httpCourses } from '../../../apps/dispatch-console/src/courses-port';
+import { commeUnRetraitAncien, type DossierLogistique } from './retrait-ancien';
 
 /**
  * ═══ MANIFESTE-1 — SE3.1 + SE3.2 ON THE LIVE ROAD, REAL AGAINST REAL ═══
@@ -47,7 +48,7 @@ afterEach(async () => {
   live = [];
 });
 
-interface Hold {
+interface Hold extends DossierLogistique {
   custody?: Miniflare;
   logistics?: Miniflare;
   custodyCalls: { path: string; status: number }[];
@@ -81,7 +82,7 @@ function spawnLogistics(hold: Hold, custodyDown = false): Miniflare {
     modules: true,
     scriptPath: 'dist-worker/worker.mjs',
     durableObjects: { LOGISTICS: 'LogisticsDO' },
-    durableObjectsPersist: mkdtempSync(join(tmpdir(), 'manif-logistics-')),
+    durableObjectsPersist: (hold.logisticsDir ??= mkdtempSync(join(tmpdir(), 'manif-logistics-'))),
     serviceBindings: {
       CUSTODY: (async (request: Request) => {
         // The SILENT custody: the binding throws (a Worker that is down).
@@ -223,6 +224,19 @@ async function attendre<T>(read: () => Promise<T>, done: (v: T) => boolean, why:
   throw new Error(`${why} — last: ${JSON.stringify(last)}`);
 }
 
+/**
+ * Restarts the dispatch object on a book an earlier « Retirer » left behind
+ * (see retrait-ancien.ts): stopped, rewritten while down, the same object
+ * started again on it. Answers the restarted logistics.
+ */
+async function apresUnRetraitAncien(hold: Hold, orderId: string, custodianNow: string, packageId: string): Promise<Miniflare> {
+  const mf = hold.logistics!;
+  live = live.filter((m) => m !== mf);
+  await mf.dispose();
+  commeUnRetraitAncien(hold.logisticsDir!, orderId, custodianNow, packageId);
+  return spawnLogistics(hold);
+}
+
 /** Verified and sealed on the rider's own door: custody is the courier's. */
 async function custodyAuCoursier(custody: Miniflare, logistics: Miniflare, orderId: string, code: string, prefix: string): Promise<{ codeScelle: string; chain: Json }> {
   await attendreChaine(custody, orderId);
@@ -312,6 +326,8 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     expect(armed.status).toBe(200);
     await armed.text();
     const chain = (await moi(logistics, code))['assignment'] as Json;
+    // On the road, then at her door: every door act comes after the arrival.
+    for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: O, command_id: `${etape}-${O}` })).status).toBe(200);
     const evidence = await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: O, command_id: 'm1-e',
       bundle: { taskId: (chain['chaine'] as Json)['taskId'], packageId: PKG, custodySealId: chain['codeScelle'], artifacts: [], capturedAt: T },
@@ -332,17 +348,17 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     expect((await acts.endShift(code)).ok).toBe(true);
   }, 60_000);
 
-  it('the doors refuse by name (nothing carried · unknown rider · malformed) — a sealed course is not taken back: refused by name, it stays his; and once the desk retires it, the package CANNOT leave the inventory: it stays his, with no stop, and still blocks the end of service', async () => {
+  it('the doors refuse by name (nothing carried · unknown rider · malformed) — a sealed course is not taken back nor retired: refused by name, it stays his; and once a course is forgotten by the book, the package CANNOT leave the inventory: it stays his, with no stop, and still blocks the end of service', async () => {
     const hold: Hold = { custodyCalls: [] };
     spawnLogistics(hold);
     spawnCustody(hold);
-    const logistics = hold.logistics!;
+    let logistics = hold.logistics!;
     const custody = hold.custody!;
     const O = 'ord-manif-2';
     const RIDER = 'rider-manif-2';
     const PKG = `pkg-${O}`;
     const { code, assignmentId } = await courseConfiee(logistics, O, RIDER, 'm2');
-    const { acts } = appPorts(logistics);
+    let { acts } = appPorts(logistics);
 
     // Nothing carried yet: an exception for nothing is refused, by name.
     expect(await desk(logistics).autoriserFinDeService(RIDER, { kind: 'reassignment', ref: 'rider-x' }, 'cmd-fs-2a')).toEqual({ kind: 'refused', reason: 'rider_not_carrying' });
@@ -360,9 +376,12 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     expect((await moi(logistics, code))['assignment']).toEqual(sessionAvant);
     expect(await custodian(custody, O)).toBe(`courier:${RIDER}`);
 
-    // The road that still ends it: Shop+ cancels, and the desk retires the order (the book forgets the course).
+    // Shop+ cancels: « Retirer » keeps the course too, since custody places the parcel in his hands.
     await intake(logistics, '/intake/funding', { orderId: O, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
-    expect((await ops(logistics, '/ops/order/retirer', { command_id: 'm2-ret', orderId: O }))['status']).toBe('retire');
+    expect(await opsRaw(logistics, '/ops/order/retirer', { command_id: 'm2-ret', orderId: O })).toEqual({ status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [O] } });
+    // A course an earlier « Retirer » forgot (the book forgets the course), as that build left the book.
+    logistics = await apresUnRetraitAncien(hold, O, `courier:${RIDER}`, PKG);
+    ({ acts } = appPorts(logistics));
     expect((await moi(logistics, code))['assignment']).toBeNull();
     // THE LEDGER WINS: the package is still on his manifest, with no stop, and the manifest is not closed.
     const m = (await moi(logistics, code))['manifest'] as Json;
@@ -398,17 +417,17 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     expect(await desk(logistics).autoriserFinDeService(RIDER, { kind: 'return_to_hub_task', ref: O }, 'cmd-fs-3')).toEqual({ kind: 'refused', reason: 'custody_unverifiable' });
   }, 30_000);
 
-  it('a course the desk RETIRED over a sealed package (the book forgets it entirely) cannot leave the inventory either: the package stays his with no stop — on his phone, on the board, through the desk — and still blocks the end of service until the desk gives it a road', async () => {
+  it('a course an earlier « Retirer » forgot over a sealed package (the book forgets it entirely) cannot leave the inventory either: the package stays his with no stop — on his phone, on the board, through the desk — and still blocks the end of service until the desk gives it a road', async () => {
     const hold: Hold = { custodyCalls: [] };
     spawnLogistics(hold);
     spawnCustody(hold);
-    const logistics = hold.logistics!;
+    let logistics = hold.logistics!;
     const custody = hold.custody!;
     const O = 'ord-manif-4';
     const RIDER = 'rider-manif-4';
     const PKG = `pkg-${O}`;
     const { code } = await courseConfiee(logistics, O, RIDER, 'm4');
-    const { acts } = appPorts(logistics);
+    let { acts } = appPorts(logistics);
     await custodyAuCoursier(custody, logistics, O, code, 'm4');
     expect(await custodian(custody, O)).toBe(`courier:${RIDER}`);
 
@@ -422,10 +441,12 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     expect((tableau['assignments'] as Json[]).map((a) => a['orderId'])).toEqual([O]);
     expect(tableau['manifestes']).toHaveProperty([RIDER]);
 
-    // Once Shop+ cancels, the desk RETIRES the order: book, queue, lease and witness forget it together.
+    // Once Shop+ cancels, « Retirer » still keeps the course his parcel is in.
     await intake(logistics, '/intake/funding', { orderId: O, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
-    const retired = await ops(logistics, '/ops/order/retirer', { command_id: 'm4-ret', orderId: O });
-    expect(retired['ok'], JSON.stringify(retired)).toBe(true);
+    expect(await opsRaw(logistics, '/ops/order/retirer', { command_id: 'm4-ret', orderId: O })).toEqual({ status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [O] } });
+    // A course an earlier « Retirer » forgot: book, queue, lease and witness forgot it together, as that build left them.
+    logistics = await apresUnRetraitAncien(hold, O, `courier:${RIDER}`, PKG);
+    ({ acts } = appPorts(logistics));
     expect((await moi(logistics, code))['assignment']).toBeNull();
     // THE LEDGER WINS over the book's silence: still his, no stop, not closed.
     const m = (await moi(logistics, code))['manifest'] as Json;
@@ -467,6 +488,8 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     expect(armed.status).toBe(200);
     await armed.text();
     const chain = (await moi(logistics, code))['assignment'] as Json;
+    // On the road, then at her door: every door act comes after the arrival.
+    for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: O, command_id: `${etape}-${O}` })).status).toBe(200);
     const evidence = await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: O, command_id: 'm5-e',
       bundle: { taskId: (chain['chaine'] as Json)['taskId'], packageId: PKG, custodySealId: chain['codeScelle'], artifacts: [], capturedAt: T },
@@ -519,6 +542,8 @@ describe('MANIFESTE-1 — one manifest, one current stop, and the end of service
     expect(armed.status).toBe(200);
     await armed.text();
     const chain = (await moi(logistics, code))['assignment'] as Json;
+    // On the road, then at her door: every door act comes after the arrival.
+    for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: O, command_id: `${etape}-${O}` })).status).toBe(200);
     const evidence = await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: O, command_id: 'm6-e',
       bundle: { taskId: (chain['chaine'] as Json)['taskId'], packageId: PKG, custodySealId: chain['codeScelle'], artifacts: [], capturedAt: T },

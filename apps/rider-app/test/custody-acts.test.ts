@@ -643,12 +643,16 @@ describe('PORTE-CUSTODY — the door inspection says exactly what the contract f
     expect(called).toBe(0);
   });
 
-  it('inspectionHeld: the ledger’s accepted, its replay, and already-recorded are the SAME held truth', () => {
+  it('inspectionHeld: the ledger’s accepted, its repeat, and custody naming her recorded accord are the SAME held truth — a bare refusal is not', () => {
     const rec = (body: Record<string, unknown>, duplicate = false): CustodyAnswer =>
       ({ kind: 'recorded', duplicate, body });
     expect(inspectionHeld(rec({ ok: true, kind: 'accepted' }))).toBe(true);
     expect(inspectionHeld(rec({ ok: true, kind: 'accepted', duplicate: true }, true))).toBe(true);
-    expect(inspectionHeld({ kind: 'refused', reason: 'inspection_already_recorded' })).toBe(true);
+    expect(inspectionHeld({ kind: 'refused', reason: 'inspection_already_accepted' })).toBe(true);
+    // A refusal that names no recorded accord is never read as her accord.
+    expect(inspectionHeld({ kind: 'refused', reason: 'inspection_already_recorded' })).toBe(false);
+    expect(inspectionHeld({ kind: 'refused', reason: 'inspection_already_refused_valid' })).toBe(false);
+    expect(inspectionHeld({ kind: 'refused', reason: 'inspection_already_refused_buyer_risk' })).toBe(false);
   });
 
   it('⚠ NOTHING else is held — not a rejection arm, not a refusal, not a dead wire', () => {

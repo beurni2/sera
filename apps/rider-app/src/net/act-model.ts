@@ -118,6 +118,9 @@ export function evidenceOutcome(answer: CustodyAnswer): ActOutcomeKeys {
   // « already submitted » is the same held truth as a fresh acceptance — one
   // bundle, held once; a rider who resends after a doubt is told it is held.
   if (evidenceHeld(answer)) return { title: 'delivery.evidence_held', tone: 'ok' };
+  // Custody holds no arrival for this attempt and logged nothing: a WAITING
+  // truth — once « Je suis arrivé » lands, « Réessayer » here will work.
+  if (notArrived(answer)) return { title: 'route.pas_arrive', hint: 'route.pas_arrive_hint', tone: 'waiting' };
   if (answer.kind === 'recorded' || answer.kind === 'refused') {
     return { title: 'acts.refused', tone: 'refused' };
   }
@@ -125,18 +128,30 @@ export function evidenceOutcome(answer: CustodyAnswer): ActOutcomeKeys {
 }
 
 /**
- * PORTE-CUSTODY part C — what to show after the door-inspection accept was
- * tapped. Held (the ledger's `accepted`, its replay, or the
- * `inspection_already_recorded` twin) advances the screen to the buyer's
- * code, so the ok sentence is the half-second confirmation; a refusal
- * custody named is shown plainly (retrying replays the same answer); the
- * three transport answers keep their standing sentences.
+ * PORTE-CUSTODY part C — what to show after a door-inspection act. Held (the
+ * ledger's `accepted`, its repeat, or `inspection_already_accepted`)
+ * advances the screen to the buyer's code, so the ok sentence is the
+ * half-second confirmation. A contrary act is refused by the name of what
+ * custody recorded, and each says so calmly, with the road it leaves open;
+ * any other refusal custody named is shown plainly (retrying replays the
+ * same answer); the three transport answers keep their standing sentences.
  */
 export function inspectionOutcome(answer: CustodyAnswer): ActOutcomeKeys {
-  if (inspectionHeld(answer)) return { title: 'delivery.inspection_notee', tone: 'ok' };
-  if (answer.kind === 'recorded' || answer.kind === 'refused') {
+  if (inspectionHeld(answer)) {
+    return answer.kind === 'refused'
+      ? { title: 'delivery.inspection_notee', hint: 'inspect.deja_accord_hint', tone: 'ok' }
+      : { title: 'delivery.inspection_notee', tone: 'ok' };
+  }
+  if (notArrived(answer)) return { title: 'route.pas_arrive', hint: 'route.pas_arrive_hint', tone: 'waiting' };
+  if (answer.kind === 'refused') {
+    if (answer.reason === 'inspection_already_refused_valid') return { title: 'reject.deja_note', tone: 'waiting' };
+    if (answer.reason === 'inspection_already_refused_buyer_risk') return { title: 'inspect.deja_refus', tone: 'waiting' };
+    if (answer.reason === 'return_in_progress') return { title: 'retour.deja_decide', tone: 'waiting' };
     return { title: 'acts.refused', tone: 'refused' };
   }
+  // Her own refusal (card B), recorded on her window: the window says what is next.
+  if (answer.kind === 'recorded' && answer.body['kind'] === 'invalid_rejection') return { title: 'inspect.deja_refus', tone: 'waiting' };
+  if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
   return sharedOutcome(answer);
 }
 
@@ -170,6 +185,8 @@ export function dropOutcome(answer: CustodyAnswer): ActOutcomeKeys {
     if (answer.reason === 'door_payment_not_confirmed') {
       return { title: 'delivery.door_payment_not_confirmed', hint: 'delivery.door_payment_not_confirmed_hint', tone: 'waiting' };
     }
+    // A return home is already decided: the road home takes the screen.
+    if (answer.reason === 'return_in_progress') return { title: 'retour.deja_decide', tone: 'refused' };
     return { title: 'acts.refused', tone: 'refused' };
   }
   if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
@@ -199,6 +216,14 @@ export function refusalOutcome(answer: CustodyAnswer): ActOutcomeKeys {
     // Held truth, not a fault: the screen shows the window it already has.
     if (answer.reason === 'ladder_already_open') return { title: 'retry.status', tone: 'ok' };
     if (answer.reason === 'order_already_delivered') return { title: 'delivery.done', tone: 'ok' };
+    // Her door payment is confirmed (Card A): her code is the road — the
+    // card above stays usable, and a change of mind is still hers to say.
+    if (answer.reason === 'door_already_paid') return { title: 'retry.deja_paye', hint: 'retry.deja_paye_hint', tone: 'ok' };
+    // Each names what custody knows and leaves the other reasons, or a call.
+    if (answer.reason === 'nothing_due_at_door') return { title: 'reason.rien_a_payer', hint: 'reason.autre_hint', tone: 'refused' };
+    if (answer.reason === 'buyer_was_present') return { title: 'reason.cliente_la', hint: 'reason.autre_hint', tone: 'refused' };
+    if (answer.reason === 'return_in_progress') return { title: 'retour.deja_decide', tone: 'refused' };
+    if (notArrived(answer)) return { title: 'route.pas_arrive', hint: 'route.pas_arrive_hint', tone: 'waiting' };
     return { title: 'acts.refused', tone: 'refused' };
   }
   if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
@@ -214,6 +239,10 @@ export function expireOutcome(answer: CustodyAnswer): ActOutcomeKeys {
     if (answer.reason === 'window_not_expired') {
       return { title: 'retry.not_expired', hint: 'retry.not_expired_hint', tone: 'waiting' };
     }
+    // She paid inside the window: no expiry to decide, her code is the road.
+    if (answer.reason === 'door_already_paid') return { title: 'retry.deja_paye', hint: 'retry.deja_paye_hint', tone: 'ok' };
+    if (answer.reason === 'return_in_progress') return { title: 'retour.deja_decide', tone: 'refused' };
+    if (notArrived(answer)) return { title: 'route.pas_arrive', hint: 'route.pas_arrive_hint', tone: 'waiting' };
     return { title: 'acts.refused', tone: 'refused' };
   }
   if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
@@ -229,6 +258,7 @@ export function returnOpenOutcome(answer: CustodyAnswer): ActOutcomeKeys {
     if (answer.reason === 'no_valid_rejection' || answer.reason === 'no_buyer_fault_refusal') {
       return { title: 'retour.pas_de_refus', hint: 'retour.pas_de_refus_hint', tone: 'refused' };
     }
+    if (notArrived(answer)) return { title: 'route.pas_arrive', hint: 'route.pas_arrive_hint', tone: 'waiting' };
     return { title: 'acts.refused', tone: 'refused' };
   }
   if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
@@ -265,9 +295,47 @@ export function windowExpiredTo(phase: ActPhase): 'return' | 'reschedule' | null
   return phase.kind === 'answered' ? windowExpiredInto(phase.answer) : null;
 }
 
-/** The buyer's VALID refusal is on the ledger — the inspection's third answer. */
+/** The buyer's VALID refusal is on the ledger — the inspection's third
+ *  answer, or custody refusing a contrary act because her valid refusal is
+ *  what it recorded (`inspection_already_refused_valid`): the road home. */
 export function validRejectionHeld(phase: ActPhase): boolean {
-  return phase.kind === 'answered' && validRejectionRecorded(phase.answer);
+  if (phase.kind !== 'answered') return false;
+  if (validRejectionRecorded(phase.answer)) return true;
+  return phase.answer.kind === 'refused' && phase.answer.reason === 'inspection_already_refused_valid';
+}
+
+/** Custody refused a door act because it holds no arrival for this attempt
+ *  (`not_arrived`, nothing logged): the arrival is the way out. */
+export function notArrived(answer: CustodyAnswer): boolean {
+  return answer.kind === 'refused' && answer.reason === 'not_arrived';
+}
+
+/** Her door payment landed inside the window: custody refused its expiry
+ *  (`door_already_paid`), so the window no longer holds the screen. */
+export function paidInsideWindow(phase: ActPhase): boolean {
+  return phase.kind === 'answered' && phase.answer.kind === 'refused' && phase.answer.reason === 'door_already_paid';
+}
+
+/** The open window was opened for her absence (card B): if she comes back
+ *  and no longer wants it, her refusal is her inspection, never a second
+ *  window. Read from custody's answer; a window this phone cannot name is
+ *  not one. */
+export function absenceWindow(phase: ActPhase): boolean {
+  if (phase.kind !== 'answered' || phase.answer.kind !== 'recorded' || !windowOpened(phase.answer)) return false;
+  const outcome = phase.answer.body['outcome'];
+  const reason = outcome !== null && typeof outcome === 'object' ? (outcome as Record<string, unknown>)['reasonCode'] : undefined;
+  return reason === 'honest_absence' || reason === 'unusable_location';
+}
+
+/** Her own refusal at the door is recorded (`invalid_rejection`). */
+export function buyerRefusalRecorded(phase: ActPhase): boolean {
+  return phase.kind === 'answered' && phase.answer.kind === 'recorded' && phase.answer.body['kind'] === 'invalid_rejection';
+}
+
+/** A door act was refused because a return home is already decided
+ *  (`return_in_progress`) — an answer this phone lost decided it. */
+export function returnAlreadyDecided(phase: ActPhase): boolean {
+  return phase.kind === 'answered' && phase.answer.kind === 'refused' && phase.answer.reason === 'return_in_progress';
 }
 
 /** The return is open — gates the two-key screen on the ledger's word. */

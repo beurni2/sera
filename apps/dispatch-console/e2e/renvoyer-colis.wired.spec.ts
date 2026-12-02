@@ -143,6 +143,35 @@ test('a package partly going home: the row offers only the lever home and says w
   await expect(page.getByRole('heading', { name: 'Codes coursiers' })).toBeVisible();
 });
 
+test('a package whose first article the rider never took from the stall: « Renvoyer au vendeur » confirmed → the report says the carried article goes home and the other stayed with the seller → the row leaves on the board’s own re-read', async ({ page }) => {
+  const desk: Desk = {
+    aReprogrammer: [{ orderId: 'ord-na', taskId: 'task-n', assignmentId: 'as-n', riderId: 'rider-boss', reasonCode: 'honest_absence', recordedAt: '2026-12-01T09:16:00.000Z' }],
+    decisions: [], fixes: [], boardReads: 0,
+  };
+  await wireDesk(page, desk, () => ({
+    status: 200,
+    json: { ok: true, status: 'retour_decide', decideAt: DECIDE_AT, outcome: { family: 'return' }, renvoyes: ['ord-nb'], termines: [{ orderId: 'ord-na', fin: 'non_enlevee' }] },
+  }));
+
+  const reprog = page.locator('.reprog-desk');
+  const row = reprog.locator('.reprog-row');
+  await expect(row).toHaveCount(1);
+  const lever = row.locator('button.reprog-renvoyer');
+  await expect(lever).toBeEnabled();
+  await lever.click();
+  await row.locator('button.reprog-renvoi-confirmer').click();
+
+  await expect(reprog.locator('.reprog-fait')).toHaveText('ord-na — Retour décidé pour les articles encore chez le coursier.');
+  await expect(reprog.locator('.reprog-fait-article')).toHaveText([
+    'ord-nb — Part chez le vendeur.',
+    'ord-na — Resté chez le vendeur. Le coursier ne l\'a jamais pris.',
+  ]);
+  await expect(reprog.locator('.reprog-row')).toHaveCount(0);
+  expect(desk.decisions).toHaveLength(1);
+  expect(desk.decisions[0]!['orderId']).toBe('ord-na');
+  await expect(page.getByRole('heading', { name: 'Codes coursiers' })).toBeVisible();
+});
+
 test('a stale row still offering « Fixer le passage » on a package partly going home: the door refuses by name, the row says why, and the lever home stays usable', async ({ page }) => {
   const desk: Desk = {
     aReprogrammer: [{ orderId: 'ord-sa', taskId: 'task-s', assignmentId: 'as-s', riderId: 'rider-boss', reasonCode: 'honest_absence', recordedAt: '2026-12-01T09:16:00.000Z' }],

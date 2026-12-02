@@ -294,6 +294,9 @@ async function livrer(hold: Hold, code: string, orderId: string, scelle: string,
   });
   expect(arme.status, await arme.text()).toBe(200);
   const { custody } = appPorts(hold);
+  // On the road, then at her door: every door act comes after the arrival.
+  expect((await custody.depart(code, orderId, id(`depart-${orderId}`))).kind).toBe('recorded');
+  expect((await custody.arrive(code, orderId, id(`arrive-${orderId}`))).kind).toBe('recorded');
   expect(await custody.submitDeliveryEvidence(
     { commandId: id(`e-${tag}`), orderId, custodySealId: scelle, taskId: chain['task_id'] as string, packageId: chain['package_id'] as string, artifacts: [], capturedAt: T },
     code,

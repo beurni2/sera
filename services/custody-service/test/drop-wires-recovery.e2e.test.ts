@@ -57,21 +57,49 @@ afterAll(() => {
 });
 
 type Json = Record<string, unknown>;
-/** What each receiver was sent, as the raw bytes on the wire. */
+/** What each receiver was sent, as the raw bytes on the wire. `shop` is
+ *  Shop+'s progress door (the settlement-eligibility signal); `transit` is
+ *  its transit door (the rider's road, which every walk now takes). */
 interface Seen {
   shop: string[];
+  transit: string[];
   logistics: { path: string; raw: string }[];
 }
 
+/**
+ * Shop+'s two doors, as its storefront Worker answers them (shop-plus
+ * services/storefront-service/worker/index.ts, `/fulfillment/transit` from
+ * l.1439): the transit body is exactly {orderId, stage: en_route|arrivee,
+ * asOf (a date)} — another key is 400 `unknown_field`, any other shape 400
+ * `malformed` — and the order is one Shop+ knows, so it is recorded (200).
+ */
 function shopStub(seen: Seen) {
   return async (request: Request): Promise<Response> => {
     if (request.headers.get('Authorization') !== `Bearer ${SHOP_WIRE_KEY}`) {
       return Response.json({ error: 'unauthorized' }, { status: 401 });
     }
-    seen.shop.push(await request.text());
+    const path = new URL(request.url).pathname;
+    const raw = await request.text();
+    if (path === '/fulfillment/transit') {
+      const body = (() => { try { return JSON.parse(raw) as unknown; } catch { return null; } })();
+      if (body === null || typeof body !== 'object' || Array.isArray(body)) return Response.json({ ok: false, reason: 'malformed' }, { status: 400 });
+      const b = body as Json;
+      const extra = Object.keys(b).find((k) => k !== 'orderId' && k !== 'stage' && k !== 'asOf');
+      if (extra !== undefined) return Response.json({ ok: false, reason: 'unknown_field', field: extra }, { status: 400 });
+      if (typeof b['orderId'] !== 'string' || b['orderId'] === '' || (b['stage'] !== 'en_route' && b['stage'] !== 'arrivee')
+        || typeof b['asOf'] !== 'string' || Number.isNaN(Date.parse(b['asOf']))) {
+        return Response.json({ ok: false, reason: 'malformed' }, { status: 400 });
+      }
+      seen.transit.push(raw);
+      return Response.json({ ok: true, status: 'recorded' });
+    }
+    seen.shop.push(raw);
     return Response.json({ ok: true, status: 'recorded' });
   };
 }
+
+/** The stages Shop+'s transit door heard, in order. */
+const stages = (x: Seen): unknown[] => x.transit.map((raw) => (JSON.parse(raw) as Json)['stage']);
 
 function logisticsStub(seen: Seen) {
   return async (request: Request): Promise<Response> => {
@@ -150,6 +178,9 @@ async function atTheDoor(mf: Miniflare, orderId: string, dropCode: string): Prom
     evidenceBundleId: `ev-${orderId}`, dwellSec: 150, checkResults: ALL_PASS,
   }, R1_CODE)).kind).toBe('recorded');
   expect((await acts.beginCustody({ commandId: id(`b-${orderId}`), orderId, custodySealId: seal, sealPhotoRefs: [] }, R1_CODE)).kind).toBe('recorded');
+  // On the road, then at her door: every door act comes after the arrival.
+  expect((await acts.depart(R1_CODE, orderId, id(`depart-${orderId}`))).kind).toBe('recorded');
+  expect((await acts.arrive(R1_CODE, orderId, id(`arrive-${orderId}`))).kind).toBe('recorded');
   expect(await acts.submitDeliveryEvidence({
     commandId: id(`e-${orderId}`), orderId, custodySealId: seal,
     taskId: `task-${orderId}`, packageId: `pkg-${orderId}`, artifacts: [], capturedAt: T,
@@ -216,13 +247,14 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 300));
  */
 async function deliveredUnsent(tag: string, orderId: string, dropCode: string): Promise<{ dir: string; eligibility: Json; livree: Json }> {
   const dir = freshDir(tag);
-  const quiet: Seen = { shop: [], logistics: [] };
+  const quiet: Seen = { shop: [], transit: [], logistics: [] };
   const mf = boot(dir, quiet, false);
   await atTheDoor(mf, orderId, dropCode);
   expect(await drop(mf, orderId, `drop-${orderId}`, dropCode)).toMatchObject({ kind: 'recorded', body: { status: 'custody_with_customer' } });
   await settle();
   await mf.dispose();
   expect(quiet.shop, 'nothing reached Shop+ without its key').toEqual([]);
+  expect(quiet.transit, 'nor its transit door').toEqual([]);
   expect(quiet.logistics.filter((p) => p.path === '/produce/course-livree'), 'nothing reached logistics without its key').toEqual([]);
   const eligibility = readRow(dir, ELIGIBILITY_KEY);
   const livree = readRow(dir, LIVREE_ROW_KEY);
@@ -247,7 +279,7 @@ describe('a recorded delivery that lost its outgoing messages gets them back', (
       const original = await deliveredUnsent(`replay-${lost.keys.length}`, orderId, code);
       for (const key of lost.keys) expect(deleteRow(original.dir, key), `${key} was removed`).toBe(1);
 
-      const seen: Seen = { shop: [], logistics: [] };
+      const seen: Seen = { shop: [], transit: [], logistics: [] };
       const mf = boot(original.dir, seen, true);
       // The SAME command, re-sent through the rider app's port.
       expect(await drop(mf, orderId, `drop-${orderId}`, code)).toMatchObject({ kind: 'recorded', body: { status: 'custody_with_customer' } });
@@ -277,7 +309,7 @@ describe('a recorded delivery that lost its outgoing messages gets them back', (
     expect(deleteRow(original.dir, ELIGIBILITY_KEY)).toBe(1);
     expect(deleteRow(original.dir, LIVREE_ROW_KEY)).toBe(1);
 
-    const seen: Seen = { shop: [], logistics: [] };
+    const seen: Seen = { shop: [], transit: [], logistics: [] };
     const mf = boot(original.dir, seen, true);
     await new Promise((resolve) => setTimeout(resolve, 20)); // the re-type's own instant is later
     expect(await drop(mf, orderId, `retype-${orderId}`, code)).toMatchObject({ kind: 'recorded', body: { status: 'deja_livree' } });
@@ -305,13 +337,14 @@ describe('a recorded delivery that lost its outgoing messages gets them back', (
       const orderId = `ord-wires-half-${half.kept}-${via}`;
       const code = `DROP-${orderId}`;
       const dir = freshDir(`half-${half.kept}-${via}`);
-      const first: Seen = { shop: [], logistics: [] };
+      const first: Seen = { shop: [], transit: [], logistics: [] };
       let mf = boot(dir, first, true);
       await atTheDoor(mf, orderId, code);
       expect(await drop(mf, orderId, `drop-${orderId}`, code)).toMatchObject({ kind: 'recorded', body: { status: 'custody_with_customer' } });
       await vi.waitFor(() => {
         expect(first.shop).toHaveLength(1);
         expect(first.logistics.filter((p) => p.path === '/produce/course-livree')).toHaveLength(1);
+        expect(stages(first), 'the road: departed, then arrived, each heard once').toEqual(['en_route', 'arrivee']);
       }, { timeout: 10_000, interval: 50 });
       await settle();
       await mf.dispose();
@@ -319,7 +352,7 @@ describe('a recorded delivery that lost its outgoing messages gets them back', (
       expect(deliveredRow?.['status']).toBe('delivered');
       expect(deleteRow(dir, half.lostKey)).toBe(1);
 
-      const seen: Seen = { shop: [], logistics: [] };
+      const seen: Seen = { shop: [], transit: [], logistics: [] };
       mf = boot(dir, seen, true);
       if (via === 'replay') {
         expect(await drop(mf, orderId, `drop-${orderId}`, code)).toMatchObject({ kind: 'recorded', body: { status: 'custody_with_customer' } });
@@ -340,6 +373,7 @@ describe('a recorded delivery that lost its outgoing messages gets them back', (
         expect(livreeOf(seen), 'the delivered confirmation is not sent again').toEqual([]);
         expect(seen.shop, 'the missing signal, with the bytes Shop+ first heard').toEqual(first.shop);
       }
+      expect(seen.transit, 'the road already heard is not sent again after the restart').toEqual([]);
       expect(readRow(dir, half.keptKey), 'the delivered row is untouched').toEqual(deliveredRow);
       expect(readRow(dir, half.lostKey)?.['status']).toBe('delivered');
     }, TIMEOUT);

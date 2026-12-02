@@ -271,6 +271,8 @@ async function routeJusquAuDrop(
   expect(armed.status).toBe(200);
   await armed.text();
 
+  // On the road, then at her door: every door act comes after the arrival.
+  for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: orderId, command_id: `${etape}-${orderId}` })).status).toBe(200);
   const evidence = await riderCustody(custody, '/rider/delivery/evidence', code, {
     orderId, command_id: `${prefix}-e`,
     bundle: {
@@ -525,6 +527,8 @@ describe('PORTE-DISPATCH — a pay-at-door order becomes dispatchable (founder b
     });
     expect(armed.status).toBe(200);
     await armed.text();
+    // On the road, then at her door: every door act comes after the arrival.
+    for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: O, command_id: `${etape}-${O}` })).status).toBe(200);
     const evidence = await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: O, command_id: 'pd2-e',
       bundle: {

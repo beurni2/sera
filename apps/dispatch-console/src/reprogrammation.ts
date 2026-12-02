@@ -342,7 +342,7 @@ export function renvoiRefusKey(reason: string): string {
 }
 
 /** How an article of the package had already ended when the decision came. */
-export type FinArticle = 'livree' | 'en_retour' | 'retournee' | 'perdue';
+export type FinArticle = 'livree' | 'en_retour' | 'retournee' | 'perdue' | 'non_enlevee';
 
 /** The decider's answer on a PACKAGE: the articles the decision reached, and
  *  each article that had already ended, with how. A single course's answer
@@ -357,6 +357,7 @@ const FINS: Record<FinArticle, string> = {
   en_retour: 'reprog.renvoi_article_en_retour',
   retournee: 'reprog.renvoi_article_rendu',
   perdue: 'reprog.renvoi_article_perdu',
+  non_enlevee: 'reprog.renvoi_article_non_enleve',
 };
 
 /** Read defensively: no `renvoyes` list means a single course (null). An

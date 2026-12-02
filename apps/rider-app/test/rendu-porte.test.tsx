@@ -21,9 +21,12 @@ import { __modeChargement } from './doubles/expo-audio';
  * same command_id (`replayOutcome`, duplicate:true) — so a retry that
  * reused its command id after a 409 could never reach « Livré », here or
  * live. The 409 reasons are the spine's own (`custody-spine.ts`:
- * `inspection_not_accepted` · `door_payment_not_confirmed` ·
- * `inspection_already_recorded`), and the drop's door gates run only for
- * the door mode, exactly as the spine guards them. What this fake does NOT
+ * `inspection_not_accepted` · `door_payment_not_confirmed`; the attempt's one
+ * inspection answers her accord again as recorded, `duplicate: true`, and
+ * refuses a contrary act `inspection_already_accepted`), the drop's door
+ * gates run only for the door mode, exactly as the spine guards them, and a
+ * door act before custody holds the arrival is `not_arrived`, not logged
+ * (porte-verite.e2e drives these on the real Worker). What this fake does NOT
  * model (the standing rendu-course bound): the founder-validation leg
  * (`not_validated`) — the cross-service seam test owns the whole ladder.
  */
@@ -86,6 +89,8 @@ interface DoorWorld {
   paid: boolean;
   /** One inspection per attempt — the spine's own guard. */
   inspectionRecorded: boolean;
+  /** Custody holds the rider's arrival (the « Je suis arrivé » act landed). */
+  arrivee: boolean;
   /** custody-do's dedupe log: refusals commit too, and a same-command_id
    *  redelivery replays the recorded answer VERBATIM (+duplicate). */
   recorded: Map<string, { status: number; json: Record<string, unknown> }>;
@@ -113,14 +118,26 @@ function custody(state: CourseState, world: DoorWorld): Route {
       };
     }
     if (path === '/rider/transit/depart') return { status: 200, json: { ok: true, status: 'departed' } };
-    if (path === '/rider/transit/arrive') return { status: 200, json: { ok: true, status: 'arrived' } };
-    if (path === '/rider/delivery/evidence') return { status: 200, json: { ok: true, status: 'evidence_recorded' } };
+    if (path === '/rider/transit/arrive') {
+      world.arrivee = true;
+      return { status: 200, json: { ok: true, status: 'arrived' } };
+    }
+    // custody-do: a door act through the rider's door before custody holds
+    // his arrival is refused at the route, and nothing is logged.
+    const pasArrive = { status: 409, json: { ok: false, reason: 'not_arrived' } };
+    if (path === '/rider/delivery/evidence') {
+      if (!world.arrivee) return pasArrive;
+      return { status: 200, json: { ok: true, status: 'evidence_recorded' } };
+    }
     if (path === '/rider/door/inspection') {
       const id = String(body?.['command_id']);
       const prior = replay(id);
       if (prior !== null) return prior;
+      if (!world.arrivee) return pasArrive;
       if (world.inspectionRecorded) {
-        return commit(id, { status: 409, json: { ok: false, reason: 'inspection_already_recorded' } });
+        return commit(id, body?.['buyerAccepts'] === true
+          ? { status: 200, json: { ok: true, kind: 'accepted', duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'inspection_already_accepted' } });
       }
       world.inspectionRecorded = true;
       return commit(id, { status: 200, json: { ok: true, kind: 'accepted' } });
@@ -146,7 +163,7 @@ function custody(state: CourseState, world: DoorWorld): Route {
   };
 }
 
-const freshWorld = (): DoorWorld => ({ paid: false, inspectionRecorded: false, recorded: new Map() });
+const freshWorld = (): DoorWorld => ({ paid: false, inspectionRecorded: false, arrivee: false, recorded: new Map() });
 const courseInMode = (paymentMode: string): CourseState => ({
   status: 'active_unacknowledged',
   ramassageConfirmeAt: '2026-08-14T10:00:00.000Z',

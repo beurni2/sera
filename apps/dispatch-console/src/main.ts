@@ -1582,7 +1582,7 @@ if (app) {
         line('courses-confirme-ligne', t('courses.confirmer_detail')),
         // The custody sentence is not decoration: « board yes, custody no » is
         // the founder's own ruling, and he reads it before every removal.
-        line('courses-confirme-ligne', t('courses.confirmer_garde')),
+        line('courses-confirme-ligne', t('courses.confirmer_garde_commencee')),
       );
       const oui = document.createElement('button');
       oui.className = 'courses-confirmer';

@@ -278,6 +278,8 @@ describe('COLIS-FOURNISSEUR-1 — one course, one package, several orders, acros
       });
       expect(armed.status).toBe(200);
       await armed.text();
+      // On the road, then at her door: every door act comes after the arrival.
+      for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: o, command_id: `${etape}-${o}` })).status).toBe(200);
       const e = await riderCustody(custody, '/rider/delivery/evidence', code, {
         orderId: o, command_id: `e-${o}`,
         bundle: { taskId: chaines[o]!['task_id'], packageId: chaines[o]!['package_id'], custodySealId: sc, artifacts: [], capturedAt: T },
@@ -379,6 +381,8 @@ describe('COLIS-FOURNISSEUR-1 — one course, one package, several orders, acros
       expect((await riderCustody(custody, '/rider/verification', code, { orderId: o, command_id: `v-${o}`, presentedPickupCode: a.codeVerification, checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: `ev-${o}` })).json).toMatchObject({ ok: true });
       const b = await riderCustody(custody, '/rider/custody/begin', code, { orderId: o, command_id: `b-${o}`, custodySealId: a.codeScelle, sealPhotoRefs: [] });
       const chaine = b.json['chain'] as Json;
+      // On the road, then at her door: every door act comes after the arrival.
+      for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: o, command_id: `${etape}-${o}` })).status).toBe(200);
       expect((await riderCustody(custody, '/rider/delivery/evidence', code, {
         orderId: o, command_id: `e-${o}`,
         bundle: { taskId: chaine['task_id'], packageId: chaine['package_id'], custodySealId: a.codeScelle, artifacts: [], capturedAt: T },
@@ -457,6 +461,8 @@ describe('COLIS-FOURNISSEUR-1 — one course, one package, several orders, acros
     expect((await riderCustody(custody, '/rider/verification', code, { orderId: D, command_id: 'v-d', presentedPickupCode: a.codeVerification, checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-d' })).json).toMatchObject({ ok: true });
     const b = await riderCustody(custody, '/rider/custody/begin', code, { orderId: D, command_id: 'b-d', custodySealId: a.codeScelle, sealPhotoRefs: [] });
     const chaine = b.json['chain'] as Json;
+    // On the road, then at her door: every door act comes after the arrival.
+    for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: D, command_id: `${etape}-${D}` })).status).toBe(200);
     await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: D, command_id: 'e-d', bundle: { taskId: chaine['task_id'], packageId: chaine['package_id'], custodySealId: a.codeScelle, artifacts: [], capturedAt: T },
     });
@@ -515,6 +521,8 @@ describe('COLIS-FOURNISSEUR-1 — one course, one package, several orders, acros
       });
       expect(armed.status).toBe(200);
       await armed.text();
+      // On the road, then at her door: every door act comes after the arrival.
+      for (const etape of ['depart', 'arrive'] as const) expect((await riderCustody(custody, `/rider/transit/${etape}`, code, { orderId: o, command_id: `${etape}-${o}` })).status).toBe(200);
       expect((await riderCustody(custody, '/rider/delivery/evidence', code, {
         orderId: o, command_id: `e-${o}`,
         bundle: { taskId: chaine['task_id'], packageId: chaine['package_id'], custodySealId: a.codeScelle, artifacts: [], capturedAt: T },

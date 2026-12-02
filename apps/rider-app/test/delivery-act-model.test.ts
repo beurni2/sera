@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { deliveryChainOf, evidenceHeld, type CustodyAnswer } from '../src/net/custody-acts';
-import { dropDone, dropOutcome, evidenceIsHeld, evidenceOutcome, inspectionIsHeld, inspectionOutcome } from '../src/net/act-model';
+import {
+  absenceWindow,
+  buyerRefusalRecorded,
+  dropDone,
+  dropOutcome,
+  evidenceIsHeld,
+  evidenceOutcome,
+  expireOutcome,
+  inspectionIsHeld,
+  inspectionOutcome,
+  returnOpenOutcome,
+} from '../src/net/act-model';
 import { subtleSha256Hex } from '../src/net/evidence-capture';
 
 /**
@@ -98,15 +109,16 @@ describe('dropOutcome — the buyer’s code, every answer a true sentence', () 
 });
 
 describe('PORTE-CUSTODY — inspectionOutcome / inspectionIsHeld, every answer a true sentence', () => {
-  it('the ledger’s accepted (and its already-recorded twin) is held — the code entry opens', () => {
+  it('the ledger’s accepted (and custody naming her recorded accord) is held — the code entry opens; a bare refusal is not', () => {
     expect(inspectionOutcome(rec({ ok: true, kind: 'accepted' }))).toEqual({
       title: 'delivery.inspection_notee', tone: 'ok',
     });
-    expect(inspectionOutcome(ref('inspection_already_recorded'))).toEqual({
-      title: 'delivery.inspection_notee', tone: 'ok',
+    expect(inspectionOutcome(ref('inspection_already_accepted'))).toEqual({
+      title: 'delivery.inspection_notee', hint: 'inspect.deja_accord_hint', tone: 'ok',
     });
     expect(inspectionIsHeld({ kind: 'answered', answer: rec({ ok: true, kind: 'accepted' }) })).toBe(true);
-    expect(inspectionIsHeld({ kind: 'answered', answer: ref('inspection_already_recorded') })).toBe(true);
+    expect(inspectionIsHeld({ kind: 'answered', answer: ref('inspection_already_accepted') })).toBe(true);
+    expect(inspectionIsHeld({ kind: 'answered', answer: ref('inspection_already_recorded') })).toBe(false);
   });
   it('a named custody refusal shows as a refusal; transport answers keep their standing sentences', () => {
     expect(inspectionOutcome(ref('inspection_not_awaited')).tone).toBe('refused');
@@ -119,6 +131,33 @@ describe('PORTE-CUSTODY — inspectionOutcome / inspectionIsHeld, every answer a
     });
     expect(inspectionIsHeld({ kind: 'working' })).toBe(false);
     expect(inspectionIsHeld({ kind: 'answered', answer: rec({ ok: true, kind: 'valid_rejection' }) })).toBe(false);
+  });
+  it('card B — her own refusal recorded on her window says so, and is never her accord', () => {
+    const refus = rec({ ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: { family: 'retry', reasonCode: 'change_of_mind' } } });
+    expect(inspectionOutcome(refus)).toEqual({ title: 'inspect.deja_refus', tone: 'waiting' });
+    expect(inspectionIsHeld({ kind: 'answered', answer: refus })).toBe(false);
+    expect(buyerRefusalRecorded({ kind: 'answered', answer: refus })).toBe(true);
+    expect(buyerRefusalRecorded({ kind: 'answered', answer: rec({ ok: true, kind: 'accepted' }) })).toBe(false);
+    expect(buyerRefusalRecorded({ kind: 'working' })).toBe(false);
+  });
+});
+
+describe('absenceWindow — only a window custody named as opened for her absence', () => {
+  const fenetre = (reasonCode: string) => ({ kind: 'answered' as const, answer: rec({ ok: true, kind: 'window_opened', outcome: { family: 'retry', reasonCode } }) });
+  it('her absence or an unusable place: yes; money, her change of mind, a window this phone cannot name: no', () => {
+    expect(absenceWindow(fenetre('honest_absence'))).toBe(true);
+    expect(absenceWindow(fenetre('unusable_location'))).toBe(true);
+    for (const reason of ['insufficient_balance', 'provider_failure', 'change_of_mind']) expect(absenceWindow(fenetre(reason)), reason).toBe(false);
+    expect(absenceWindow({ kind: 'answered', answer: ref('ladder_already_open') })).toBe(false);
+    expect(absenceWindow({ kind: 'idle' })).toBe(false);
+  });
+});
+
+describe('the window\'s end and the road home wait for his arrival, by name', () => {
+  it('not_arrived on the expiry and on opening the return: the arrival line and its way out', () => {
+    const pasArrive = { title: 'route.pas_arrive', hint: 'route.pas_arrive_hint', tone: 'waiting' };
+    expect(expireOutcome(ref('not_arrived'))).toEqual(pasArrive);
+    expect(returnOpenOutcome(ref('not_arrived'))).toEqual(pasArrive);
   });
 });
 

@@ -142,6 +142,9 @@ async function atTheDoor(mf: Miniflare, orderId: string, pickup: string, seal: s
   expect((await call(mf, 'POST', '/rider/custody/begin', RIDER_CODE, {
     orderId, command_id: `b-${orderId}`, custodySealId: seal, sealPhotoRefs: [],
   })).status).toBe(200);
+  // On the road, then at her door: every door act comes after the arrival.
+  expect((await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId, command_id: `dep-${orderId}` })).status).toBe(200);
+  expect((await call(mf, 'POST', '/rider/transit/arrive', RIDER_CODE, { orderId, command_id: `arr-${orderId}` })).status).toBe(200);
   expect((await call(mf, 'POST', '/rider/delivery/evidence', RIDER_CODE, {
     orderId, command_id: `e-${orderId}`,
     bundle: { taskId: `task-${orderId}`, packageId: `pkg-${orderId}`, custodySealId: seal, artifacts: [], capturedAt: T },
@@ -188,10 +191,11 @@ describe('PORTE-CUSTODY — the full door sequence over the WORKER, never spine-
     expect(inspected.status).toBe(200);
     expect(inspected.json).toEqual({ ok: true, kind: 'accepted' });
 
-    // ②a A SECOND inspection refuses — one inspection per delivery attempt.
+    // ②a A SECOND inspection is not a second act — one inspection per
+    // delivery attempt: the same accord is answered by what was recorded.
     const again = await call(mf, 'POST', '/rider/door/inspection', RIDER_CODE, inspection(O, 'insp-2'));
-    expect(again.status).toBe(409);
-    expect(again.json).toMatchObject({ ok: false, reason: 'inspection_already_recorded' });
+    expect(again.status).toBe(200);
+    expect(again.json).toEqual({ ok: true, kind: 'accepted', duplicate: true });
 
     // ②b A REPLAYED identical inspection command byte-replays its recorded
     // outcome, marked duplicate — never a second act, never a fresh answer.

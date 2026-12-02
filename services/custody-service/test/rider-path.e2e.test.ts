@@ -495,6 +495,9 @@ describe('SE-LIVE-5c — the rider’s delivery acts, the real Worker, the ledge
      */
     const chain = deliveryChainOf(began);
     expect(chain).toEqual({ taskId: 'task-liv3', packageId: `${PKG}-liv` });
+    // On the road, then at her door: every door act comes after the arrival.
+    expect((await acts.depart(RIDER_CODE, ORDER3, 'cmd-liv3-dep' as never)).kind).toBe('recorded');
+    expect((await acts.arrive(RIDER_CODE, ORDER3, 'cmd-liv3-arr' as never)).kind).toBe('recorded');
 
     // ── the rider door does NOT open the decision — 404, indistinguishable
     //    from a route that never existed (the allowlist's whole point) ──────

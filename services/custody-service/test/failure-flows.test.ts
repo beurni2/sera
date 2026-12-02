@@ -12,6 +12,8 @@ const T_PLUS_10MIN = '2026-07-10T12:10:00.000Z';
 const SHA = 'a3f5c9d21e8b47061234567890abcdef1234567890abcdef1234567890abcdef';
 const CHAIN = { order_id: 'order-e2-0001', task_id: 'task-e2-0001', package_id: 'pkg-e2-0001', correlation_id: 'corr-e2-0001' };
 const allPass = Object.fromEntries(PICKUP_VERIFICATION_POLICY_V1.checks.map((c) => [c, true]));
+/** A money reason is a door-payment reason: only a door-payment order owes money at the door. */
+const DOOR = 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' as const;
 
 const evidenceBundle = (over: Record<string, unknown> = {}) => ({
   taskId: CHAIN.task_id,
@@ -22,8 +24,8 @@ const evidenceBundle = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-function spineWithCourierCustody(): CustodySpine {
-  const spine = new CustodySpine(CHAIN, 'sup-1');
+function spineWithCourierCustody(paymentMode: 'FULL_PREPAY' | typeof DOOR = 'FULL_PREPAY'): CustodySpine {
+  const spine = new CustodySpine(CHAIN, 'sup-1', paymentMode);
   expect(spine.secrets.register('pickup_verification_code', CHAIN.order_id, 'pvc-1')).toEqual({ ok: true });
   expect(spine.secrets.register('custody_seal', CHAIN.order_id, 'seal-e2-0001')).toEqual({ ok: true });
   expect(spine.secrets.register('buyer_drop_code', CHAIN.order_id, 'drop-1')).toEqual({ ok: true });
@@ -37,7 +39,7 @@ function spineWithCourierCustody(): CustodySpine {
 
 describe('WO-2.2 item 1 — every non-happy resolution is a canonical DeliveryOutcome; bare failed is unrepresentable', () => {
   it('a door refusal produces a strict canonical outcome: family retry, taxonomy reason, fault attributed, honest window', () => {
-    const spine = spineWithCourierCustody();
+    const spine = spineWithCourierCustody(DOOR);
     const refused = spine.recordDoorRefusal('insufficient_balance', T);
     expect(refused.ok).toBe(true);
     if (!refused.ok) return;
@@ -87,7 +89,7 @@ describe('WO-2.2 item 2 — the ONE retry window (policy data), then the ladder:
 
   it('NON-ESCALATING ARM: honest_absence and provider_failure do NOT escalate — family reschedule, provider fault attributed to the provider', () => {
     for (const [reason, fault] of [['honest_absence', 'buyer'], ['provider_failure', 'payment_provider']] as const) {
-      const spine = spineWithCourierCustody();
+      const spine = spineWithCourierCustody(DOOR);
       spine.recordDoorRefusal(reason, T);
       const resolved = spine.escalateExpiredWindow(T_PLUS_16MIN);
       expect(resolved.ok).toBe(true);
@@ -109,7 +111,7 @@ describe('WO-2.2 item 2 — the ONE retry window (policy data), then the ladder:
 
 describe('WO-2.2 item 3 — buyer-fault refusal: fee retained (record only), re-seal with ledger continuity, structured emission, return opened', () => {
   function buyerFaultSpine(): CustodySpine {
-    const spine = spineWithCourierCustody();
+    const spine = spineWithCourierCustody(DOOR);
     spine.recordDoorRefusal('insufficient_balance', T);
     spine.escalateExpiredWindow(T_PLUS_16MIN);
     return spine;

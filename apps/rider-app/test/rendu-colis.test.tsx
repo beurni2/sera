@@ -41,8 +41,20 @@ import { __modeChargement } from './doubles/expo-audio';
  * inspection — the same choice again `inspection_already_recorded`, any other
  * `change_of_mind_recorded`, a drop `return_in_progress`, « Un souci ? »
  * `ladder_already_open` — and the return opens as the buyer-fault one. A
- * buyer-risk refusal WITHOUT `definitive` opens that order's one window (the
- * app never sends it at a package's door). PICKUP-REFUS (founder « 1 »,
+ * buyer-risk refusal WITHOUT `definitive` opens that order's one window, or
+ * inside a window opened for her absence replaces its reason, and is refused
+ * `ladder_already_open` inside any other (the app never sends it at a
+ * package's door). The attempt's one inspection, once accepted or validly
+ * refused, answers the same choice again as recorded (`duplicate: true`) and
+ * refuses a contrary one by name (`inspection_already_accepted`,
+ * `inspection_already_refused_valid`); a door act before custody holds that
+ * order's arrival — the opening of a return decided at her door among them —
+ * is `not_arrived`, not logged; on « Un souci ? » a prepaid
+ * order refuses the money reasons (`nothing_due_at_door`), a confirmed door
+ * payment every reason but her change of mind (`door_already_paid`), and an
+ * inspected order the absence reasons (`buyer_was_present`) —
+ * porte-verite.e2e drives these on the real Worker (a payment landing inside
+ * a window is not modelled here). PICKUP-REFUS (founder « 1 »,
  * 2026-09-23): a check answered « Non » is custody-spine `verifyPickup`'s
  * RECORDED refusal — `200 {ok:true, kind:'refused'}`, the code spent, custody
  * never begins on it (`verification_not_accepted`), and the refused-course
@@ -137,7 +149,10 @@ interface Ledger {
   refusEnlevement: boolean;
   sealed: boolean;
   evidence: boolean;
-  inspection: 'accepted' | 'valid_rejection' | 'changement_avis' | null;
+  inspection: 'accepted' | 'valid_rejection' | 'changement_avis' | 'buyer_risk' | null;
+  faute: 'seller' | 'sera' | null;
+  /** Custody holds the rider's arrival on this order's file. */
+  arrivee: boolean;
   /** RETOUR-CHANGEMENT-AVIS — custody was told at open that this article travels in a package. */
   colis: boolean;
   doorPaid: boolean;
@@ -160,7 +175,8 @@ interface World {
 }
 
 const ledger = (): Ledger => ({
-  pickupUsed: false, verified: false, refusEnlevement: false, sealed: false, evidence: false, inspection: null, colis: true, doorPaid: false,
+  pickupUsed: false, verified: false, refusEnlevement: false, sealed: false, arrivee: false, evidence: false, inspection: null, faute: null,
+  colis: true, doorPaid: false,
   returnOpen: false, returned: false, delivered: false, ladder: null, panne: null, strikes: 0,
 });
 const freshWorld = (): World => ({ ledgers: { [A]: ledger(), [B]: ledger() }, recorded: new Map() });
@@ -204,7 +220,15 @@ function custody(world: World, paymentMode: string): Route {
       return commit({ status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: TASK, package_id: `pkg-${orderId}` } } });
     }
     if (path === '/rider/transit/depart') return commit({ status: 200, json: { ok: true, status: l.sealed ? 'departed' : 'refused' } });
-    if (path === '/rider/transit/arrive') return commit({ status: 200, json: { ok: true, status: 'arrived' } });
+    if (path === '/rider/transit/arrive') {
+      l.arrivee = true;
+      return commit({ status: 200, json: { ok: true, status: 'arrived' } });
+    }
+    // custody-do: refused at the route before the act reaches the file — nothing is logged.
+    // Opening a return asks for it only when the return was decided at her door.
+    const porte = path === '/rider/delivery/evidence' || path === '/rider/door/inspection' || path === '/rider/door/refusal' ||
+      (path === '/rider/return/open' && !l.returnOpen && (l.inspection === 'valid_rejection' || l.inspection === 'changement_avis'));
+    if (porte && !l.arrivee) return { status: 409, json: { ok: false, reason: 'not_arrived' } };
     if (path === '/rider/delivery/evidence') {
       if (l.evidence) return commit({ status: 409, json: { ok: false, reason: 'evidence_already_submitted' } });
       const bundle = body?.['bundle'] as Record<string, unknown> | undefined;
@@ -216,7 +240,24 @@ function custody(world: World, paymentMode: string): Route {
     }
     if (path === '/rider/door/inspection') {
       const definitif = body?.['definitive'] === true && body?.['buyerAccepts'] === false && body?.['refusalColumn'] === 'buyer_risk';
-      if (l.inspection === 'accepted' || l.inspection === 'valid_rejection') return commit({ status: 409, json: { ok: false, reason: 'inspection_already_recorded' } });
+      const choix = body?.['buyerAccepts'] === true ? 'accepted' : body?.['refusalColumn'] === 'valid' ? 'valid_rejection' : 'buyer_risk';
+      // The attempt's one inspection: the same choice again answers what was
+      // recorded, a contrary one is refused by the name of what was recorded.
+      if (l.inspection === 'accepted') {
+        return commit(choix === 'accepted'
+          ? { status: 200, json: { ok: true, kind: 'accepted', duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'inspection_already_accepted' } });
+      }
+      if (l.inspection === 'valid_rejection') {
+        return commit(choix === 'valid_rejection'
+          ? { status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: l.faute, duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'inspection_already_refused_valid' } });
+      }
+      if (l.inspection === 'buyer_risk') {
+        return commit(choix === 'buyer_risk'
+          ? { status: 200, json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: { family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: '2026-09-23T12:00:00.000Z' } } }, duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'inspection_already_refused_buyer_risk' } });
+      }
       if (l.returnOpen) return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
       if (l.inspection === 'changement_avis') {
         return commit({ status: 409, json: { ok: false, reason: definitif ? 'inspection_already_recorded' : 'change_of_mind_recorded' } });
@@ -236,8 +277,13 @@ function custody(world: World, paymentMode: string): Route {
         });
       }
       if (body?.['refusalColumn'] === 'buyer_risk') {
-        if (l.ladder !== null) return commit({ status: 200, json: { ok: true, kind: 'invalid_rejection', ladder: { ok: false, reason: 'ladder_already_open' } } });
+        // Inside a window opened for her absence her refusal replaces its
+        // reason; inside any other there is no second window.
+        if (l.ladder !== null && l.ladder !== 'honest_absence' && l.ladder !== 'unusable_location') {
+          return commit({ status: 409, json: { ok: false, reason: 'ladder_already_open' } });
+        }
         l.ladder = 'change_of_mind';
+        l.inspection = 'buyer_risk';
         return commit({
           status: 200,
           json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: { family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: '2026-09-23T12:00:00.000Z' } } } },
@@ -245,7 +291,8 @@ function custody(world: World, paymentMode: string): Route {
       }
       if (body?.['refusalColumn'] !== 'valid') return commit({ status: 409, json: { ok: false, reason: 'refusal_column_missing' } });
       l.inspection = 'valid_rejection';
-      return commit({ status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: body?.['custodySealIntact'] === true ? 'seller' : 'sera' } });
+      l.faute = body?.['custodySealIntact'] === true ? 'seller' : 'sera';
+      return commit({ status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: l.faute } });
     }
     if (path === '/rider/return/open') {
       if (l.inspection !== 'valid_rejection' && l.inspection !== 'changement_avis') return commit({ status: 409, json: { ok: false, reason: 'no_valid_rejection' } });
@@ -271,8 +318,16 @@ function custody(world: World, paymentMode: string): Route {
       if (l.delivered) return commit({ status: 409, json: { ok: false, reason: 'order_already_delivered' } });
       if (!l.sealed) return commit({ status: 409, json: { ok: false, reason: 'refusal_before_custody' } });
       if (l.inspection === 'valid_rejection' || l.returnOpen) return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      const reason = String(body?.['reasonCode']);
+      if (paymentMode !== PORTE && ['insufficient_balance', 'provider_failure'].includes(reason)) {
+        return commit({ status: 409, json: { ok: false, reason: 'nothing_due_at_door' } });
+      }
+      if (l.doorPaid && reason !== 'change_of_mind') return commit({ status: 409, json: { ok: false, reason: 'door_already_paid' } });
+      if ((l.inspection === 'accepted' || l.inspection === 'buyer_risk') && ['honest_absence', 'unusable_location'].includes(reason)) {
+        return commit({ status: 409, json: { ok: false, reason: 'buyer_was_present' } });
+      }
       if (l.ladder !== null) return commit({ status: 409, json: { ok: false, reason: 'ladder_already_open' } });
-      l.ladder = String(body?.['reasonCode']);
+      l.ladder = reason;
       return commit({
         status: 200,
         json: { ok: true, kind: 'window_opened', outcome: { family: 'retry', reasonCode: l.ladder, faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: '2026-09-23T12:00:00.000Z' } } },

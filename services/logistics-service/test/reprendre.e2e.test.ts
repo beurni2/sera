@@ -353,6 +353,9 @@ async function livrer(hold: Hold, code: string, orderId: string, scelle: string,
   });
   expect(arme.status, await arme.text()).toBe(200);
   const { custody } = appPorts(hold);
+  // On the road, then at her door: every door act comes after the arrival.
+  expect((await custody.depart(code, orderId, id(`depart-${orderId}`))).kind).toBe('recorded');
+  expect((await custody.arrive(code, orderId, id(`arrive-${orderId}`))).kind).toBe('recorded');
   expect(await custody.submitDeliveryEvidence(
     { commandId: id(`e-${tag}`), orderId, custodySealId: scelle, taskId: chaine.taskId, packageId: chaine.packageId, artifacts: [], capturedAt: T },
     code,
@@ -497,6 +500,9 @@ describe('a course given again reaches « Prochain passage à fixer »', () => {
       body: JSON.stringify({ orderId: O, command_id: 'arm-remise-passage', kind: 'buyer_drop_code', secret: 'DROP-passage' }),
     });
     expect(arme.status, await arme.text()).toBe(200);
+    // On the road, then at her door: every door act comes after the arrival.
+    expect((await appPorts(hold).custody.depart(codeB, O, id(`depart-${O}`))).kind).toBe('recorded');
+    expect((await appPorts(hold).custody.arrive(codeB, O, id(`arrive-${O}`))).kind).toBe('recorded');
     expect(await appPorts(hold).custody.submitDeliveryEvidence(
       { commandId: id('e-passage'), orderId: O, custodySealId: scelle, taskId: chaine.taskId, packageId: chaine.packageId, artifacts: [], capturedAt: T },
       codeB,
@@ -739,6 +745,9 @@ describe('the rules that stay as they were', () => {
     });
     expect(arme.status, await arme.text()).toBe(200);
     const chaine = (await vue(hold, code))!['chaine'] as { taskId: string; packageId: string };
+    // On the road, then at her door: every door act comes after the arrival.
+    expect((await appPorts(hold).custody.depart(code, O, id(`depart-${O}`))).kind).toBe('recorded');
+    expect((await appPorts(hold).custody.arrive(code, O, id(`arrive-${O}`))).kind).toBe('recorded');
     expect(await appPorts(hold).custody.submitDeliveryEvidence(
       { commandId: id('e-rendue'), orderId: O, custodySealId: scelle, taskId: chaine.taskId, packageId: chaine.packageId, artifacts: [], capturedAt: T },
       code,

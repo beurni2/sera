@@ -1800,6 +1800,18 @@
     "screenClass": "label"
   },
   {
+    "key": "reschedule.retour_seul_status",
+    "fr": "Pas de nouveau passage : une partie du colis repart chez le vendeur.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "reschedule.retour_seul_note",
+    "fr": "Gardez tout le colis avec vous. Séra vous dira ici quoi faire.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
     "key": "retour.decide_titre",
     "fr": "Séra renvoie le colis au vendeur.",
     "register": "neutral",
@@ -2230,5 +2242,71 @@
     "fr": "décembre",
     "register": "neutral",
     "screenClass": "label"
+  },
+  {
+    "key": "retry.deja_paye",
+    "fr": "Elle a déjà payé. Le paiement est confirmé.",
+    "register": "money",
+    "screenClass": "status"
+  },
+  {
+    "key": "retry.deja_paye_hint",
+    "fr": "Demandez-lui son code pour finir la livraison.",
+    "register": "money",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "reason.rien_a_payer",
+    "fr": "Cette commande est déjà payée. Rien à payer à la porte.",
+    "register": "money",
+    "screenClass": "status"
+  },
+  {
+    "key": "reason.autre_hint",
+    "fr": "Choisissez une autre raison, ou appelez Séra.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "reason.cliente_la",
+    "fr": "La cliente est venue voir le colis : elle n'est pas absente.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "inspect.deja_accord_hint",
+    "fr": "Demandez-lui son code. Un souci ? Appelez Séra.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "reject.deja_note",
+    "fr": "Son refus est déjà noté. Le colis retourne au vendeur.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "inspect.deja_refus",
+    "fr": "Son refus est déjà noté.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "retour.deja_decide",
+    "fr": "Le retour chez le vendeur est déjà décidé.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "route.pas_arrive",
+    "fr": "Séra n'a pas encore noté votre arrivée.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "route.pas_arrive_hint",
+    "fr": "Appuyez sur « Je suis arrivé », puis continuez.",
+    "register": "neutral",
+    "screenClass": "instruction"
   }
 ]

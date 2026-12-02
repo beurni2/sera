@@ -8,7 +8,7 @@ import {
   type PlatformEvent,
 } from '@platform/contracts';
 import { createLogger, type Logger } from '@sera/observability';
-import { CustodySpine, type ChainIds } from '../src/custody-spine.js';
+import { CustodySpine, type ChainIds, type DoorRule } from '../src/custody-spine.js';
 import { ACTIVE_PICKUP_VERIFICATION_POLICY, type VerificationInput } from '../src/pickup-verification-policy.js';
 import type { DoorInspectionInput } from '../src/door-flow.js';
 import { OPS_AGING_POLICY_V1, type OpsObservation } from '../src/ops-monitor.js';
@@ -315,6 +315,18 @@ const LOST_OUTBOX_KEY = 'custody:lost-outbox:v1';
 const ALERTE_GARDE_KEY = 'custody:alerte-garde-outbox:v1';
 const ALERTE_PREUVE_KEY = 'custody:alerte-preuve-outbox:v1';
 type AlerteOutbox = Omit<RetourOutbox, 'body'> & { body: PlatformEvent };
+/**
+ * Her door payment beside a parcel that will not end in her hands: she paid
+ * and then changed her mind, or she paid after the course was refused home.
+ * The spine records each as its own `reconciliation.alert.v1`; the founder
+ * reads it in logistics' book. One row per order and scenario, armed in the
+ * commit's one put from the spine's FIRST such event, sent on the detectors'
+ * wire and terms. No amount rides it — Séra carries none.
+ */
+const ALERTES_PORTE_PAYEE: readonly (readonly [key: string, scenario: string])[] = [
+  ['custody:alerte-porte-payee-refus-outbox:v1', 'door_paid_then_refused'],
+  ['custody:alerte-porte-payee-reglee-outbox:v1', 'door_paid_but_course_refused'],
+];
 
 /**
  * The proof's watch, written in the SAME put as an accepted evidence act and
@@ -503,6 +515,13 @@ export type CustodyCommand =
       attribution: 'founder_attested' | 'rider_authenticated';
       /** The acting rider, as on `delivery_evidence`. */
       riderId?: string;
+      /**
+       * Set by THIS object on every command it builds, never read from a
+       * caller: the act is judged by the door rule of today (rule 2). Absent
+       * on every command logged before it existed, which therefore replays
+       * by the rule it was answered by.
+       */
+      doorRule?: 2;
       at: string;
     }
   | {
@@ -521,6 +540,13 @@ export type CustodyCommand =
       attribution: 'founder_attested' | 'rider_authenticated';
       /** The acting rider, as on `delivery_evidence`. */
       riderId?: string;
+      /**
+       * Set by THIS object on every command it builds, never read from a
+       * caller: the act is judged by the door rule of today (rule 2). Absent
+       * on every command logged before it existed, which therefore replays
+       * by the rule it was answered by.
+       */
+      doorRule?: 2;
       at: string;
     }
   | {
@@ -536,6 +562,13 @@ export type CustodyCommand =
       kind: 'door_signal';
       command_id: string;
       event: unknown;
+      /**
+       * Set by THIS object on every command it builds, never read from a
+       * caller: the act is judged by the door rule of today (rule 2). Absent
+       * on every command logged before it existed, which therefore replays
+       * by the rule it was answered by.
+       */
+      doorRule?: 2;
       at: string;
     }
   | {
@@ -589,6 +622,13 @@ export type CustodyCommand =
       attribution: 'founder_attested' | 'rider_authenticated';
       /** The acting rider, as on `delivery_evidence`. */
       riderId?: string;
+      /**
+       * Set by THIS object on every command it builds, never read from a
+       * caller: the act is judged by the door rule of today (rule 2). Absent
+       * on every command logged before it existed, which therefore replays
+       * by the rule it was answered by.
+       */
+      doorRule?: 2;
       at: string;
     }
   | {
@@ -603,6 +643,13 @@ export type CustodyCommand =
       attribution: 'founder_attested' | 'rider_authenticated';
       /** The acting rider, as on `delivery_evidence`. */
       riderId?: string;
+      /**
+       * Set by THIS object on every command it builds, never read from a
+       * caller: the act is judged by the door rule of today (rule 2). Absent
+       * on every command logged before it existed, which therefore replays
+       * by the rule it was answered by.
+       */
+      doorRule?: 2;
       at: string;
     }
   | {
@@ -798,8 +845,16 @@ const digestSecret = (secret: string): string => createHash('sha256').update(sec
 function fingerprint(cmd: CustodyCommand): string {
   // `dispatcherDecided` is the object's own reading of its state, not the
   // caller's content: a redelivery after the return opened must not be a conflict.
-  const { command_id: _id, at: _at, dispatcherDecided: _decided, ...content } = cmd as Record<string, unknown> & { command_id: string; at: string };
+  // `doorRule` is the object's own too: an act first logged before the mark
+  // existed, redelivered after, is the same act.
+  const { command_id: _id, at: _at, dispatcherDecided: _decided, doorRule: _rule, ...content } = cmd as Record<string, unknown> & { command_id: string; at: string };
   return canonicalJson(content);
+}
+
+/** The rule a door act is judged by: the object's mark, or rule 1 for a
+ *  command logged before the mark existed. */
+function doorRuleOf(cmd: { doorRule?: 2 }): DoorRule {
+  return cmd.doorRule === 2 ? 2 : 1;
 }
 
 /**
@@ -1192,7 +1247,7 @@ export class CustodyDO {
       case 'decide_validation':
         return spine.decideValidation(cmd.at);
       case 'confirm_drop':
-        return spine.confirmDropAndEmitEligibility(cmd.dropCodeDigest, cmd.at);
+        return spine.confirmDropAndEmitEligibility(cmd.dropCodeDigest, cmd.at, doorRuleOf(cmd));
       // ── PORTE-CUSTODY part A — the §6.3 door stage. Both arms are PURE
       // spine calls on values stored ON the command (input/event + at), so a
       // replay re-applies byte-identically: every rule — one inspection per
@@ -1200,9 +1255,9 @@ export class CustodyDO {
       // pay-before-custody — lives in the spine, and these arms hand it the
       // command and nothing else.
       case 'door_inspection':
-        return spine.recordDoorInspection(cmd.input, cmd.at);
+        return spine.recordDoorInspection(cmd.input, cmd.at, doorRuleOf(cmd));
       case 'door_signal':
-        return spine.consumeDoorPaidSignal(cmd.event, cmd.at);
+        return spine.consumeDoorPaidSignal(cmd.event, cmd.at, doorRuleOf(cmd));
       case 'door_reference':
         return spine.armDoorReference(cmd.reference);
       // STOCK-VENDU-1b — pure spine call on values stored ON the command,
@@ -1217,9 +1272,9 @@ export class CustodyDO {
       // like every arm above: the ladder's two rungs, the two-key handover,
       // the dispatcher's claim.
       case 'door_refusal':
-        return spine.recordDoorRefusal(cmd.reasonCode, cmd.at);
+        return spine.recordDoorRefusal(cmd.reasonCode, cmd.at, doorRuleOf(cmd));
       case 'door_expire':
-        return spine.escalateExpiredWindow(cmd.at);
+        return spine.escalateExpiredWindow(cmd.at, doorRuleOf(cmd));
       case 'return_handover':
         return spine.completeReturnHandover(cmd.sellerKeyDigest, cmd.riderKeyDigest, cmd.at);
       case 'file_claim':
@@ -1404,10 +1459,11 @@ export class CustodyDO {
     // next wake is the earliest of the wires' own backoff (today's, unchanged)
     // and the detectors' own; with no detector row it is today's exactly.
     await this.veillerPreuve();
-    const alertes = Math.max(
+    let alertes = Math.max(
       await this.flushLogisticsWire(ALERTE_GARDE_KEY, '/produce/alerte'),
       await this.flushLogisticsWire(ALERTE_PREUVE_KEY, '/produce/alerte'),
     );
+    for (const [key] of ALERTES_PORTE_PAYEE) alertes = Math.max(alertes, await this.flushLogisticsWire(key, '/produce/alerte'));
     const veille = await this.state.storage.get<VeillePreuve>(VEILLE_PREUVE_KEY);
     const detecteur = Math.min(
       alertes > 0 ? Date.now() + Math.min(30_000 * 2 ** Math.min(alertes, 7), 3_600_000) : Infinity,
@@ -2062,6 +2118,14 @@ export class CustodyDO {
       puts[LOST_OUTBOX_KEY] = { status: 'pending', attempts: 0, event: PackageLostEventSchema.parse(lostEvent) } satisfies LostOutbox;
       armLost = true;
     }
+    let armAlerte = false;
+    for (const [key, scenario] of ALERTES_PORTE_PAYEE) {
+      const alerte = this.spine?.allEvents().find((e) => e.name === 'reconciliation.alert.v1' && e.payload['scenario'] === scenario);
+      if (alerte !== undefined && (await this.state.storage.get(key)) === undefined) {
+        puts[key] = { status: 'pending', attempts: 0, body: alerte } satisfies AlerteOutbox;
+        armAlerte = true;
+      }
+    }
     let armDrop = false;
     if (cmd.kind === 'confirm_drop') {
       const dropRows = await this.absentDropRows(next);
@@ -2077,7 +2141,7 @@ export class CustodyDO {
      * wire's retry too, and a closed watch's wake fires once, harmlessly —
      * the alarm drops the closed watch and flushes only what is pending.
      */
-    const armsNow = armRefus || armRetour || armDrop || armLost;
+    const armsNow = armRefus || armRetour || armDrop || armLost || armAlerte;
     let prendReveil = false;
     let veille: VeillePreuve | undefined;
     if (cmd.kind === 'delivery_evidence' && outcome.httpStatus === 200 && this.chain !== null) {
@@ -2097,7 +2161,7 @@ export class CustodyDO {
     }
     await this.state.storage.put(puts);
     this.log = next;
-    if (armRefus || armRetour || armDrop || armLost) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+    if (armRefus || armRetour || armDrop || armLost || armAlerte) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
     if (prendReveil && veille !== undefined) await this.state.storage.setAlarm(veille.due).catch((e) => this.rearmeEchoue(e));
   }
 
@@ -2214,6 +2278,21 @@ export class CustodyDO {
     if (doorRider === null || doorRider === '') return false;
     const hand = this.roadHand();
     return hand !== undefined && hand !== `courier:${doorRider}`;
+  }
+
+  /**
+   * The code appears only after the rider's arrival fact (founder ruling,
+   * VRAI-ROUTE), so his acts at her door wait for it too: evidence,
+   * inspection, refusal, the window's expiry, and the opening of a return
+   * decided at her door, through the rider door, while he holds the
+   * parcel and has not said he arrived. Refused before the spine sees the
+   * act — nothing logged, nothing written, no wire. The founder-attested
+   * road (no rider header) keeps its attestation; before the seal the
+   * spine's own refusal stays the true sentence.
+   */
+  private async notArrived(doorRider: string | null): Promise<boolean> {
+    if (doorRider === null || doorRider === '' || this.spine === null || !this.spine.courierHoldsCustody()) return false;
+    return (await this.state.storage.get<TransitRecord>(TRANSIT_KEY))?.arrivedAt === undefined;
   }
 
   private async route(request: Request): Promise<Response> {
@@ -3074,6 +3153,9 @@ export class CustodyDO {
       if (this.tooLargeToCommit(cmd)) {
         return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
       }
+      if (await this.notArrived(doorRider)) {
+        return Response.json({ ok: false, reason: 'not_arrived' }, { status: 409 });
+      }
       const applied = this.apply(this.spine!, cmd) as { ok: boolean; reason?: string };
       const recorded: RecordedOutcome = applied.ok
         ? { httpStatus: 200, body: { ok: true, status: 'evidence_recorded' } }
@@ -3143,6 +3225,8 @@ export class CustodyDO {
         attribution: doorRider !== null && doorRider !== '' ? 'rider_authenticated' : 'founder_attested',
         ...(doorRider !== null && doorRider !== '' ? { riderId: doorRider } : {}),
         // Rider-attributed: THIS Worker's clock (the ladder's law, `/door/refusal`).
+        // The object's own mark, never the request's (`doorRuleOf`).
+        doorRule: 2,
         at: doorRider !== null && doorRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
       const prior = this.priorFor(cmd);
@@ -3265,6 +3349,8 @@ export class CustodyDO {
         attribution: doorRider !== null && doorRider !== '' ? 'rider_authenticated' : 'founder_attested',
         ...(doorRider !== null && doorRider !== '' ? { riderId: doorRider } : {}),
         // Rider-attributed: THIS Worker's clock (the ladder's law, `/door/refusal`).
+        // The object's own mark, never the request's (`doorRuleOf`).
+        doorRule: 2,
         at: doorRider !== null && doorRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
       const prior = this.priorFor(cmd);
@@ -3278,22 +3364,27 @@ export class CustodyDO {
       if (this.tooLargeToCommit(cmd)) {
         return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
       }
+      if (await this.notArrived(doorRider)) {
+        return Response.json({ ok: false, reason: 'not_arrived' }, { status: 409 });
+      }
       const applied = this.apply(this.spine, cmd) as
-        | { ok: true; kind: 'accepted' }
-        | { ok: true; kind: 'invalid_rejection'; ladder: unknown }
-        | { ok: true; kind: 'valid_rejection'; faultClass: string }
+        | { ok: true; kind: 'accepted'; duplicate?: true }
+        | { ok: true; kind: 'invalid_rejection'; ladder: unknown; duplicate?: true }
+        | { ok: true; kind: 'valid_rejection'; faultClass: string; duplicate?: true }
         | { ok: false; reason?: string };
       // The spine's own answer shape is carried through — kind for every
       // accepted arm, the ladder step (a canon DeliveryOutcome, no event
       // internals) for an invalid rejection, the derived faultClass for a
-      // valid one. Refusals answer ok:false+reason like every sibling.
+      // valid one, and `duplicate` when it repeats what was recorded.
+      // Refusals answer ok:false+reason like every sibling.
+      const repeated = applied.ok && applied.duplicate === true ? { duplicate: true } : {};
       const recorded: RecordedOutcome = !applied.ok
         ? { httpStatus: 409, body: { ok: false, reason: applied.reason ?? 'refused' } }
         : applied.kind === 'accepted'
-          ? { httpStatus: 200, body: { ok: true, kind: 'accepted' } }
+          ? { httpStatus: 200, body: { ok: true, kind: 'accepted', ...repeated } }
           : applied.kind === 'valid_rejection'
-            ? { httpStatus: 200, body: { ok: true, kind: 'valid_rejection', faultClass: applied.faultClass } }
-            : { httpStatus: 200, body: { ok: true, kind: 'invalid_rejection', ladder: applied.ladder } };
+            ? { httpStatus: 200, body: { ok: true, kind: 'valid_rejection', faultClass: applied.faultClass, ...repeated } }
+            : { httpStatus: 200, body: { ok: true, kind: 'invalid_rejection', ladder: applied.ladder, ...repeated } };
       await this.commit(cmd, recorded);
       return Response.json(recorded.body, { status: recorded.httpStatus });
     }
@@ -3356,6 +3447,8 @@ export class CustodyDO {
         kind: 'door_signal',
         command_id: (body['command_id'] as string).trim(),
         event,
+        // The object's own mark, never the request's (`doorRuleOf`).
+        doorRule: 2,
         at: (body['at'] as string | undefined) ?? new Date().toISOString(),
       };
       const prior = this.priorFor(cmd);
@@ -3431,6 +3524,11 @@ export class CustodyDO {
       if (this.tooLargeToCommit(cmd)) {
         return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
       }
+      // Only a return decided at her door asks for his arrival: the founder's
+      // return, or none at all, never strands the parcel with him.
+      if (this.spine.doorReturnAwaitsOpen() && await this.notArrived(returnRider)) {
+        return Response.json({ ok: false, reason: 'not_arrived' }, { status: 409 });
+      }
       const applied = this.apply(this.spine, cmd) as
         | { ok: true; events: readonly unknown[] }
         | { ok: false; reason?: string };
@@ -3484,6 +3582,8 @@ export class CustodyDO {
         // is kept, but since CLE-GARDE-1 no live door sends a refusal without
         // it. Replay stays byte-identical: the fingerprint excludes
         // `at`, and the stamped command is what the log holds.
+        // The object's own mark, never the request's (`doorRuleOf`).
+        doorRule: 2,
         at: refusalRider !== null && refusalRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
       const prior = this.priorFor(cmd);
@@ -3496,6 +3596,9 @@ export class CustodyDO {
       }
       if (this.tooLargeToCommit(cmd)) {
         return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
+      }
+      if (await this.notArrived(refusalRider)) {
+        return Response.json({ ok: false, reason: 'not_arrived' }, { status: 409 });
       }
       const applied = this.apply(this.spine, cmd) as
         | { ok: true; outcome: unknown }
@@ -3531,6 +3634,8 @@ export class CustodyDO {
         ...(expireRider !== null && expireRider !== '' ? { riderId: expireRider } : {}),
         // The rider's tap is judged against CUSTODY's clock, never a body
         // `at` (see `/door/refusal`): the window cannot be shortened by hand.
+        // The object's own mark, never the request's (`doorRuleOf`).
+        doorRule: 2,
         at: expireRider !== null && expireRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
       const prior = this.priorFor(cmd);
@@ -3549,6 +3654,9 @@ export class CustodyDO {
       }
       if (this.tooLargeToCommit(cmd)) {
         return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
+      }
+      if (await this.notArrived(expireRider)) {
+        return Response.json({ ok: false, reason: 'not_arrived' }, { status: 409 });
       }
       const applied = this.apply(this.spine, cmd) as
         | { ok: true; outcome: unknown }

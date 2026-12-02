@@ -269,7 +269,8 @@ describe("WO-2.4 verifier findings — the exact attacks, replayed as regression
     const spine = optionBSpine();
     spine.recordDoorInspection(inspectionInput({ buyerAccepts: false, refusalColumn: 'valid', custodySealIntact: true }), T);
     expect(spine.openValidRejectionReturn({ returnSealId: 'rs-b5', at: T })).toMatchObject({ ok: true });
-    expect(spine.recordDoorInspection(inspectionInput(), T)).toEqual({ ok: false, reason: 'inspection_already_recorded' });
+    // Refused by what was recorded: her valid refusal, never read as an accord.
+    expect(spine.recordDoorInspection(inspectionInput(), T)).toEqual({ ok: false, reason: 'inspection_already_refused_valid' });
     // E2 gap closed: the refusal is still closed, but a SETTLED course now
     // answers by name so the at-least-once sender can stop carrying.
     expect(spine.consumeDoorPaidSignal(doorSignal('cmd-b5'), T)).toMatchObject({ ok: false, reason: 'door_signal_course_settled' });

@@ -72,10 +72,13 @@ export function voyageurs(
 }
 
 /** How each order of a course ended, as custody's own wires said it — or,
- *  for `perdue`, as the founder's declaration custody accepted. */
-export type Reglement = 'livree' | 'retournee' | 'perdue';
+ *  for `perdue`, as the founder's declaration custody accepted. `non_enlevee`:
+ *  never picked up — Shop+ cancelled it and custody says no courier ever took
+ *  it and no check at the stall was accepted, so it is still at its seller. */
+export type Reglement = 'livree' | 'retournee' | 'perdue' | 'non_enlevee';
 
-/** The course is over when every order it carries is delivered or home. */
+/** The course is over when every order it carries has ended, and at least one
+ *  of them was carried: a course that carried nothing does not end by itself. */
 export function colisRegle(orderIds: readonly string[], reglement: Readonly<Record<string, Reglement>>): boolean {
-  return orderIds.every((id) => reglement[id] !== undefined);
+  return orderIds.every((id) => reglement[id] !== undefined) && orderIds.some((id) => reglement[id] !== 'non_enlevee');
 }

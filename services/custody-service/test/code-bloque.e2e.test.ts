@@ -155,6 +155,9 @@ async function r1AtTheDoor(mf: Miniflare, orderId: string): Promise<void> {
     evidenceBundleId: `ev-${orderId}`, dwellSec: 150, checkResults: ALL_PASS,
   }, R1_CODE)).kind).toBe('recorded');
   expect((await acts.beginCustody({ commandId: id(`b-${orderId}`), orderId, custodySealId: seal, sealPhotoRefs: [] }, R1_CODE)).kind).toBe('recorded');
+  // On the road, then at her door: every door act comes after the arrival.
+  expect((await acts.depart(R1_CODE, orderId, id(`dep-${orderId}`))).kind).toBe('recorded');
+  expect((await acts.arrive(R1_CODE, orderId, id(`arr-${orderId}`))).kind).toBe('recorded');
   expect(await acts.submitDeliveryEvidence({
     commandId: id(`e-${orderId}`), orderId, custodySealId: seal,
     taskId: `task-${orderId}`, packageId: `pkg-${orderId}`, artifacts: [], capturedAt: T,

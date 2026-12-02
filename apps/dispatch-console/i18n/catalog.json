@@ -816,8 +816,8 @@
     "screenClass": "general"
   },
   {
-    "key": "courses.confirmer_garde",
-    "fr": "La preuve de garde reste. Mais si le coursier a déjà le colis, reprenez la course avant de la retirer.",
+    "key": "courses.confirmer_garde_commencee",
+    "fr": "La preuve de garde reste. Si le coursier a déjà le colis, la course reste avec lui : Séra ne la retire pas.",
     "register": "neutral",
     "screenClass": "general"
   },
@@ -1316,6 +1316,12 @@
   {
     "key": "reprog.renvoi_article_perdu",
     "fr": "Déjà déclaré perdu.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "reprog.renvoi_article_non_enleve",
+    "fr": "Resté chez le vendeur. Le coursier ne l'a jamais pris.",
     "register": "neutral",
     "screenClass": "status"
   },
