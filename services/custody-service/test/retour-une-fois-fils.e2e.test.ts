@@ -16,6 +16,8 @@ import { objetCustody } from './objet-custody';
  * re-typed (« deja_livree »), that answer is a recovery moment for the
  * message the act armed: a row that rested `unsendable_no_config` while the
  * logistics key was missing goes back to pending, and leaves on the wake.
+ * A window's end sent again once the parcel was declared lost, or delivered
+ * on the next passage, gets its true refusal and revives nothing.
  *
  * Driven on the REAL bundled custody Worker (miniflare, real object storage),
  * first without the key, then restarted over the SAME storage with it, with
@@ -156,9 +158,9 @@ function readRow(dir: string, key: string): Json | undefined {
 }
 
 /** Opened through the producer doors, checked, sealed, on the road and arrived, proof held; refused at her door on `raison`, and the window ended. */
-async function fenetreFinie(mf: Miniflare, O: string, raison: string): Promise<void> {
+async function fenetreFinie(mf: Miniflare, O: string, raison: string, paymentMode: string = DOOR): Promise<void> {
   expect((await call(mf, 'POST', '/produce/order/open', PRODUCE_KEY, {
-    orderId: O, taskId: `task-${O}`, packageId: `pkg-${O}`, correlationId: `corr-${O}`, supplierId: 'supplier-retour-fils-1', paymentMode: DOOR,
+    orderId: O, taskId: `task-${O}`, packageId: `pkg-${O}`, correlationId: `corr-${O}`, supplierId: 'supplier-retour-fils-1', paymentMode,
   })).status).toBe(200);
   expect((await call(mf, 'POST', '/produce/secrets/arm', PRODUCE_KEY, { orderId: O, command_id: `arm-p-${O}`, kind: 'pickup_verification_code', secret: `PICKUP-${O}` })).status).toBe(200);
   expect((await call(mf, 'POST', '/produce-shop/secrets/arm', SHOP_ARM_KEY, { orderId: O, command_id: `arm-d-${O}`, kind: 'buyer_drop_code', secret: `DROP-${O}` })).status).toBe(200);
@@ -225,6 +227,40 @@ describe('an act answered from the record revives the message it armed', () => {
     await attendre(500);
     await stop(mf);
     expect(readRow(dir, REPROGRAMMATION_KEY)).toMatchObject({ status: 'delivered' });
+  }, 60_000);
+
+  it('the window ended in a reschedule and the founder then declared the parcel lost: the end sent again gets its true refusal, and its message is not revived', async () => {
+    const dir = freshDir('perdu');
+    const O = 'ord-retour-fils-perdu';
+    const envois: Envoi[] = [];
+    let mf = boot(dir, envois, false);
+    await fenetreFinie(mf, O, 'honest_absence');
+    expect(await call(mf, 'POST', '/produce/colis/perdu', PRODUCE_KEY, { orderId: O, command_id: 'perdu-1', amount: 9_000 })).toEqual({ status: 200, json: { ok: true, status: 'declare' } });
+    await reposeSansCle(mf, dir, REPROGRAMMATION_KEY);
+
+    mf = boot(dir, envois, true);
+    expect(await rider(mf, '/door/expire', { orderId: O, command_id: 'x-2' })).toEqual({ status: 409, json: { ok: false, reason: 'colis_declare_perdu' } });
+    await attendre(2_000);
+    await stop(mf);
+    expect(envois.filter((e) => e.path === '/produce/reprogrammation'), 'the reschedule message is not sent').toEqual([]);
+    expect(readRow(dir, REPROGRAMMATION_KEY), 'nor revived').toMatchObject({ status: 'unsendable_no_config' });
+  }, 60_000);
+
+  it('the window ended in a reschedule and the next passage delivered: the end sent again gets its true refusal, and its message is not revived', async () => {
+    const dir = freshDir('livre');
+    const O = 'ord-retour-fils-livre';
+    const envois: Envoi[] = [];
+    let mf = boot(dir, envois, false);
+    await fenetreFinie(mf, O, 'honest_absence', 'FULL_PREPAY');
+    expect(await rider(mf, '/delivery/drop', { orderId: O, command_id: 'drop-1', dropCode: `DROP-${O}` })).toEqual({ status: 200, json: { ok: true, status: 'custody_with_customer' } });
+    await reposeSansCle(mf, dir, REPROGRAMMATION_KEY);
+
+    mf = boot(dir, envois, true);
+    expect(await rider(mf, '/door/expire', { orderId: O, command_id: 'x-2' })).toEqual({ status: 409, json: { ok: false, reason: 'order_already_delivered' } });
+    await attendre(2_000);
+    await stop(mf);
+    expect(envois.filter((e) => e.path === '/produce/reprogrammation'), 'the reschedule message is not sent').toEqual([]);
+    expect(readRow(dir, REPROGRAMMATION_KEY), 'nor revived').toMatchObject({ status: 'unsendable_no_config' });
   }, 60_000);
 
   it('the handover, its message rested without the key: the same two keys sent again under a new id, once the key is set, send it', async () => {

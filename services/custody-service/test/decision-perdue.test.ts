@@ -178,6 +178,19 @@ describe('a proof on record always gets its one decision, whichever act comes ne
     expect(commandes(storage).filter((r) => r.cmd['kind'] === 'decide_validation'), 'one decision row in the log').toHaveLength(1);
   });
 
+  it('a decision the founder already wrote under his own id stands: a proof sent again and her code write no second one', async () => {
+    const O = 'ord-decision-fondateur';
+    const storage = new Stockage(1);
+    await preuveSansDecision(storage, O);
+
+    const objet = reveil(storage);
+    expect(await act(objet, O, 'POST', '/delivery/decide', { orderId: O, command_id: 'd-fondateur' })).toMatchObject({ status: 200, json: { ok: true, result: 'validated' } });
+    expect(await act(objet, O, 'POST', '/delivery/evidence', preuve(O, 'e-2'), RIDER)).toEqual({ status: 409, json: { ok: false, reason: 'evidence_already_submitted' } });
+    expect(await act(objet, O, 'POST', '/delivery/drop', { orderId: O, command_id: 'drop-1', dropCode: `DROP-${O}` }, RIDER)).toEqual({ status: 200, json: { ok: true, status: 'custody_with_customer' } });
+    expect(await decisions(objet, O), 'one validated decision on the ledger').toEqual(['validated']);
+    expect(commandes(storage).filter((r) => r.cmd['kind'] === 'decide_validation').map((r) => r.cmd['command_id']), 'the founder\'s decision is the only one logged').toEqual(['d-fondateur']);
+  });
+
   it('the proof sent again under its own id heals the decision as it always has', async () => {
     const O = 'ord-decision-meme';
     const storage = new Stockage(1);

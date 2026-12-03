@@ -1162,6 +1162,15 @@ export class CustodyDO {
     return vendeur && livreur ? remise.outcome : null;
   }
 
+  /** The return's opening, the same: once a return is open, the seal its last recorded opening named gets that opening's answer. */
+  private repeatedReturnOpen(cmd: Extract<CustodyCommand, { kind: 'open_return' }>): RecordedOutcome | null {
+    if (this.spine!.returnFlowState() === null) return null;
+    const ouvertures = this.log.filter((row) => row.cmd.kind === 'open_return' && row.outcome.httpStatus === 200);
+    const derniere = ouvertures[ouvertures.length - 1];
+    if (derniere === undefined || derniere.cmd.kind !== 'open_return') return null;
+    return CustodyDO.memeEmpreinte(derniere.cmd.returnSealDigest, cmd.returnSealDigest) ? derniere.outcome : null;
+  }
+
   /** WHO verified this pickup, from this object's own log — `null` when no
    *  verification has been accepted (the spine refuses that case separately,
    *  with its own reason, so this never has to guess). */
@@ -3778,6 +3787,13 @@ export class CustodyDO {
       if (this.spine.doorReturnAwaitsOpen() && await this.notArrived(returnRider)) {
         return Response.json({ ok: false, reason: 'not_arrived' }, { status: 409 });
       }
+      // The same seal again: the opening on record answers, nothing is logged,
+      // and its wires revive as on a replay.
+      const ouvertureRepetee = this.repeatedReturnOpen(cmd);
+      if (ouvertureRepetee !== null) {
+        await this.reviveRetourRows();
+        return this.replayOutcome(ouvertureRepetee, cmd);
+      }
       const applied = this.apply(this.spine, cmd) as
         | { ok: true; events: readonly unknown[]; duplicate?: true }
         | { ok: false; reason?: string };
@@ -4016,7 +4032,6 @@ export class CustodyDO {
       if (body === null || !isBoundedStr(body['command_id'], MAX_ID) || (body['at'] !== undefined && !isIso(body['at']))) {
         return malformed();
       }
-      if (atEnAvance(body)) return enAvanceRefuse();
       const cmd: CustodyCommand = {
         kind: 'apply_return',
         command_id: (body['command_id'] as string).trim(),
@@ -4024,6 +4039,8 @@ export class CustodyDO {
       };
       const prior = this.priorFor(cmd);
       if (prior.kind === 'duplicate') return this.replayOutcome(prior.outcome, cmd);
+      // After the replay: a redelivery answers its record whatever instant it carries.
+      if (atEnAvance(body)) return enAvanceRefuse();
       if (prior.kind === 'conflict') {
         return Response.json({ ok: false, reason: 'command_id_reused_with_other_content' }, { status: 409 });
       }
@@ -4066,7 +4083,6 @@ export class CustodyDO {
       ) {
         return malformed();
       }
-      if (atEnAvance(body)) return enAvanceRefuse();
       // PORTE-FICHIER-1 — the same road names the lock it lifts; none named
       // is the buyer's code, as every caller of this door already sends.
       const nommee = body['lock'] as 'pickup_check' | 'return_handover' | undefined;
@@ -4079,6 +4095,8 @@ export class CustodyDO {
       };
       const prior = this.priorFor(cmd);
       if (prior.kind === 'duplicate') return this.replayOutcome(prior.outcome, cmd);
+      // After the replay: a redelivery answers its record whatever instant it carries.
+      if (atEnAvance(body)) return enAvanceRefuse();
       if (prior.kind === 'conflict') {
         return Response.json({ ok: false, reason: 'command_id_reused_with_other_content' }, { status: 409 });
       }
@@ -4118,7 +4136,6 @@ export class CustodyDO {
       ) {
         return malformed();
       }
-      if (atEnAvance(body)) return enAvanceRefuse();
       const cmd: CustodyCommand = {
         kind: 'declare_lost',
         command_id: (body['command_id'] as string).trim(),
@@ -4131,6 +4148,8 @@ export class CustodyDO {
         await this.reviveLostRow();
         return this.replayOutcome(prior.outcome, cmd);
       }
+      // After the replay: a redelivery answers its record whatever instant it carries.
+      if (atEnAvance(body)) return enAvanceRefuse();
       if (prior.kind === 'conflict') {
         return Response.json({ ok: false, reason: 'command_id_reused_with_other_content' }, { status: 409 });
       }
