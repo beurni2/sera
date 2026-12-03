@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { banc, commande, coursier, intake, LOC, ops, stockes, SUPPLIER, T, tableau, WIN, type Banc, type Json } from './banc-deux';
+import { banc, commande, coursier, CUSTODY_OPS, intake, LOC, ops, stockes, SUPPLIER, T, tableau, WIN, type Banc, type Json } from './banc-deux';
 import { ecrireStocke, lu } from './retrait-ancien';
 
 /**
@@ -78,6 +78,25 @@ describe('the funding gate on the real Worker', () => {
     expect((await tableau(b))['assignments']).toEqual([]);
     const outbox = stockes(b.dir, 'snap:custody-outbox:v1').get('snap:custody-outbox:v1') as Record<string, unknown>;
     expect(outbox[O], 'no custody file armed for it').toBeUndefined();
+  }, 60_000);
+
+  it('an admitted task whose kept funding fact names no payment mode, as an older build could leave it, fails closed: the assign is refused by name and nothing is stored', async () => {
+    const b = banc();
+    ouverts.push(b);
+    const O = 'ord-garde-sans-mode';
+    const taskId = await commande(b, [O], 'garde-5');
+    await coursier(b, 'rider-garde-5', 'garde-5');
+    await b.redemarrer(faitGarde(O, ({ paymentMode: _mode, ...reste }) => reste));
+    // The grant-time check answers through the lease: a mode Shop+ never sent is not attested assignable.
+    expect(await ops(b, '/ops/assign', { command_id: 'garde-5-a', taskId, riderId: 'rider-garde-5' }))
+      .toEqual({ status: 409, json: { ok: false, stage: 'lease', reason: 'eligibility_not_attested' } });
+    const board = await tableau(b);
+    expect(board['assignments'], 'no course').toEqual([]);
+    expect((board['queued'] as Json[]).map((q) => q['taskId']), 'the task still waits').toEqual([taskId]);
+    const outbox = stockes(b.dir, 'snap:custody-outbox:v1').get('snap:custody-outbox:v1') as Record<string, unknown> | undefined;
+    expect(outbox?.[O], 'no road into custody stored').toBeUndefined();
+    const ledger = await b.custody.dispatchFetch(`http://custody/ops/ledger?orderId=${O}`, { headers: { Authorization: `Bearer ${CUSTODY_OPS}` } });
+    expect({ status: ledger.status, json: await ledger.json() }, 'custody opened no file').toEqual({ status: 409, json: { ok: false, reason: 'order_not_open' } });
   }, 60_000);
 
   it('the assign door takes a payment mode only from Shop+\'s fact: no mode is written in its place', () => {

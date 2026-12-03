@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  ALL_PASS, LOC, SUPPLIER, T, accepter, banc, commande, confier, coursier, gardien, intake, moi, ops, riderDoor, stockes, tableau,
+  ALL_PASS, LOC, SUPPLIER, T, WIN, accepter, attendre, banc, commande, confier, coursier, courseAcceptee, gardien, intake, livrerArticle, moi, ops,
+  prisEnCharge, riderDoor, stockes, tableau,
   type Banc, type Json,
 } from './banc-deux';
 import { objetCustody } from './objet-custody';
@@ -133,6 +134,39 @@ describe('a cancelled order whose task still waits', () => {
     await annuler(b, O);
     await finie(b, O, taskId);
   }, 60_000);
+
+  it('ended at the cancel, then composed again by a new command or by the first one: both are refused « cancelled », and the board does not change', async () => {
+    const b = banc();
+    ouverts.push(b);
+    const O = 'ord-attente-recomposee';
+    const taskId = await commande(b, [O], 'att11');
+    await annuler(b, O);
+    await finie(b, O, taskId);
+    const avant = await tableau(b);
+    for (const command_id of ['att11-t2', 'att11-t']) {
+      expect(await ops(b, '/ops/task', { command_id, orderId: O, location: LOC, window: WIN }), command_id)
+        .toEqual({ status: 422, json: { ok: false, admitted: false, reason: 'order_cancelled' } });
+    }
+    const apres = await tableau(b);
+    expect(apres['queued']).toEqual(avant['queued']);
+    expect(apres['assignments']).toEqual(avant['assignments']);
+  }, 60_000);
+
+  it('control: a delivered order\'s record still ends the compose door as before — its first command a duplicate, a new one refused by its task', async () => {
+    const b = banc();
+    ouverts.push(b);
+    const O = 'ord-attente-livree';
+    const R = 'rider-attente-livree';
+    const code = await coursier(b, R, 'att12');
+    const { taskId } = await courseAcceptee(b, [O], R, code, 'att12');
+    const { codeScelle, chains } = await prisEnCharge(b, [O], code);
+    await livrerArticle(b, O, code, chains[O]!, codeScelle);
+    await attendre(async () => stockes(b.dir, `course:v1:${O}`).size, (n) => n === 1, 'the delivered course never reached its record');
+    expect(await ops(b, '/ops/task', { command_id: 'att12-t', orderId: O, location: LOC, window: WIN }))
+      .toEqual({ status: 200, json: { ok: true, admitted: true, duplicate: true, taskId } });
+    expect(await ops(b, '/ops/task', { command_id: 'att12-t2', orderId: O, location: LOC, window: WIN }))
+      .toMatchObject({ status: 409, json: { ok: false, reason: 'order_already_has_task', taskId } });
+  }, 120_000);
 
   it('a package waits while one of its orders is still paid, and ends whole once every one is cancelled', async () => {
     const b = banc();
