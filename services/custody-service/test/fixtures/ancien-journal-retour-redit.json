@@ -1,0 +1,266 @@
+{
+ "orderId": "ord-ancien-retour-redit",
+ "answers": {
+  "expiry": {
+   "status": 200,
+   "json": {
+    "ok": true,
+    "kind": "window_expired",
+    "outcome": {
+     "taskId": "task-ord-ancien-retour-redit",
+     "orderId": "ord-ancien-retour-redit",
+     "family": "return",
+     "reasonCode": "insufficient_balance",
+     "humanReasonRef": "reason.insufficient_balance",
+     "faultClass": "buyer",
+     "attempt": {
+      "number": 2,
+      "at": "2026-12-03T18:41:34.005Z"
+     }
+    }
+   }
+  },
+  "expiryRepeat": {
+   "status": 409,
+   "json": {
+    "ok": false,
+    "reason": "attempt_out_of_sequence"
+   }
+  },
+  "handover": {
+   "status": 200,
+   "json": {
+    "ok": true,
+    "kind": "returned_to_supplier"
+   }
+  },
+  "handoverRepeat": {
+   "status": 409,
+   "json": {
+    "ok": false,
+    "reason": "return_not_open"
+   }
+  }
+ },
+ "ledger": {
+  "ok": true,
+  "packageId": "pkg-ord-ancien-retour-redit",
+  "currentCustodian": "seller:supplier-verite-1",
+  "entries": [
+   {
+    "packageId": "pkg-ord-ancien-retour-redit",
+    "kind": "pickup_verification",
+    "payload": {
+     "result": "accepted",
+     "orderId": "ord-ancien-retour-redit",
+     "attempt": 1
+    },
+    "at": "2026-12-03T18:25:33.974Z",
+    "seq": 0,
+    "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "hash": "cd8bc0578f89d805f622371fb14c6d5be9ae437e6cacd59a5f40a9dde3e406bc"
+   },
+   {
+    "packageId": "pkg-ord-ancien-retour-redit",
+    "kind": "custody_transition",
+    "payload": {
+     "to": "seller:supplier-verite-1"
+    },
+    "at": "2026-12-03T18:25:33.981Z",
+    "seq": 1,
+    "prevHash": "cd8bc0578f89d805f622371fb14c6d5be9ae437e6cacd59a5f40a9dde3e406bc",
+    "hash": "d9bc9006e1fbd5c18e3f482d2148a2925badcea7412ef6b01561ac24bd4c0848"
+   },
+   {
+    "packageId": "pkg-ord-ancien-retour-redit",
+    "kind": "custody_seal_registered",
+    "payload": {
+     "photoRefs": []
+    },
+    "at": "2026-12-03T18:25:33.981Z",
+    "seq": 2,
+    "prevHash": "d9bc9006e1fbd5c18e3f482d2148a2925badcea7412ef6b01561ac24bd4c0848",
+    "hash": "39ec3e20e8749e6403b9b9e0f1a5b8eabf3d2803c2453ae55c6232361dfbb2f5"
+   },
+   {
+    "packageId": "pkg-ord-ancien-retour-redit",
+    "kind": "custody_transition",
+    "payload": {
+     "from": "seller:supplier-verite-1",
+     "to": "courier:rider-verite-0001"
+    },
+    "at": "2026-12-03T18:25:33.981Z",
+    "seq": 3,
+    "prevHash": "39ec3e20e8749e6403b9b9e0f1a5b8eabf3d2803c2453ae55c6232361dfbb2f5",
+    "hash": "86b073d10cf7ca78a2632beea08067a9e0d933e009d2202e318a97833795bedb"
+   },
+   {
+    "packageId": "pkg-ord-ancien-retour-redit",
+    "kind": "delivery_evidence",
+    "payload": {
+     "taskId": "task-ord-ancien-retour-redit",
+     "artifactCount": 0
+    },
+    "at": "2026-12-03T18:25:33.995Z",
+    "seq": 4,
+    "prevHash": "86b073d10cf7ca78a2632beea08067a9e0d933e009d2202e318a97833795bedb",
+    "hash": "52011daf3d43204d501c63431d488784e2c8a8db5499ee699fccc20d56453e1c"
+   },
+   {
+    "packageId": "pkg-ord-ancien-retour-redit",
+    "kind": "validation_decision",
+    "payload": {
+     "result": "validated",
+     "reasons": []
+    },
+    "at": "2026-12-03T18:25:33.996Z",
+    "seq": 5,
+    "prevHash": "52011daf3d43204d501c63431d488784e2c8a8db5499ee699fccc20d56453e1c",
+    "hash": "0832b6612ade167e8d2d8e80e99e3fee007f8689e49af8d45af4ff2c8c349726"
+   },
+   {
+    "packageId": "pkg-ord-ancien-retour-redit",
+    "kind": "validation_decision",
+    "payload": {
+     "result": "door_refusal_recorded",
+     "family": "retry",
+     "reasonCode": "insufficient_balance"
+    },
+    "at": "2026-12-03T18:25:34.002Z",
+    "seq": 6,
+    "prevHash": "0832b6612ade167e8d2d8e80e99e3fee007f8689e49af8d45af4ff2c8c349726",
+    "hash": "7b7984803ee3937295eeeeb6290f08006074b5a80923285c96cb2a66b9de8248"
+   },
+   {
+    "packageId": "pkg-ord-ancien-retour-redit",
+    "kind": "validation_decision",
+    "payload": {
+     "result": "ladder_escalation",
+     "family": "return",
+     "reasonCode": "insufficient_balance"
+    },
+    "at": "2026-12-03T18:41:34.005Z",
+    "seq": 7,
+    "prevHash": "7b7984803ee3937295eeeeb6290f08006074b5a80923285c96cb2a66b9de8248",
+    "hash": "13766e678f17af58a8eaab88d9ec26d76df278a995498a8f005ed1d781a698eb"
+   },
+   {
+    "packageId": "pkg-ord-ancien-retour-redit",
+    "kind": "custody_seal_registered",
+    "payload": {
+     "sealKind": "return_seal"
+    },
+    "at": "2026-12-03T18:25:34.132Z",
+    "seq": 8,
+    "prevHash": "13766e678f17af58a8eaab88d9ec26d76df278a995498a8f005ed1d781a698eb",
+    "hash": "a8cc55074de28310f7df339b53b4737fb976333974c0d579525611f988007fa8"
+   },
+   {
+    "packageId": "pkg-ord-ancien-retour-redit",
+    "kind": "custody_transition",
+    "payload": {
+     "from": "courier:rider-verite-0001",
+     "to": "seller:supplier-verite-1"
+    },
+    "at": "2026-12-03T18:25:34.153Z",
+    "seq": 9,
+    "prevHash": "a8cc55074de28310f7df339b53b4737fb976333974c0d579525611f988007fa8",
+    "hash": "1b4e1f920b9eb1782752e1899e45511e2ba941acf93c1187b32c156a59023a53"
+   }
+  ]
+ },
+ "rows": [
+  [
+   "Y3VzdG9keTpjaGFpbjp2MQ==",
+   "/w9vIghvcmRlcl9pZCIXb3JkLWFuY2llbi1yZXRvdXItcmVkaXQiB3Rhc2tfaWQiHHRhc2stb3JkLWFuY2llbi1yZXRvdXItcmVkaXQiCnBhY2thZ2VfaWQiG3BrZy1vcmQtYW5jaWVuLXJldG91ci1yZWRpdCIOY29ycmVsYXRpb25faWQiHGNvcnItb3JkLWFuY2llbi1yZXRvdXItcmVkaXQiCnN1cHBsaWVySWQiEXN1cHBsaWVyLXZlcml0ZS0xIgtwYXltZW50TW9kZSIkREVMSVZFUllfRkVFX1BSRVBBSURfUFJPRFVDVF9BVF9ET09SewY="
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDAw",
+   "/w9vIgNjbWRvIgRraW5kIgphcm1fc2VjcmV0Igpjb21tYW5kX2lkIh1hcm0tcC1vcmQtYW5jaWVuLXJldG91ci1yZWRpdCIKc2VjcmV0S2luZCIYcGlja3VwX3ZlcmlmaWNhdGlvbl9jb2RlIgxzZWNyZXREaWdlc3QiQDlmN2VlNGIxOThkYjIzMDg2NWVlMjBjMTIwNDhjMzI1OWNjODgzYzRhMjI4M2E2ZGZkM2Y3OTg3NDQ2NTE3ZTEiAmF0IhgyMDI2LTEyLTAzVDE4OjI1OjMzLjk2Mlp7BSIHb3V0Y29tZW8iCmh0dHBTdGF0dXNJkAMiBGJvZHlvIgJva1QiBnN0YXR1cyIFYXJtZWQiBGtpbmQiGHBpY2t1cF92ZXJpZmljYXRpb25fY29kZXsDewJ7Ag=="
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDAx",
+   "/w9vIgNjbWRvIgRraW5kIgphcm1fc2VjcmV0Igpjb21tYW5kX2lkIh1hcm0tZC1vcmQtYW5jaWVuLXJldG91ci1yZWRpdCIKc2VjcmV0S2luZCIPYnV5ZXJfZHJvcF9jb2RlIgxzZWNyZXREaWdlc3QiQDI1YzBmNzE5YTlmMWYzNjM4ZDViYTVlODdkM2YzMzk0NWI3YTAzNTc5ZDg3Mjk3ZTUxZWZlZDU3ZTFhNDFjYmIiAmF0IhgyMDI2LTEyLTAzVDE4OjI1OjMzLjk2N1p7BSIHb3V0Y29tZW8iCmh0dHBTdGF0dXNJkAMiBGJvZHlvIgJva1QiBnN0YXR1cyIFYXJtZWQiBGtpbmQiD2J1eWVyX2Ryb3BfY29kZXsDewJ7Ag=="
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDAy",
+   "/w9vIgNjbWRvIgRraW5kIg12ZXJpZnlfcGlja3VwIgpjb21tYW5kX2lkIhl2LW9yZC1hbmNpZW4tcmV0b3VyLXJlZGl0IgthdHRyaWJ1dGlvbiITcmlkZXJfYXV0aGVudGljYXRlZCIFaW5wdXRvIgdvcmRlcklkIhdvcmQtYW5jaWVuLXJldG91ci1yZWRpdCIHcmlkZXJJZCIRcmlkZXItdmVyaXRlLTAwMDEiDGNoZWNrUmVzdWx0c28iEHByb2R1aXRfY29uZm9ybWVUIhFxdWFudGl0ZV9jb21wbGV0ZVQiEGVtYmFsbGFnZV9pbnRhY3RUewMiCGR3ZWxsU2VjSawCIhBldmlkZW5jZUJ1bmRsZUlkIhpldi1vcmQtYW5jaWVuLXJldG91ci1yZWRpdCINcG9saWN5VmVyc2lvbiIdcGlja3VwLXZlcmlmaWNhdGlvbi1wb2xpY3kudjJ7BiIZcHJlc2VudGVkUGlja3VwQ29kZURpZ2VzdCJAOWY3ZWU0YjE5OGRiMjMwODY1ZWUyMGMxMjA0OGMzMjU5Y2M4ODNjNGEyMjgzYTZkZmQzZjc5ODc0NDY1MTdlMSICYXQiGDIwMjYtMTItMDNUMTg6MjU6MzMuOTc0WnsGIgdvdXRjb21lbyIKaHR0cFN0YXR1c0mQAyIEYm9keW8iAm9rVCIEa2luZCIIYWNjZXB0ZWQiCWxlZGdlclNlcUkAIgpjaGFpblZhbGlkVHsEewJ7Ag=="
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDAz",
+   "/w9vIgNjbWRvIgRraW5kIg1iZWdpbl9jdXN0b2R5Igpjb21tYW5kX2lkIhliLW9yZC1hbmNpZW4tcmV0b3VyLXJlZGl0IgdyaWRlcklkIhFyaWRlci12ZXJpdGUtMDAwMSILYXR0cmlidXRpb24iE3JpZGVyX2F1dGhlbnRpY2F0ZWQiEWN1c3RvZHlTZWFsRGlnZXN0IkAwZDU2YWE3MzVjY2Q0YjI3NTg2ODAyOTQ4NjE0OTkwYTkxNThjNDZhNTAyMDM1NzdkMzcyNmViMzMxY2RiMzVhIg1zZWFsUGhvdG9SZWZzQQAkAAAiAmF0IhgyMDI2LTEyLTAzVDE4OjI1OjMzLjk4MVp7ByIHb3V0Y29tZW8iCmh0dHBTdGF0dXNJkAMiBGJvZHlvIgJva1QiBnN0YXR1cyIUY3VzdG9keV93aXRoX2NvdXJpZXIiB3JpZGVySWQiEXJpZGVyLXZlcml0ZS0wMDAxIgVjaGFpbm8iB3Rhc2tfaWQiHHRhc2stb3JkLWFuY2llbi1yZXRvdXItcmVkaXQiCnBhY2thZ2VfaWQiG3BrZy1vcmQtYW5jaWVuLXJldG91ci1yZWRpdHsCewR7AnsC"
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDA0",
+   "/w9vIgNjbWRvIgRraW5kIhFkZWxpdmVyeV9ldmlkZW5jZSIKY29tbWFuZF9pZCIZZS1vcmQtYW5jaWVuLXJldG91ci1yZWRpdCIIZXZpZGVuY2VvIgZ0YXNrSWQiHHRhc2stb3JkLWFuY2llbi1yZXRvdXItcmVkaXQiCXBhY2thZ2VJZCIbcGtnLW9yZC1hbmNpZW4tcmV0b3VyLXJlZGl0Ig1jdXN0b2R5U2VhbElkIkAwZDU2YWE3MzVjY2Q0YjI3NTg2ODAyOTQ4NjE0OTkwYTkxNThjNDZhNTAyMDM1NzdkMzcyNmViMzMxY2RiMzVhIglhcnRpZmFjdHNBACQAACIKY2FwdHVyZWRBdCIYMjAyNi0xMi0wMVQwOTowMDowMC4wMDBaewUiC2F0dHJpYnV0aW9uIhNyaWRlcl9hdXRoZW50aWNhdGVkIgdyaWRlcklkIhFyaWRlci12ZXJpdGUtMDAwMSICYXQiGDIwMjYtMTItMDNUMTg6MjU6MzMuOTk1WnsGIgdvdXRjb21lbyIKaHR0cFN0YXR1c0mQAyIEYm9keW8iAm9rVCIGc3RhdHVzIhFldmlkZW5jZV9yZWNvcmRlZHsCewJ7Ag=="
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDA1",
+   "/w9vIgNjbWRvIgRraW5kIhFkZWNpZGVfdmFsaWRhdGlvbiIKY29tbWFuZF9pZCIlYXV0by1kZWNpZGUtZS1vcmQtYW5jaWVuLXJldG91ci1yZWRpdCICYXQiGDIwMjYtMTItMDNUMTg6MjU6MzMuOTk2WnsDIgdvdXRjb21lbyIKaHR0cFN0YXR1c0mQAyIEYm9keW8iAm9rVCIGcmVzdWx0Igl2YWxpZGF0ZWQiB3JlYXNvbnNhAEAAAHsDewJ7Ag=="
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDA2",
+   "/w9vIgNjbWRvIgRraW5kIgxkb29yX3JlZnVzYWwiCmNvbW1hbmRfaWQiA3ItMSIKcmVhc29uQ29kZSIUaW5zdWZmaWNpZW50X2JhbGFuY2UiC2F0dHJpYnV0aW9uIhNyaWRlcl9hdXRoZW50aWNhdGVkIgdyaWRlcklkIhFyaWRlci12ZXJpdGUtMDAwMSIIZG9vclJ1bGVJBCICYXQiGDIwMjYtMTItMDNUMTg6MjU6MzQuMDAyWnsHIgdvdXRjb21lbyIKaHR0cFN0YXR1c0mQAyIEYm9keW8iAm9rVCIEa2luZCINd2luZG93X29wZW5lZCIHb3V0Y29tZW8iBnRhc2tJZCIcdGFzay1vcmQtYW5jaWVuLXJldG91ci1yZWRpdCIHb3JkZXJJZCIXb3JkLWFuY2llbi1yZXRvdXItcmVkaXQiBmZhbWlseSIFcmV0cnkiCnJlYXNvbkNvZGUiFGluc3VmZmljaWVudF9iYWxhbmNlIg5odW1hblJlYXNvblJlZiIbcmVhc29uLmluc3VmZmljaWVudF9iYWxhbmNlIgpmYXVsdENsYXNzIgVidXllciIHYXR0ZW1wdG8iBm51bWJlckkCIgJhdCIYMjAyNi0xMi0wM1QxODoyNTozNC4wMDJaIg93aW5kb3dFeHBpcmVzQXQiGDIwMjYtMTItMDNUMTg6NDA6MzQuMDAyWnsDewd7A3sCewI="
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDA3",
+   "/w9vIgNjbWRvIgRraW5kIgtkb29yX2V4cGlyZSIKY29tbWFuZF9pZCIDeC0xIgthdHRyaWJ1dGlvbiIQZm91bmRlcl9hdHRlc3RlZCIIZG9vclJ1bGVJBCICYXQiGDIwMjYtMTItMDNUMTg6NDE6MzQuMDA1WnsFIgdvdXRjb21lbyIKaHR0cFN0YXR1c0mQAyIEYm9keW8iAm9rVCIEa2luZCIOd2luZG93X2V4cGlyZWQiB291dGNvbWVvIgZ0YXNrSWQiHHRhc2stb3JkLWFuY2llbi1yZXRvdXItcmVkaXQiB29yZGVySWQiF29yZC1hbmNpZW4tcmV0b3VyLXJlZGl0IgZmYW1pbHkiBnJldHVybiIKcmVhc29uQ29kZSIUaW5zdWZmaWNpZW50X2JhbGFuY2UiDmh1bWFuUmVhc29uUmVmIhtyZWFzb24uaW5zdWZmaWNpZW50X2JhbGFuY2UiCmZhdWx0Q2xhc3MiBWJ1eWVyIgdhdHRlbXB0byIGbnVtYmVySQQiAmF0IhgyMDI2LTEyLTAzVDE4OjQxOjM0LjAwNVp7AnsHewN7AnsC"
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDA4",
+   "/w9vIgNjbWRvIgRraW5kIgtkb29yX2V4cGlyZSIKY29tbWFuZF9pZCIDeC0yIgthdHRyaWJ1dGlvbiITcmlkZXJfYXV0aGVudGljYXRlZCIHcmlkZXJJZCIRcmlkZXItdmVyaXRlLTAwMDEiCGRvb3JSdWxlSQQiAmF0IhgyMDI2LTEyLTAzVDE4OjI1OjM0LjEyN1p7BiIHb3V0Y29tZW8iCmh0dHBTdGF0dXNJsgYiBGJvZHlvIgJva0YiBnJlYXNvbiIXYXR0ZW1wdF9vdXRfb2Zfc2VxdWVuY2V7AnsCewI="
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDA5",
+   "/w9vIgNjbWRvIgRraW5kIgtvcGVuX3JldHVybiIKY29tbWFuZF9pZCIEcm8tMSIQcmV0dXJuU2VhbERpZ2VzdCJAZWU5Yzk3N2M5ZjY1YzA1ZWQyODMyYjFmYzQzMzQ5ODUyMWI2M2FiOWI0MDZhMDBhOGNlMDFmNjZhMWU3YzYwZCILYXR0cmlidXRpb24iE3JpZGVyX2F1dGhlbnRpY2F0ZWQiB3JpZGVySWQiEXJpZGVyLXZlcml0ZS0wMDAxIgJhdCIYMjAyNi0xMi0wM1QxODoyNTozNC4xMzJaewYiB291dGNvbWVvIgpodHRwU3RhdHVzSZADIgRib2R5byICb2tUIgRraW5kIg1yZXR1cm5fb3BlbmVkewJ7AnsC"
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDEw",
+   "/w9vIgNjbWRvIgRraW5kIgphcm1fc2VjcmV0Igpjb21tYW5kX2lkIh5hcm0tcnItb3JkLWFuY2llbi1yZXRvdXItcmVkaXQiCnNlY3JldEtpbmQiGXJpZGVyX3JldHVybl9jb25maXJtYXRpb24iDHNlY3JldERpZ2VzdCJAN2UyNzViMmE2NjYzYzZmMjUzZmUwNmZlYzA3ODkwYzVhMzJiZWUzM2VmYjczY2NiMGI1NTViZmFiYjcxYjdmYyICYXQiGDIwMjYtMTItMDNUMTg6MjU6MzQuMTQwWnsFIgdvdXRjb21lbyIKaHR0cFN0YXR1c0mQAyIEYm9keW8iAm9rVCIGc3RhdHVzIgVhcm1lZCIEa2luZCIZcmlkZXJfcmV0dXJuX2NvbmZpcm1hdGlvbnsDewJ7Ag=="
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDEx",
+   "/w9vIgNjbWRvIgRraW5kIgphcm1fc2VjcmV0Igpjb21tYW5kX2lkIh5hcm0tcnMtb3JkLWFuY2llbi1yZXRvdXItcmVkaXQiCnNlY3JldEtpbmQiGHNlbGxlcl9yZXR1cm5fYWNjZXB0YW5jZSIMc2VjcmV0RGlnZXN0IkAzMTIzMjBmZDY1YTQzMjcwMjgyYWM1ODk0NDQxNmNhOThjZTkyMDI4YjI1NGM3YjAyYjBjY2EwODRmOTFkNTc3IgJhdCIYMjAyNi0xMi0wM1QxODoyNTozNC4xNDdaewUiB291dGNvbWVvIgpodHRwU3RhdHVzSZADIgRib2R5byICb2tUIgZzdGF0dXMiBWFybWVkIgRraW5kIhhzZWxsZXJfcmV0dXJuX2FjY2VwdGFuY2V7A3sCewI="
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDEy",
+   "/w9vIgNjbWRvIgRraW5kIg9yZXR1cm5faGFuZG92ZXIiCmNvbW1hbmRfaWQiA2gtMSIPc2VsbGVyS2V5RGlnZXN0IkAzMTIzMjBmZDY1YTQzMjcwMjgyYWM1ODk0NDQxNmNhOThjZTkyMDI4YjI1NGM3YjAyYjBjY2EwODRmOTFkNTc3Ig5yaWRlcktleURpZ2VzdCJAN2UyNzViMmE2NjYzYzZmMjUzZmUwNmZlYzA3ODkwYzVhMzJiZWUzM2VmYjczY2NiMGI1NTViZmFiYjcxYjdmYyILYXR0cmlidXRpb24iE3JpZGVyX2F1dGhlbnRpY2F0ZWQiB3JpZGVySWQiEXJpZGVyLXZlcml0ZS0wMDAxIgJhdCIYMjAyNi0xMi0wM1QxODoyNTozNC4xNTNaewciB291dGNvbWVvIgpodHRwU3RhdHVzSZADIgRib2R5byICb2tUIgRraW5kIhRyZXR1cm5lZF90b19zdXBwbGllcnsCewJ7Ag=="
+  ],
+  [
+   "Y3VzdG9keTpjbWQ6MDAwMDAwMDAwMDEz",
+   "/w9vIgNjbWRvIgRraW5kIg9yZXR1cm5faGFuZG92ZXIiCmNvbW1hbmRfaWQiA2gtMiIPc2VsbGVyS2V5RGlnZXN0IkAzMTIzMjBmZDY1YTQzMjcwMjgyYWM1ODk0NDQxNmNhOThjZTkyMDI4YjI1NGM3YjAyYjBjY2EwODRmOTFkNTc3Ig5yaWRlcktleURpZ2VzdCJAN2UyNzViMmE2NjYzYzZmMjUzZmUwNmZlYzA3ODkwYzVhMzJiZWUzM2VmYjczY2NiMGI1NTViZmFiYjcxYjdmYyILYXR0cmlidXRpb24iE3JpZGVyX2F1dGhlbnRpY2F0ZWQiB3JpZGVySWQiEXJpZGVyLXZlcml0ZS0wMDAxIgJhdCIYMjAyNi0xMi0wM1QxODoyNTozNC4xNjFaewciB291dGNvbWVvIgpodHRwU3RhdHVzSbIGIgRib2R5byICb2tGIgZyZWFzb24iD3JldHVybl9ub3Rfb3BlbnsCewJ7Ag=="
+  ],
+  [
+   "Y3VzdG9keTpjb3Vyc2UtcmV0b3VybmVlLW91dGJveDp2MQ==",
+   "/w9vIgZzdGF0dXMiCWRlbGl2ZXJlZCIIYXR0ZW1wdHNJAiIEYm9keW8iB29yZGVySWQiF29yZC1hbmNpZW4tcmV0b3VyLXJlZGl0Igpjb21tYW5kX2lkIihjb3Vyc2UtcmV0b3VybmVlLW9yZC1hbmNpZW4tcmV0b3VyLXJlZGl0IgJhdCIYMjAyNi0xMi0wM1QxODoyNTozNC4xNTNaewN7Aw=="
+  ],
+  [
+   "Y3VzdG9keTpsZWRnZXItaGVhZDp2MQ==",
+   "/w9vIgljaGFpbkhhc2giQGEyNjk3YjIzN2Y4MzU1NzE1MmE1NDBkMWZkNDQ2YjU0M2QwODlhOWQwMWRlZmQyMDEyZTRjZGE1NDY1NTNjNGQiCWxvZ0xlbmd0aEkcIgdsb2dIYXNoIkAzODAyNTMzZmQzNGZkZGQ0NjZlYmQ4MDU0NDg3ZDBhZjI5OTAxMzUxMTg4MjBhMDJhODRlOGQ5NzczZTI3YjFlIgxsZWRnZXJMZW5ndGhJFCIKbGVkZ2VySGFzaCJAMWI0ZTFmOTIwYjllYjE3ODI3NTJlMTg5OWU0NTUxMWUyYmE5NDFhY2Y5M2MxMTg3YjMyYzE1NmE1OTAyM2E1M3sF"
+  ],
+  [
+   "Y3VzdG9keTpwYWNrYWdlLWNsYWltLWhlbGQ6djE=",
+   "/w9vIglwYWNrYWdlSWQiG3BrZy1vcmQtYW5jaWVuLXJldG91ci1yZWRpdCICYXQiGDIwMjYtMTItMDNUMTg6MjU6MzMuOTUxWnsC"
+  ],
+  [
+   "Y3VzdG9keTpyZWZ1cy1vdXRib3g6djE=",
+   "/w9vIgZzdGF0dXMiFHVuc2VuZGFibGVfbm9fY29uZmlnIghhdHRlbXB0c0kAIgVldmVudG8iBG5hbWUiE2RlbGl2ZXJ5LnJlZnVzZWQudjEiCGVudmVsb3BlbyIKY29tbWFuZF9pZCIkZG9vci1yZWZ1c2FsLW9yZC1hbmNpZW4tcmV0b3VyLXJlZGl0Ig5jb3JyZWxhdGlvbl9pZCIcY29yci1vcmQtYW5jaWVuLXJldG91ci1yZWRpdCIQYWdncmVnYXRlVmVyc2lvbkkKIgVhY3RvciISY3VzdG9keS1zZXJ2aWNlOmUxIgpzZXJ2ZXJUaW1lIhgyMDI2LTEyLTAzVDE4OjI1OjM0LjEzMloiB3ZlcnNpb24iATF7BiIHcGF5bG9hZG8iCG9yZGVyX2lkIhdvcmQtYW5jaWVuLXJldG91ci1yZWRpdCIHdGFza19pZCIcdGFzay1vcmQtYW5jaWVuLXJldG91ci1yZWRpdCIGZmFtaWx5IgZyZXR1cm4iC3JlYXNvbl9jb2RlIhRpbnN1ZmZpY2llbnRfYmFsYW5jZSILZmF1bHRfY2xhc3MiBWJ1eWVyIgxmZWVfcmV0YWluZWRUewZ7A3sD"
+  ],
+  [
+   "Y3VzdG9keTpyZXRvdXItb3V2ZXJ0LW91dGJveDp2MQ==",
+   "/w9vIgZzdGF0dXMiCWRlbGl2ZXJlZCIIYXR0ZW1wdHNJAiIEYm9keW8iB29yZGVySWQiF29yZC1hbmNpZW4tcmV0b3VyLXJlZGl0Igpjb21tYW5kX2lkIiVyZXRvdXItb3V2ZXJ0LW9yZC1hbmNpZW4tcmV0b3VyLXJlZGl0IgJhdCIYMjAyNi0xMi0wM1QxODoyNTozNC4xMzJaewN7Aw=="
+  ],
+  [
+   "Y3VzdG9keTpyZXZlaWwtZGV0ZWN0ZXVyOnYx",
+   "/w9OAMDGMNQjekI="
+  ],
+  [
+   "Y3VzdG9keTp0cmFuc2l0LW91dGJveDp2MQ==",
+   "/w9vIghlbl9yb3V0ZW8iBnN0YXR1cyIUdW5zZW5kYWJsZV9ub19jb25maWciCGF0dGVtcHRzSQAiBGJvZHlvIgdvcmRlcklkIhdvcmQtYW5jaWVuLXJldG91ci1yZWRpdCIFc3RhZ2UiCGVuX3JvdXRlIgRhc09mIhgyMDI2LTEyLTAzVDE4OjI1OjMzLjk4Nlp7A3sDIgdhcnJpdmVlbyIGc3RhdHVzIhR1bnNlbmRhYmxlX25vX2NvbmZpZyIIYXR0ZW1wdHNJACIEYm9keW8iB29yZGVySWQiF29yZC1hbmNpZW4tcmV0b3VyLXJlZGl0IgVzdGFnZSIHYXJyaXZlZSIEYXNPZiIYMjAyNi0xMi0wM1QxODoyNTozMy45OTFaewN7A3sC"
+  ],
+  [
+   "Y3VzdG9keTp0cmFuc2l0OnYx",
+   "/w9vIgpkZXBhcnRlZEF0IhgyMDI2LTEyLTAzVDE4OjI1OjMzLjk4NloiCmRlcGFydGVkQnkiEXJpZGVyLXZlcml0ZS0wMDAxIglhcnJpdmVkQXQiGDIwMjYtMTItMDNUMTg6MjU6MzMuOTkxWiIJYXJyaXZlZEJ5IhFyaWRlci12ZXJpdGUtMDAwMXsE"
+  ]
+ ]
+}
