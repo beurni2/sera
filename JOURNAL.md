@@ -3,6 +3,20 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-03 · Batch 17 on Séra (FLOTTE-BORNÉE-1) — DEPLOYED and MERGED
+
+**Founder.** His card « Release batch 17 now » (2026-12-03 08:15 UTC): push, open the pull requests and release in order, Séra's logistics first, then Shop+. The deploy waited for his approval in the `production` environment.
+
+**Deployed from the pull request head `c38d969`** (its ci green), logistics alone (custody and the rider app unchanged): logistics-deploy 53 (id 47067256768) green at 13:23 UTC: « release allowed — c38d9699243c844686e411305a96a3bb4d0534c8 is the head of an open pull request into main, and ci passed on it (newest run green) », « PROVENANCE OK — live logistics Worker is c38d9699243c844686e411305a96a3bb4d0534c8 speaking canon 3.32.0. » (it was `57234d6`).
+
+**Merge.** PR #24 merged as `00a0430` (merge commit) at 13:26 UTC, after the service was live. Main's ci 270 green on its first attempt; expo-preview 188 green (rider app unchanged). The merge commit's tree is the deployed head's.
+
+**Not checked.** The live service was not called from here; the deploy's own health poll is the evidence above.
+
+**Still open.** As named in the slice entry below.
+
+---
+
 ## 2026-12-03 · FLOTTE-BORNÉE-1 + a console test that waited too little — the fleet history and a refused order's facts are stored one row each, the course-close door fails by name, and five console checks wait for the call they read · lane S35 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** Batch 17 « you can start the next batch » (2026-12-02 23:44 UTC). Batch 11's « Only after your go » reading holds: this work stays on this machine until he answers the report.
