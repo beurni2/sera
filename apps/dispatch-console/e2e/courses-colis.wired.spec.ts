@@ -192,7 +192,7 @@ test('one article of a bag on the road, refused by the door (a rider took it bet
   await desk.locator('button.courses-confirmer').click();
 
   // …but the door answers for the bag in Boss's hands: refused, by name.
-  expect(m.appels).toEqual([expect.objectContaining({ orderId: 'ord-p2' })]);
+  await expect.poll(() => m.appels).toEqual([expect.objectContaining({ orderId: 'ord-p2' })]);
   await expect(ligne(page, 'ord-p2').locator('.courses-notice')).toHaveText("Cette course n'a pas pu être retirée.");
   // The re-read shows the truth and its right lever.
   await expect(ligne(page, 'ord-p2').locator('button.courses-retirer')).toHaveText('Retirer le colis');

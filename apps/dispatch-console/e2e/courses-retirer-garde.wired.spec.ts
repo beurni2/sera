@@ -147,7 +147,7 @@ test('« Retirer » on a cancelled course whose parcel Awa already holds: refuse
   await row.locator('button.courses-retirer').click();
   await desk.locator('button.courses-confirmer').click();
 
-  expect(m.retraits.map((a) => a['orderId'])).toEqual(['ord-annule-tenu']);
+  await expect.poll(() => m.retraits.map((a) => a['orderId'])).toEqual(['ord-annule-tenu']);
   await expect(row).toHaveCount(1);
   await expect(row.locator('.courses-notice')).toHaveText("Cette course n'a pas pu être retirée.");
   await expect(row.locator('.courses-notice + .courses-notice-aide')).toHaveText(COMMENCEE);
