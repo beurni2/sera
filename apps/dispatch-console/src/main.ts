@@ -1358,7 +1358,18 @@ if (app) {
     if (view === null) return;
     if (view.kind !== 'liste') {
       codesSection.appendChild(line('codes-state', t(view.message)));
-      if (view.kind === 'failed') codesSection.appendChild(line('codes-hint', t('codes.echec_aide')));
+      if (view.kind === 'failed') {
+        codesSection.appendChild(line('codes-hint', t('codes.echec_aide')));
+        // The way back is on the desk, as on the other desks — a page reload
+        // would also forget his key.
+        const relire = document.createElement('button');
+        relire.className = 'reprog-relire codes-relire';
+        relire.textContent = t('reprog.relire');
+        relire.addEventListener('click', () => {
+          void refreshCodes();
+        });
+        codesSection.appendChild(relire);
+      }
       if (view.kind === 'empty') codesSection.appendChild(line('codes-hint', t('codes.vide_aide')));
     } else {
       for (const r of view.riders) {

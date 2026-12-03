@@ -64,7 +64,7 @@ export function buildSandboxWorld(nowIso: string) {
           location: {
             pin: { lat: 12.3714, lng: -1.5197 },
             zone: 'Gounghin',
-            landmark: 'Face à la pharmacie du marché',
+            landmark: 'Face à la pharmacie du marché (démo)',
             directions: 'Deuxième porte bleue après le kiosque',
             maskedRelay: 'relay-e1',
           },
@@ -76,7 +76,7 @@ export function buildSandboxWorld(nowIso: string) {
     nowIso,
   );
   const registry = new RiderRegistry();
-  registry.register({ riderId: 'rider-issa', displayName: 'Issa', phoneAlias: 'alias-77', certified: true });
+  registry.register({ riderId: 'rider-issa', displayName: 'Issa O. (démo)', phoneAlias: 'alias-77', certified: true });
   registry.acknowledgePrivacyNotice('rider-issa', PRIVACY_NOTICE_VERSION, nowIso);
   registry.startShift('rider-issa', nowIso, 'server_confirmed');
   const witness = new GrantedLeaseWitness();
@@ -89,5 +89,5 @@ export function buildSandboxWorld(nowIso: string) {
     book,
     reschedules: new RescheduleBook(queue),
   });
-  return { queue, book, dispatch, registry, riders: [{ riderId: 'rider-issa', displayName: 'Issa' }] };
+  return { queue, book, dispatch, registry, riders: [{ riderId: 'rider-issa', displayName: 'Issa O. (démo)' }] };
 }
