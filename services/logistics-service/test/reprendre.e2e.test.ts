@@ -763,7 +763,8 @@ describe('the rules that stay as they were', () => {
     expect(ouvert.json, JSON.stringify(ouvert.json)).toMatchObject({ ok: true, kind: 'return_opened' });
     const codeRetour = (await attendre(() => vue(hold, code), (a) => typeof a?.['codeRetour'] === 'string', 'the return never reached the rider'))!['codeRetour'] as string;
     expect(await intake(hold, '/intake/retour/verify', { command_id: 'sv-rendue', orderId: O, code: codeRetour })).toEqual({ ok: true, verdict: 'confirme', orderIds: [O] });
-    const codeFournisseur = (await vue(hold, code))!['codeRetourFournisseur'] as string;
+    // The supplier's key is released only once both keys are armed on custody.
+    const codeFournisseur = (await attendre(() => vue(hold, code), (a) => typeof a?.['codeRetourFournisseur'] === 'string', 'the supplier key never reached the rider'))!['codeRetourFournisseur'] as string;
     const remis = await attendre(
       () => porteCoursier(hold, '/rider/return/handover', code, { orderId: O, command_id: `ho-rendue-${Date.now()}`, sellerKey: codeFournisseur, riderKey: codeRetour, at: T_PLUS_16 }),
       (r) => r.status === 200,

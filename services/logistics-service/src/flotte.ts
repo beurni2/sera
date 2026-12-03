@@ -261,8 +261,11 @@ export interface Utilisation {
   readonly parMoto: readonly { vehicleId: string; label: string; livrees: number; retournees: number }[];
 }
 
+/** The yardstick's window, in days: the desk's figures and the rows it reads. */
+const FENETRE_JOURS = 14;
+
 /** Deliveries per moto per day over the window (§7.2's own yardstick), derived. */
-export function utilisation(snap: FlotteSnapshot, now: string, windowDays = 14): Utilisation {
+export function utilisation(snap: FlotteSnapshot, now: string, windowDays = FENETRE_JOURS): Utilisation {
   const sinceMs = Date.parse(now) - windowDays * 86_400_000;
   const since = new Date(sinceMs).toISOString();
   const inWindow = snap.courses.filter((c) => Date.parse(c.at) >= sinceMs && Date.parse(c.at) <= Date.parse(now));
@@ -304,4 +307,112 @@ export function documentsDus(snap: FlotteSnapshot, now: string, withinDays = 30)
     }
   }
   return out.sort((a, b) => (a.expiresAt < b.expiresAt ? -1 : 1));
+}
+
+/**
+ * ═══ FLOTTE-BORNÉE-1 — THE HISTORY IS STORED ONE ROW PER ITEM ═══
+ *
+ * The book's hot value keeps what every act reads whole — the motos and the
+ * founder's hypotheses — plus, per rider, where his open shift is, and how
+ * many lines, shifts and courses were ever written. Every line, shift and
+ * closed course is its own stored row, keyed so its readers read a bounded
+ * range or one key: lines and shifts in the order they were written, courses
+ * by the instant they closed (the yardstick's window is one range), and the
+ * two guards — a command replayed, a course counted twice — by one key built
+ * from the hash of the id, never a set that grows in the hot value. The rules
+ * above are unchanged: each act hands them exactly the rows they read.
+ */
+export interface FlotteChaude {
+  readonly motos: Readonly<Record<string, Motorcycle>>;
+  readonly hypotheses: CostHypothesesSet | null;
+  /** riderId → the row of his open shift. */
+  readonly ouverts: Readonly<Record<string, number>>;
+  /** How many rows of each were ever written: the next one's rank. */
+  readonly compteurs: { readonly entrees: number; readonly quarts: number; readonly courses: number };
+}
+
+export const FLOTTE_CHAUDE_VIDE: FlotteChaude = { motos: {}, hypotheses: null, ouverts: {}, compteurs: { entrees: 0, quarts: 0, courses: 0 } };
+
+/** A command already applied: what it produced, and the line it wrote if it wrote one. */
+export interface RejeuFlotte {
+  readonly commandId: string;
+  readonly id: string;
+  readonly entree?: string;
+}
+
+export const PREFIXE_ENTREE = 'flotte-entree:v1:';
+export const PREFIXE_QUART = 'flotte-quart:v1:';
+export const PREFIXE_COURSE = 'flotte-course:v1:';
+
+/** Ten digits: a rank sorts as a number among every rank a book will reach. */
+const rang10 = (rang: number): string => String(rang).padStart(10, '0');
+
+export const cleEntree = (rang: number): string => `${PREFIXE_ENTREE}${rang10(rang)}`;
+export const cleQuart = (rang: number): string => `${PREFIXE_QUART}${rang10(rang)}`;
+/** The instant in one writing whatever form it came in (an offset, no milliseconds), then the rank: a tie keeps the order written. */
+export const cleCourse = (at: string, rang: number): string => `${PREFIXE_COURSE}${new Date(Date.parse(at)).toISOString()}:${rang10(rang)}`;
+export const cleCourseVue = (kind: CourseLog['kind'], empreinteOrderId: string): string => `flotte-course-vue:v1:${kind}:${empreinteOrderId}`;
+export const cleRejeu = (empreinteCommandId: string): string => `flotte-rejeu:v1:${empreinteCommandId}`;
+
+/**
+ * The rows `utilisation` counts for `now`: from the window's start, included,
+ * to `now`, included (`;` sorts right after the `:` before a rank). An
+ * instant past year 9999 or before year 0 is written with a sign and sorts
+ * outside every window, as `utilisation` already leaves it out.
+ */
+export function bornesFenetre(now: string, windowDays = FENETRE_JOURS): { start: string; end: string } {
+  const nowMs = Date.parse(now);
+  return {
+    start: `${PREFIXE_COURSE}${new Date(nowMs - windowDays * 86_400_000).toISOString()}`,
+    end: `${PREFIXE_COURSE}${new Date(nowMs).toISOString()};`,
+  };
+}
+
+/** A book stored before its history had rows of its own: the history is still inside. */
+export function estAncienne(stored: unknown): stored is FlotteSnapshot {
+  return typeof stored === 'object' && stored !== null && Array.isArray((stored as { courses?: unknown }).courses);
+}
+
+/**
+ * A book in the old shape, split: its hot value, and every row in the order
+ * the move writes them (lines, shifts, each course then its guard, replays).
+ * The same book always splits the same way, so a move that stopped half-way
+ * writes the same rows again. `empreinte` is the hash the guards' keys use.
+ */
+export function scinderAncienne(f: FlotteSnapshot, empreinte: (id: string) => string): { chaude: FlotteChaude; lignes: [string, unknown][] } {
+  const ouverts: Record<string, number> = {};
+  f.shifts.forEach((s, rang) => {
+    // The first open one: the row `closeShift` and `logCourse` read.
+    if (s.endedAt === null && ouverts[s.riderId] === undefined) ouverts[s.riderId] = rang;
+  });
+  const lignes: [string, unknown][] = [
+    ...f.entries.map((e, rang): [string, unknown] => [cleEntree(rang), e]),
+    ...f.shifts.map((s, rang): [string, unknown] => [cleQuart(rang), s]),
+    ...f.courses.flatMap((c, rang): [string, unknown][] => [
+      [cleCourse(c.at, rang), c],
+      [cleCourseVue(c.kind, empreinte(c.orderId)), cleCourse(c.at, rang)],
+    ]),
+    ...Object.entries(f.replays).map(([commandId, id]): [string, unknown] => {
+      const rang = f.entries.findIndex((e) => e.entryId === id);
+      const rejeu: RejeuFlotte = rang < 0 ? { commandId, id } : { commandId, id, entree: cleEntree(rang) };
+      return [cleRejeu(empreinte(commandId)), rejeu];
+    }),
+  ];
+  return {
+    chaude: { motos: f.motos, hypotheses: f.hypotheses, ouverts, compteurs: { entrees: f.entries.length, quarts: f.shifts.length, courses: f.courses.length } },
+    lignes,
+  };
+}
+
+/**
+ * The move's writes, in the order they are made: the rows, at most 128 keys a
+ * write (storage's own bound), then the hot value alone. The hot value goes
+ * last: until it is stored, the next load still finds the old book and moves
+ * it again, so a move cut short loses nothing.
+ */
+export function ecrituresDuDeplacement(cleChaude: string, chaude: FlotteChaude, lignes: readonly [string, unknown][]): Record<string, unknown>[] {
+  const ecritures: Record<string, unknown>[] = [];
+  for (let k = 0; k < lignes.length; k += 128) ecritures.push(Object.fromEntries(lignes.slice(k, k + 128)));
+  ecritures.push({ [cleChaude]: chaude });
+  return ecritures;
 }

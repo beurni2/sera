@@ -57,18 +57,35 @@ import {
 } from '../src/route-manifest.js';
 import { deliveryCostRange, parseHypotheses } from '../src/delivery-cost.js';
 import {
+  FLOTTE_CHAUDE_VIDE,
   FLOTTE_VIDE,
+  PREFIXE_ENTREE,
+  PREFIXE_QUART,
   addEntry,
+  bornesFenetre,
+  cleCourse,
+  cleCourseVue,
+  cleEntree,
+  cleQuart,
+  cleRejeu,
   closeShift,
   confierMoto,
   declareMoto,
   documentsDus,
+  ecrituresDuDeplacement,
+  estAncienne,
   logCourse,
   openShift,
+  scinderAncienne,
   utilisation,
+  type CourseLog,
   type EntryKind,
+  type FleetEntry,
+  type FlotteChaude,
   type FlotteSnapshot,
   type MotoStatus,
+  type RejeuFlotte,
+  type ShiftRecord,
 } from '../src/flotte.js';
 import {
   acknowledge as sosAcknowledge,
@@ -864,8 +881,8 @@ export class LogisticsDO {
   private custodyFacts: Record<string, CustodianFact> = {};
   /** SE3.2 — riderId → the dispatcher's pending end-shift exception. */
   private finDeService: Record<string, FinDeServiceRow> = {};
-  /** FLOTTE-1 — the fleet book. */
-  private flotte: FlotteSnapshot = FLOTTE_VIDE;
+  /** FLOTTE-1 — the fleet book's hot value; its history is one stored row per item (FLOTTE-BORNÉE-1). */
+  private flotte: FlotteChaude = FLOTTE_CHAUDE_VIDE;
   /** COLIS-FOURNISSEUR-1 — orderId → its package, as its funding fact said. */
   private colisDe: Record<string, ColisMembership> = {};
   /** COLIS-FOURNISSEUR-1 — assignmentId → the package that course carries. */
@@ -1137,7 +1154,7 @@ export class LogisticsDO {
       return Response.json({ ok: true, status: 'aucune_course' });
     }
     colis.reglement[orderId] = kind;
-    this.flotte = logCourse(this.flotte, { orderId, riderId: record.riderId, kind, at });
+    await this.compterCourse({ orderId, riderId: record.riderId, kind, at });
     if (!colisRegle(colis.orderIds, colis.reglement)) {
       await this.persist();
       return Response.json({
@@ -1189,7 +1206,8 @@ export class LogisticsDO {
     this.retourDecide = (stored.get(SNAP_RETOUR_DECIDE) as Record<string, { orderId: string; decideAt: string }> | undefined) ?? {};
     this.custodyFacts = (stored.get(SNAP_CUSTODY_FACTS) as Record<string, CustodianFact> | undefined) ?? {};
     this.finDeService = (stored.get(SNAP_FIN_DE_SERVICE) as Record<string, FinDeServiceRow> | undefined) ?? {};
-    this.flotte = (stored.get(SNAP_FLOTTE) as FlotteSnapshot | undefined) ?? FLOTTE_VIDE;
+    const flotte = stored.get(SNAP_FLOTTE);
+    this.flotte = estAncienne(flotte) ? await this.sortirHistorique(flotte) : ((flotte as FlotteChaude | undefined) ?? FLOTTE_CHAUDE_VIDE);
     this.queue = new ReadyQueue(this.projections());
     const queueSnap = stored.get(SNAP_QUEUE) as ReadyQueueSnapshot | undefined;
     if (queueSnap !== undefined) this.queue.restore(queueSnap);
@@ -1298,6 +1316,102 @@ export class LogisticsDO {
   }
 
   /**
+   * FLOTTE-BORNÉE-1 — a book stored while its history was still inside the
+   * hot value moves out ONCE, on the load that finds it: every row first, in
+   * writes of at most the storage's 128 keys, in the order they were written,
+   * and the shrunk hot value LAST. A move stopped before its last write
+   * leaves the old hot value in place, so the next load moves again, writing
+   * the same rows under the same keys: nothing lost, nothing doubled.
+   */
+  private async sortirHistorique(ancienne: FlotteSnapshot): Promise<FlotteChaude> {
+    const ids = [...new Set([...ancienne.courses.map((c) => c.orderId), ...Object.keys(ancienne.replays)])];
+    const empreintes = new Map(await Promise.all(ids.map(async (id) => [id, await sha256Hex(id)] as const)));
+    const { chaude, lignes } = scinderAncienne(ancienne, (id) => empreintes.get(id)!);
+    for (const ecriture of ecrituresDuDeplacement(SNAP_FLOTTE, chaude, lignes)) await this.state.storage.put(ecriture);
+    return chaude;
+  }
+
+  /** One fleet row, as this request may already have written it. */
+  private async ligneFlotte<T>(key: string): Promise<T | undefined> {
+    return (this.aEcrire[key] as T | undefined) ?? (await this.state.storage.get<T>(key));
+  }
+
+  /** The book as the fleet rules read it: the hot value, and only the rows the act at hand reads. */
+  private vueFlotte(lignes: Partial<Pick<FlotteSnapshot, 'entries' | 'shifts' | 'courses' | 'replays'>> = {}): FlotteSnapshot {
+    return { ...FLOTTE_VIDE, motos: this.flotte.motos, hypotheses: this.flotte.hypotheses, ...lignes };
+  }
+
+  /** The rider's open shift, if he has one. */
+  private async quartOuvert(riderId: string): Promise<ShiftRecord[]> {
+    const rang = this.flotte.ouverts[riderId];
+    const ligne = rang === undefined ? undefined : await this.ligneFlotte<ShiftRecord>(cleQuart(rang));
+    return ligne === undefined ? [] : [ligne];
+  }
+
+  /** What a fleet command already produced, under its own key. */
+  private async rejeuFlotte(cle: string, commandId: string): Promise<{ replays: Record<string, string>; entries: FleetEntry[] }> {
+    const rejeu = await this.ligneFlotte<RejeuFlotte>(cle);
+    if (rejeu === undefined) return { replays: {}, entries: [] };
+    const entree = rejeu.entree === undefined ? undefined : await this.ligneFlotte<FleetEntry>(rejeu.entree);
+    return { replays: { [commandId]: rejeu.id }, entries: entree === undefined ? [] : [entree] };
+  }
+
+  /** FLOTTE-1 — a closed course counted once, on the moto the rider had: its row and its guard go in this request's save. */
+  private async compterCourse(args: { orderId: string; riderId: string; kind: CourseLog['kind']; at: string }): Promise<void> {
+    const garde = cleCourseVue(args.kind, await sha256Hex(args.orderId));
+    const cle = await this.ligneFlotte<string>(garde);
+    const deja = cle === undefined ? undefined : await this.ligneFlotte<CourseLog>(cle);
+    const courses = deja === undefined ? [] : [deja];
+    const apres = logCourse(this.vueFlotte({ courses, shifts: await this.quartOuvert(args.riderId) }), args);
+    const neuve = apres.courses[courses.length];
+    if (neuve === undefined) return;
+    const rang = this.flotte.compteurs.courses;
+    this.aEcrire[cleCourse(neuve.at, rang)] = neuve;
+    this.aEcrire[garde] = cleCourse(neuve.at, rang);
+    this.flotte = { ...this.flotte, compteurs: { ...this.flotte.compteurs, courses: rang + 1 } };
+  }
+
+  /**
+   * FLOTTE-BORNÉE-1 — A REFUSED ORDER LEAVES THE HOT FACTS. A cancel for an
+   * order no task, no course, no package course and no custody word or row
+   * holds moves its facts, in this request's save, to its own record — the
+   * record a closed course's facts live in, so every later fact is answered
+   * there by the same rules. A package leaves whole, once every one of its
+   * orders is cancelled and none is held; until then it stays hot, whole.
+   */
+  private rangerRefusee(orderId: string, now: string): void {
+    const membres = this.colisDe[orderId]?.orderIds ?? [orderId];
+    const taches = this.queue.snapshot().tasks;
+    const affectations = this.book.snapshot().assignments;
+    const libre = (id: string): boolean =>
+      this.fundingFacts[id]?.status === 'cancelled' &&
+      !taches.some(([, q]) => q.orderId === id) &&
+      !affectations.some(([, r]) => this.ordresDeCourse(r).includes(id)) &&
+      !Object.values(this.colisCourses).some((c) => c.orderIds.includes(id)) &&
+      this.custodyOutbox[id] === undefined &&
+      this.custodyFacts[id] === undefined;
+    if (!membres.every(libre)) return;
+    // Another order's package may name a member its own facts never named: moving it would leave that package incomplete.
+    if (Object.entries(this.colisDe).some(([id, c]) => !membres.includes(id) && c.orderIds.some((m) => membres.includes(m)))) return;
+    for (const id of membres) {
+      this.aEcrire[`${COURSE_PREFIX}${id}`] = {
+        orderId: id,
+        closedAt: now,
+        assignments: [], bookCommands: [], tasks: [], queueCommandIds: [], leases: [], leaseVersions: {}, leaseCommands: [], briefs: {}, ramassage: {}, codesVerification: {}, colisCourses: {}, retours: {}, retourDecide: {}, reprogrammations: {},
+        ...this.prendreFaits(id),
+      } satisfies CourseArchive;
+    }
+  }
+
+  /** The record a refused order's facts moved to — one no course ever filled — while no fact of it is hot. */
+  private async refuseeRangee(orderId: string): Promise<CourseArchive | undefined> {
+    if (this.fundingFacts[orderId] !== undefined) return undefined;
+    const fermee = await this.archiveDe(orderId);
+    const rangee = fermee !== undefined && fermee.tete === undefined && fermee.assignments.length === 0 && fermee.funding?.status === 'cancelled';
+    return rangee ? fermee : undefined;
+  }
+
+  /**
    * The move itself, run ONLY on the first close of a course by custody's own
    * word (course-livrée, course-retournée, or the last article of a package on
    * either) — so a producer row still short of `done` moves too: custody's
@@ -1360,6 +1474,8 @@ export class LogisticsDO {
     if (typeof taskId?.['id'] !== 'string') return null;
     const archive = await this.archiveParPointeur(POINTEUR_TACHE, taskId['id']);
     if (archive === undefined) return null;
+    // A refused order's record closed no course: the queue answers it, as it did while its facts were hot.
+    if ((await this.refuseeRangee(archive.orderId)) !== undefined) return null;
     const refus = (reason: string) => Response.json({ ok: false, admitted: false, reason }, { status: 422 });
     const parsed = PlatformEventSchema.safeParse(body);
     if (!parsed.success) return refus('not_a_platform_event');
@@ -2134,7 +2250,10 @@ export class LogisticsDO {
       if (ferme !== null) return ferme;
       const outcome = this.queue.onTaskReady(body, now);
       if (!outcome.admitted) {
-        return Response.json({ ok: false, admitted: false, reason: outcome.reason }, { status: 422 });
+        // The gate finds no hot fact for a refused order whose facts moved: its record says « cancelled », as the fact did.
+        const tache = ((body as Record<string, unknown>)['payload'] as Record<string, unknown> | undefined)?.['task'] as Record<string, unknown> | undefined;
+        const annulee = outcome.reason === 'funding_projection_stale' && typeof tache?.['orderId'] === 'string' && (await this.refuseeRangee(tache['orderId'])) !== undefined;
+        return Response.json({ ok: false, admitted: false, reason: annulee ? 'order_cancelled' : outcome.reason }, { status: 422 });
       }
       if (!outcome.duplicate) this.aEcrire[`${POINTEUR_TACHE}${outcome.task.id}`] = outcome.task.orderId;
       return Response.json({ ok: true, admitted: true, duplicate: outcome.duplicate, taskId: outcome.task.id });
@@ -2232,6 +2351,7 @@ export class LogisticsDO {
           if (outcome.ok && !outcome.duplicate) this.archiverCourse(outcome.assignment, now);
         }
       }
+      if (status === 'cancelled') this.rangerRefusee(orderId, now);
       return Response.json({ ok: true, orderId, applied: true });
     }
     if (request.method === 'POST' && pathname === '/intake/readiness') {
@@ -2529,13 +2649,20 @@ export class LogisticsDO {
      * payroll line or a release gate — those are SE-I09's bound and SE7.3.
      */
     if (request.method === 'GET' && pathname === '/ops/flotte') {
-      const f = this.flotte;
+      // FLOTTE-BORNÉE-1 — the last 200 lines, the last 50 shifts, and the courses of the window: three bounded reads.
+      const fenetre = bornesFenetre(now);
+      const [entrees, quarts, courses] = await Promise.all([
+        this.state.storage.list<FleetEntry>({ prefix: PREFIXE_ENTREE, reverse: true, limit: 200 }),
+        this.state.storage.list<ShiftRecord>({ prefix: PREFIXE_QUART, reverse: true, limit: 50 }),
+        this.state.storage.list<CourseLog>({ start: fenetre.start, end: fenetre.end }),
+      ]);
+      const f = this.vueFlotte({ courses: [...courses.values()] });
       return Response.json({
         ok: true,
         motos: Object.values(f.motos).sort((a, b) => (a.label < b.label ? -1 : 1)),
-        entries: f.entries.slice(-200).reverse(),
-        shifts: f.shifts.slice(-50).reverse(),
-        coursesCount: f.courses.length,
+        entries: [...entrees.values()],
+        shifts: [...quarts.values()],
+        coursesCount: this.flotte.compteurs.courses,
         hypotheses: f.hypotheses,
         utilisation: utilisation(f, now),
         documentsDus: documentsDus(f, now),
@@ -2552,10 +2679,12 @@ export class LogisticsDO {
       ) {
         return malformed();
       }
+      const commandId = (body['command_id'] as string).trim();
+      const cleRejouee = cleRejeu(await sha256Hex(commandId));
       const r = declareMoto(
-        this.flotte,
+        this.vueFlotte(await this.rejeuFlotte(cleRejouee, commandId)),
         {
-          commandId: (body['command_id'] as string).trim(),
+          commandId,
           ...(body['vehicleId'] !== undefined ? { vehicleId: (body['vehicleId'] as string).trim() } : {}),
           label: body['label'] as string,
           fleetTranche: body['fleetTranche'] as number,
@@ -2566,18 +2695,23 @@ export class LogisticsDO {
         () => `moto-${crypto.randomUUID()}`,
       );
       if (!r.ok) return Response.json({ ok: false, reason: r.reason }, { status: r.reason === 'unknown_vehicle' ? 404 : 400 });
-      this.flotte = r.snap;
-      await this.state.storage.put(SNAP_FLOTTE, this.flotte);
+      // Stored by the save after every write, so a refused one is named like any other door's.
+      if (!r.replayed) {
+        this.aEcrire[cleRejouee] = { commandId, id: r.moto.vehicleId } satisfies RejeuFlotte;
+        this.flotte = { ...this.flotte, motos: r.snap.motos };
+      }
       return Response.json({ ok: true, status: r.replayed ? 'deja_declaree' : 'declaree', moto: r.moto });
     }
     if (request.method === 'POST' && pathname === '/ops/flotte/moto/entree') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
       if (body === null || !isStr(body['command_id']) || !isStr(body['vehicleId']) || !isStr(body['kind'])) return malformed();
       const doc = body['doc'] as Record<string, unknown> | undefined;
+      const commandId = (body['command_id'] as string).trim();
+      const cleRejouee = cleRejeu(await sha256Hex(commandId));
       const r = addEntry(
-        this.flotte,
+        this.vueFlotte(await this.rejeuFlotte(cleRejouee, commandId)),
         {
-          commandId: (body['command_id'] as string).trim(),
+          commandId,
           vehicleId: (body['vehicleId'] as string).trim(),
           kind: body['kind'] as EntryKind,
           ...(body['at'] !== undefined ? { at: body['at'] as string } : {}),
@@ -2594,8 +2728,12 @@ export class LogisticsDO {
         const status = r.reason === 'unknown_vehicle' ? 404 : r.reason === 'odometer_goes_backwards' ? 409 : 400;
         return Response.json({ ok: false, reason: r.reason }, { status });
       }
-      this.flotte = r.snap;
-      await this.state.storage.put(SNAP_FLOTTE, this.flotte);
+      if (!r.replayed) {
+        const rang = this.flotte.compteurs.entrees;
+        this.aEcrire[cleEntree(rang)] = r.entry;
+        this.aEcrire[cleRejouee] = { commandId, id: r.entry.entryId, entree: cleEntree(rang) } satisfies RejeuFlotte;
+        this.flotte = { ...this.flotte, motos: r.snap.motos, compteurs: { ...this.flotte.compteurs, entrees: rang + 1 } };
+      }
       return Response.json({ ok: true, status: r.replayed ? 'deja_notee' : 'notee', entry: r.entry, moto: this.flotte.motos[r.entry.vehicleId] });
     }
     if (request.method === 'POST' && pathname === '/ops/flotte/moto/confier') {
@@ -2603,10 +2741,9 @@ export class LogisticsDO {
       if (body === null || !isStr(body['command_id']) || !isStr(body['vehicleId']) || (body['riderId'] !== null && !isStr(body['riderId']))) return malformed();
       const riderId = body['riderId'] === null ? null : (body['riderId'] as string).trim();
       if (riderId !== null && this.registry.rider(riderId) === undefined) return Response.json({ ok: false, reason: 'unknown_rider' }, { status: 404 });
-      const r = confierMoto(this.flotte, (body['vehicleId'] as string).trim(), riderId);
+      const r = confierMoto(this.vueFlotte(), (body['vehicleId'] as string).trim(), riderId);
       if (!r.ok) return Response.json({ ok: false, reason: r.reason }, { status: 404 });
-      this.flotte = r.snap;
-      await this.state.storage.put(SNAP_FLOTTE, this.flotte);
+      this.flotte = { ...this.flotte, motos: r.snap.motos };
       return Response.json({ ok: true, status: riderId === null ? 'reprise' : 'confiee', moto: this.flotte.motos[(body['vehicleId'] as string).trim()] });
     }
     if (request.method === 'POST' && pathname === '/ops/flotte/hypotheses') {
@@ -2615,7 +2752,6 @@ export class LogisticsDO {
       const parsed = parseHypotheses(body['hypotheses']);
       if (parsed === null) return Response.json({ ok: false, reason: 'hypotheses_malformees' }, { status: 400 });
       this.flotte = { ...this.flotte, hypotheses: parsed };
-      await this.state.storage.put(SNAP_FLOTTE, this.flotte);
       return Response.json({ ok: true, status: 'enregistrees', hypotheses: parsed });
     }
     if (request.method === 'GET' && pathname === '/ops/flotte/cout') {
@@ -3124,6 +3260,8 @@ export class LogisticsDO {
         // keeps a carried package on its rider's manifest after the board forgot
         // the course (« BOARD YES, CUSTODY NO »).
         await this.readCustodian(orderId, now);
+        // One current custodian: a courier's word stays with the forgotten order; any other word would only keep it hot.
+        if (this.custodyFacts[orderId]?.custodian?.startsWith('courier:') !== true) delete this.custodyFacts[orderId];
         for (const taskId of swept.taskIds) {
           if (this.briefs[taskId] === undefined) continue;
           delete this.briefs[taskId];
@@ -3315,7 +3453,9 @@ export class LogisticsDO {
        * the rider is never briefed with an article he will not carry.
        */
       const articlesRaw = body['articles'];
-      const articlesLus = lireArticles(articlesRaw, this.colisDe[orderId]?.orderIds ?? duColis);
+      // A refused package's membership moved with its facts: its record still names every article.
+      const rangee = await this.refuseeRangee(orderId);
+      const articlesLus = lireArticles(articlesRaw, this.colisDe[orderId]?.orderIds ?? rangee?.colis?.orderIds ?? duColis);
       if (articlesLus === 'malformed') {
         return Response.json({ ok: false, reason: 'articles_malformed' }, { status: 400 });
       }
@@ -3423,7 +3563,9 @@ export class LogisticsDO {
       if (!outcome.admitted) {
         // The gate refused the FOUNDER, and says why — an unfunded or
         // unprepared order cannot be dispatched by hand any more than by wire.
-        return Response.json({ ok: false, admitted: false, reason: outcome.reason }, { status: 422 });
+        // A refused order whose facts moved is still « cancelled », as its record says.
+        const reason = outcome.reason === 'funding_projection_stale' && rangee !== undefined ? 'order_cancelled' : outcome.reason;
+        return Response.json({ ok: false, admitted: false, reason }, { status: 422 });
       }
       if (!outcome.duplicate) this.aEcrire[`${POINTEUR_TACHE}${outcome.task.id}`] = outcome.task.orderId;
       // COURSE-BRIEF filed against the ADMITTED task's own id — never the one
@@ -3702,8 +3844,8 @@ export class LogisticsDO {
       // FLOTTE-1 — the delivery is counted the instant custody's wire closes
       // the course, on the moto the rider had; the redelivery counts nothing.
       if (!outcome.duplicate) {
-        this.flotte = logCourse(this.flotte, { orderId: outcome.assignment.orderId, riderId: outcome.assignment.riderId, kind: 'livree', at: body['at'] as string });
-        await this.state.storage.put(SNAP_FLOTTE, this.flotte);
+        // In the save after the route, with the course's record: a refused save stores neither.
+        await this.compterCourse({ orderId: outcome.assignment.orderId, riderId: outcome.assignment.riderId, kind: 'livree', at: body['at'] as string });
         this.archiverCourse(outcome.assignment, body['at'] as string);
       }
       return Response.json({
@@ -3833,7 +3975,7 @@ export class LogisticsDO {
       // FLOTTE-1 — a return is a closed course too, counted once against the
       // failed-delivery rate the §7.2 gate will read (SE7.3).
       if (!outcome.duplicate) {
-        this.flotte = logCourse(this.flotte, { orderId: outcome.assignment.orderId, riderId: outcome.assignment.riderId, kind: 'retournee', at: body['at'] as string });
+        await this.compterCourse({ orderId: outcome.assignment.orderId, riderId: outcome.assignment.riderId, kind: 'retournee', at: body['at'] as string });
         this.archiverCourse(outcome.assignment, body['at'] as string);
       }
       await this.persist();
@@ -4517,7 +4659,13 @@ export class LogisticsDO {
         const outcome = this.registry.startShift(riderId, now, 'server_confirmed');
         if (outcome.ok) {
           // FLOTTE-1 — the shift record opens on the moto he holds.
-          this.flotte = openShift(this.flotte, riderId, now, () => `shift-${crypto.randomUUID()}`);
+          const ouvert = await this.quartOuvert(riderId);
+          const neuf = openShift(this.vueFlotte({ shifts: ouvert }), riderId, now, () => `shift-${crypto.randomUUID()}`).shifts[ouvert.length];
+          if (neuf !== undefined) {
+            const rang = this.flotte.compteurs.quarts;
+            this.aEcrire[cleQuart(rang)] = neuf;
+            this.flotte = { ...this.flotte, ouverts: { ...this.flotte.ouverts, [riderId]: rang }, compteurs: { ...this.flotte.compteurs, quarts: rang + 1 } };
+          }
           await this.persist();
         }
         return this.shiftResponse(outcome);
@@ -4569,7 +4717,13 @@ export class LogisticsDO {
         // or moot (nothing carried any more): a row never outlives the shift.
         if (outcome.ok) delete this.finDeService[riderId];
         // FLOTTE-1 — the shift record closes with the registry's word.
-        if (outcome.ok) this.flotte = closeShift(this.flotte, riderId, now);
+        const rang = this.flotte.ouverts[riderId];
+        if (outcome.ok && rang !== undefined) {
+          const ouvert = await this.quartOuvert(riderId);
+          this.aEcrire[cleQuart(rang)] = closeShift(this.vueFlotte({ shifts: ouvert }), riderId, now).shifts[0];
+          const { [riderId]: _ferme, ...ouverts } = this.flotte.ouverts;
+          this.flotte = { ...this.flotte, ouverts };
+        }
         await this.persist();
         return this.shiftResponse(outcome);
       }

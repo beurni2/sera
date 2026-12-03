@@ -282,13 +282,10 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
 
     for (const [key, bytes] of Object.entries(apres)) expect(bytes, key).toBeLessThan(BORNE);
     // Bounded by active work: between course 10 and course N every hot value
-    // stays where it was, give or take a counter's digits — except the fleet
-    // log, which is the fleet yardstick's own history (one row per course,
-    // ~94 bytes) and is pinned at that rate here so it cannot quietly worsen.
-    const enPlus = COURSES - REPERE;
+    // stays where it was, give or take a counter's digits — the fleet book's
+    // too, whose history is stored one row per item.
     for (const [key, bytes] of Object.entries(apres)) {
-      const permis = key === 'snap:flotte:v1' ? 110 * enPlus : 256;
-      expect(bytes - (repere[key] ?? 0), key).toBeLessThanOrEqual(permis);
+      expect(bytes - (repere[key] ?? 0), key).toBeLessThanOrEqual(256);
     }
 
     // The history is KEPT, per order, in storage — never deleted.
@@ -464,9 +461,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     expect((await livrer(d, ids[9]!, ids[9]!))['status']).toBe('livree');
     const cles = [...stored(dir).keys()];
     expect(cles.filter((k) => k.startsWith('course:v1:')).sort()).toEqual(ids.map((id) => `course:v1:${id}`).sort());
-    // The fleet log is the fleet yardstick's own per-course history, kept by
-    // design and bounded by its own follow-on, not by this move.
-    for (const key of cles.filter((k) => k.startsWith('snap:') && k !== 'snap:flotte:v1')) {
+    for (const key of cles.filter((k) => k.startsWith('snap:'))) {
       const chaud = JSON.stringify(lu(dir, key));
       expect(chaud, key).not.toContain(assignmentId);
       for (const id of ids) expect(chaud, key).not.toContain(id);
