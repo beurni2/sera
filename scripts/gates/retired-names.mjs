@@ -42,18 +42,20 @@ export const PATTERNS = [
      JavaScript `\s` already covers the tab and the raw no-break spaces U+00A0
      and U+202F), or the same space written as an escape (\u00a0, \u202f,
      \u0020, \xa0, \x20) the way catalogs and source write it, or a line
-     break or tab written as an escape (\n, \r, \t: the words still stand
-     side by side on the screen), or as an HTML
-     entity (&nbsp;, &#160;, &#xA0;, &#8239;, &#x202F;). Before the first word
+     break or tab written as an escape (\n, \r, \t, \u000a, \u000d,
+     \u0009: the words still stand side by side on the screen), or as an HTML
+     entity (&nbsp;, &#160;, &#32;, &#x20;, &#xA0;, &#8239;, &#x202F;), or the
+     way source code wraps a label: a JSX space ({' '}, {" "}), a string closed
+     and continued (' + '), or a tag between the words (<strong>). Before the first word
      comes no letter, or an escape that ends in a letter (\n, \r, \t, \u202f):
      its last character belongs to the escape, not to a word. */
   /* A capital B is the brand; « ma boutique » with a small b is ordinary
      French and stays legal. */
-  { name: 'retired brand, words (Ma Boutique)', regex: /(?:(?<![A-Za-zÀ-ÿ])|(?<=\\[nrt]|\\u202[fF]))[Mm][Aa](?:\s|\\[nrt]|\\u(?:00[aA]0|202[fF]|0020)|\\x(?:20|[aA]0)|&(?:nbsp|#160|#[xX][aA]0|#8239|#[xX]202[fF]);)+(Boutique|BOUTIQUE)/ },
+  { name: 'retired brand, words (Ma Boutique)', regex: /(?:(?<![A-Za-zÀ-ÿ])|(?<=\\[nrt]|\\u202[fF]))[Mm][Aa](?:\s|\\[nrt]|\\u(?:00[aA]0|202[fF]|0020|000[9aAdD])|\\x(?:20|[aA]0)|&(?:nbsp|#160|#32|#[xX]20|#[xX][aA]0|#8239|#[xX]202[fF]);|\{\s*(?:'\s*'|\"\s*\"|`\s*`)\s*\}|['\"`]\s*\+\s*['\"`]|<\/?[A-Za-z][^<>]*>)+(Boutique|BOUTIQUE)/ },
   /* « Mon shop » in any case is the retired name. « mon Shop+ » is the canon
      name with a possessive, and « mon shopping » is ordinary French: a `+` or
      a letter after the word keeps it legal. */
-  { name: 'retired brand, words (Mon Shop)', regex: /(?:(?<![A-Za-zÀ-ÿ])|(?<=\\[nrt]|\\u202[fF]))[Mm][Oo][Nn](?:\s|\\[nrt]|\\u(?:00[aA]0|202[fF]|0020)|\\x(?:20|[aA]0)|&(?:nbsp|#160|#[xX][aA]0|#8239|#[xX]202[fF]);)+[Ss][Hh][Oo][Pp](?![+A-Za-zÀ-ÿ])/ },
+  { name: 'retired brand, words (Mon Shop)', regex: /(?:(?<![A-Za-zÀ-ÿ])|(?<=\\[nrt]|\\u202[fF]))[Mm][Oo][Nn](?:\s|\\[nrt]|\\u(?:00[aA]0|202[fF]|0020|000[9aAdD])|\\x(?:20|[aA]0)|&(?:nbsp|#160|#32|#[xX]20|#[xX][aA]0|#8239|#[xX]202[fF]);|\{\s*(?:'\s*'|\"\s*\"|`\s*`)\s*\}|['\"`]\s*\+\s*['\"`]|<\/?[A-Za-z][^<>]*>)+[Ss][Hh][Oo][Pp](?![+A-Za-zÀ-ÿ])/ },
   /* As identifiers, anywhere in a longer name (getMaBoutique, isMonShop). */
   { name: 'retired brand, PascalCase identifier (MaBoutique)', regex: /MaBoutique/ },
   { name: 'retired brand, PascalCase identifier (MonShop)', regex: /MonShop/ },

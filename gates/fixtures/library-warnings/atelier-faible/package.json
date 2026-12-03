@@ -1,0 +1,8 @@
+{
+  "name": "library-warnings-atelier-faible",
+  "private": true,
+  "description": "Gate fixture, never installed: one dependency at a release whose only published warning is of the lowest level, so a machine setting that narrows the check to serious warnings would turn this green.",
+  "dependencies": {
+    "cookie": "0.6.0"
+  }
+}
