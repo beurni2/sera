@@ -1620,6 +1620,12 @@
     "screenClass": "status"
   },
   {
+    "key": "repere.specimen",
+    "fr": "SPÉCIMEN",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
     "key": "ramassage.titre",
     "fr": "Code de ramassage",
     "register": "neutral",
@@ -2354,6 +2360,18 @@
   {
     "key": "route.pas_arrive_hint",
     "fr": "Appuyez sur « Je suis arrivé », puis continuez.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "permission.camera",
+    "fr": "Séra utilise l'appareil photo pour la photo de preuve du colis.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "permission.photos",
+    "fr": "Séra n'ouvre vos photos que si vous choisissez d'en envoyer une comme preuve.",
     "register": "neutral",
     "screenClass": "instruction"
   }
