@@ -29,6 +29,11 @@ import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
  *     strikes (`return_two_key_refused`), a key not armed yet does not; the
  *     fifth strike answers `return_handover_locked`; locked refuses
  *     everything and writes nothing;
+ *   · once the return closed, the same two keys answer the handover on record,
+ *     `200 {ok:true, kind:'returned_to_supplier', duplicate:true}`, writing
+ *     nothing; other keys `409 {ok:false, reason:'return_not_open'}`; a return
+ *     opens once — the same seal again answers `return_opened` with
+ *     `duplicate: true`, another seal `return_in_progress` (custody-do);
  *   · past the ceiling: `429 {ok:false, reason:'too_many_requests'}`, asked
  *     before anything else, so nothing is written and the same command id
  *     is judged fresh afterwards.
@@ -236,6 +241,8 @@ function lockingReturn() {
   const file = {
     validRejection: false,
     returnOpen: false,
+    /** The seal the return was opened with. */
+    returnSeal: null as string | null,
     returned: false,
     armed: null as { seller: string; rider: string } | null,
     strikes: 0,
@@ -255,13 +262,24 @@ function lockingReturn() {
     if (path === '/rider/return/open') {
       const prior = log.prior(body);
       if (prior !== null) return prior;
+      // A return opens once: the same seal again is the opening on record; another seal is refused.
+      if (file.returnOpen) {
+        return log.commit(body, body?.['returnSealId'] === file.returnSeal
+          ? { status: 200, json: { ok: true, kind: 'return_opened', duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
       if (!file.validRejection) return log.commit(body, { status: 409, json: { ok: false, reason: 'no_valid_rejection' } });
       file.returnOpen = true;
+      file.returnSeal = String(body?.['returnSealId']);
       return log.commit(body, { status: 200, json: { ok: true, kind: 'return_opened' } });
     }
     if (path === '/rider/return/handover') {
       const prior = log.prior(body);
       if (prior !== null) return prior;
+      // The same two keys after the return closed: the handover on record, nothing logged.
+      if (file.returned && file.armed !== null && body?.['sellerKey'] === file.armed.seller && body?.['riderKey'] === file.armed.rider) {
+        return { status: 200, json: { ok: true, kind: 'returned_to_supplier', duplicate: true } };
+      }
       if (!file.returnOpen || file.returned) return log.commit(body, { status: 409, json: { ok: false, reason: 'return_not_open' } });
       if (file.strikes >= 5) return { status: 409, json: { ok: false, reason: 'return_handover_locked' } };
       // Not armed yet: refused, burns nothing, strikes nothing.
@@ -333,6 +351,64 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     expect(ids).toHaveLength(7);
     expect(new Set(ids).size, `command ids: ${JSON.stringify(ids)}`).toBe(7);
   }, 20_000);
+
+  it('the handover landed, its answer was lost and the phone was killed: on the relaunched phone the same two codes are answered as recorded — « Colis rendu au vendeur. », and the way back to service', async () => {
+    const state: RetourCourse = { status: 'active_unacknowledged', codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null, closed: false };
+    const lock = lockingReturn();
+    const premier = wire([logistiqueRetour(state), ...lock.routes]);
+    // The ports take `fetch` when the app starts: the lost answer is set before it.
+    const reel = globalThis.fetch;
+    let perdue = false;
+    (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit) => {
+      const res = await reel(input, init);
+      if (!perdue && new URL(input, 'http://sera.test').pathname === '/rider/return/handover') {
+        perdue = true;
+        throw new TypeError('Network request failed');
+      }
+      return res;
+    };
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Entrer');
+    await s.press('Accepter la course');
+    await s.press('Oui', 2);
+    await s.press('Oui', 1);
+    await s.press('Oui', 0);
+    await s.press('Envoyer la vérification');
+    await s.press('En route');
+    await s.press('Je suis arrivé');
+    await s.press('La cliente refuse le colis');
+    await s.press('Non, abîmé');
+    await s.press('Préparer le retour');
+    state.codeRetour = CLE_COURSIER;
+    state.retourConfirmeAt = '2026-12-02T09:30:00.000Z';
+    state.codeRetourFournisseur = CLE_VENDEUR;
+    lock.file.armed = { seller: CLE_VENDEUR, rider: CLE_COURSIER };
+    await s.poll();
+
+    // Custody records the handover; the phone never hears back.
+    await s.press('Échanger les deux codes');
+    expect(perdue, 'the answer was lost').toBe(true);
+    expect(lock.file.returned, 'custody recorded the handover').toBe(true);
+    expect(s.shows('Colis rendu au vendeur.'), 'the phone never heard it').toBe(false);
+    const premiereRemise = premier.calls.find((c) => c.path === '/rider/return/handover')?.body?.['command_id'];
+    s.unmount();
+
+    const w = wire([logistiqueRetour(state), ...lock.routes]);
+    const s2 = await mountRider();
+    await s2.type(CODE);
+    await s2.press('Entrer');
+    expect(s2.texts().length, 'the tree survived the relaunch').toBeGreaterThan(0);
+    expect(s2.canPress('Échanger les deux codes'), `on screen: ${JSON.stringify(s2.texts())}`).toBe(true);
+    await s2.press('Échanger les deux codes');
+    expect(s2.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    const remise = w.calls.find((c) => c.path === '/rider/return/handover');
+    expect(remise?.body?.['command_id'], 'a relaunched phone sends under a fresh id').not.toBe(premiereRemise);
+    expect(remise?.body).toMatchObject({ sellerKey: CLE_VENDEUR, riderKey: CLE_COURSIER });
+    expect(s2.shows('Colis rendu au vendeur.'), `custody's recorded handover is the screen: ${JSON.stringify(s2.texts())}`).toBe(true);
+    expect(s2.shows("Le retour n'est pas encore ouvert."), 'never « not open » over a return custody closed').toBe(false);
+    expect(s2.canPress('Revenir en service'), 'the way back to service').toBe(true);
+  });
 });
 
 describe('the rider door\'s ceiling — the buyer\'s door, driven', () => {

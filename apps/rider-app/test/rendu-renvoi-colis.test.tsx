@@ -35,13 +35,19 @@ import { __modeChargement } from './doubles/expo-audio';
  * the seal; a prepaid file refuses the money reasons (`nothing_due_at_door`);
  * a door act before custody holds the arrival — the window's expiry, and the
  * opening of a return decided at her door (never the founder's) among them —
- * is `not_arrived`, not logged; a window that already ended answers a second
- * expiry `attempt_out_of_sequence` (porte-verite.e2e drives these on the real
- * Worker); `openReturn` opens only on a valid refusal, a ladder ended on
- * `return`, or the founder's decision applied to THAT order
- * (`no_valid_rejection` otherwise) and only with the course's return seal;
- * `completeReturnHandover` only on an open return and the pair armed on THAT
- * file. Logistics' `/rider/moi` follows, field for field and step for step,
+ * is `not_arrived`, not logged (porte-verite.e2e drives these on the real
+ * Worker); a window that already ended answers a second expiry with the end
+ * it recorded, `duplicate: true`, logging nothing, while nothing has closed
+ * its road since — not going home, no founder's return over it (custody-do
+ * `repeatedExpiry`); `openReturn` opens only on a valid refusal, a ladder
+ * ended on `return`, or the founder's decision applied to THAT order
+ * (`no_valid_rejection` otherwise) and only with the course's return seal, and
+ * once — the same seal again answers `return_opened` with `duplicate: true`,
+ * another seal `return_in_progress`; `completeReturnHandover` only on an open
+ * return and the pair armed on THAT file, and once it closed the same two
+ * keys answer it as recorded, `duplicate: true`, logging nothing, other keys
+ * `return_not_open`; a proof sent while the return is decided or open is
+ * `return_in_progress`, after the held-proof answer. Logistics' `/rider/moi` follows, field for field and step for step,
  * what the real logistics Worker answered in the logistics seam test of this
  * slice (« both rescheduled, she validly refuses A at the door… »), recorded
  * from its green run on both real Workers: the course window and the ack
@@ -172,6 +178,8 @@ interface Ledger {
   /** The ONE §6.4 window on this order, by its reason. */
   ladder: string | null;
   expiredInto: 'return' | 'reschedule' | null;
+  /** The window's end custody answered 200 on THIS order — what it answers again while the road stands. */
+  fin: { status: number; json: Record<string, unknown> } | null;
   validRejection: boolean;
   faute: 'seller' | 'sera' | null;
   /** The founder's « Renvoyer au vendeur » landed on THIS order's file. */
@@ -190,7 +198,7 @@ interface World {
 }
 
 const freshLedger = (): Ledger => ({
-  pickupUsed: false, verified: false, sealed: false, arrivee: false, evidence: false, ladder: null, expiredInto: null,
+  pickupUsed: false, verified: false, sealed: false, arrivee: false, evidence: false, ladder: null, expiredInto: null, fin: null,
   validRejection: false, faute: null, returnDecided: false, returnOpen: false, cles: null, returned: false,
 });
 const freshWorld = (): World => ({ ledgers: { [A]: freshLedger(), [B]: freshLedger() }, recorded: new Map(), expired: false });
@@ -235,6 +243,10 @@ function custody(world: World): Route {
     if (porte && !l.arrivee) return { status: 409, json: { ok: false, reason: 'not_arrived' } };
     if (path === '/rider/delivery/evidence') {
       if (l.evidence) return commit({ status: 409, json: { ok: false, reason: 'evidence_already_submitted' } });
+      // A parcel going home takes no delivery proof; a proof already held answers as held, first.
+      if (l.validRejection || l.returnOpen || l.expiredInto === 'return' || l.returnDecided) {
+        return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
       const bundle = body?.['bundle'] as Record<string, unknown> | undefined;
       if (bundle?.['taskId'] !== TASK || bundle?.['packageId'] !== `pkg-${orderId}` || bundle?.['custodySealId'] !== SEAL) {
         return commit({ status: 409, json: { ok: false, reason: 'evidence_chain_mismatch' } });
@@ -257,16 +269,21 @@ function custody(world: World): Route {
       });
     }
     if (path === '/rider/door/expire') {
+      // The end sent again while nothing has closed its road: the end on record, nothing logged.
+      if (l.fin !== null && !l.validRejection && !l.returnOpen && !l.returnDecided) {
+        return { status: 200, json: { ...l.fin.json, duplicate: true } };
+      }
       if (l.validRejection || l.returnOpen) return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
       if (l.ladder === null) return commit({ status: 409, json: { ok: false, reason: 'no_buyer_fault_refusal' } });
       if (l.expiredInto !== null || l.returnDecided) return commit({ status: 409, json: { ok: false, reason: 'attempt_out_of_sequence' } });
       if (!world.expired) return commit({ status: 409, json: { ok: false, reason: 'window_not_expired' } });
       const family = ESCALATING.includes(l.ladder) ? 'return' : 'reschedule';
       l.expiredInto = family;
-      return commit({
+      l.fin = {
         status: 200,
         json: { ok: true, kind: 'window_expired', outcome: { family, reasonCode: l.ladder, faultClass: 'buyer', attempt: { number: 2 } } },
-      });
+      };
+      return commit(l.fin);
     }
     if (path === '/rider/door/inspection') {
       const valide = body?.['buyerAccepts'] === false && body?.['refusalColumn'] === 'valid';
@@ -282,13 +299,22 @@ function custody(world: World): Route {
       return commit({ status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: l.faute } });
     }
     if (path === '/rider/return/open') {
-      if (l.returnOpen) return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      // A return opens once (only ever with the course's seal): the same seal again is the opening on record; another is refused.
+      if (l.returnOpen) {
+        return commit(body?.['returnSealId'] === RETSEAL
+          ? { status: 200, json: { ok: true, kind: 'return_opened', duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
       if (!l.validRejection && l.expiredInto !== 'return' && !l.returnDecided) return commit({ status: 409, json: { ok: false, reason: 'no_valid_rejection' } });
       if (body?.['returnSealId'] !== RETSEAL) return commit({ status: 409, json: { ok: false, reason: 'return_seal_refused' } });
       l.returnOpen = true;
       return commit({ status: 200, json: { ok: true, kind: 'return_opened' } });
     }
     if (path === '/rider/return/handover') {
+      // The same two keys after the return closed: the handover on record, nothing logged.
+      if (l.returned && l.cles !== null && body?.['sellerKey'] === l.cles.seller && body?.['riderKey'] === l.cles.rider) {
+        return { status: 200, json: { ok: true, kind: 'returned_to_supplier', duplicate: true } };
+      }
       if (!l.returnOpen || l.returned) return commit({ status: 409, json: { ok: false, reason: 'return_not_open' } });
       if (l.cles === null || body?.['sellerKey'] !== l.cles.seller || body?.['riderKey'] !== l.cles.rider) {
         return commit({ status: 409, json: { ok: false, reason: 'return_two_key_refused' } });
