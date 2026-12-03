@@ -336,7 +336,7 @@ capture single-level-legal-parrainage pass node scripts/gates/single-level.mjs g
 # this copy to that file's sha256. The log lines here never spell the names:
 # this script is one of the files the gate reads.
 log "gate: retired-names — this copy is the shared file, byte for byte (sha256 pinned, must pass)"
-RETIRED_NAMES_SHA256=cdfd920894e658fe040de5e3338349cd2a82ff2229917b0d524ec4df3f4102dd
+RETIRED_NAMES_SHA256=1ac82255432981d8bdbc5b0d2933c1b570931f0f981c2f036192535166b8820d
 capture retired-names-sha256 pass bash -c 'printf "%s  scripts/gates/retired-names.mjs\n" "$1" | sha256sum -c -' _ "$RETIRED_NAMES_SHA256"
 
 log "gate: retired-names — every tracked file, the left-out paths printed (must pass)"
@@ -345,10 +345,11 @@ capture retired-names-positive pass node scripts/gates/retired-names.mjs
 log "gate: retired-names — NEGATIVE FIXTURE (the retired names as words, a catalog line, identifiers, must fail)"
 capture retired-names-negative fail node scripts/gates/retired-names.mjs gates/fixtures/negative/retired-names
 
-# Each file alone. The escaped spaces, the escape before the first word, the
-# HTML entity and the lowercase form each have a file of their own, so each
-# one is refused on its own merits.
-for fx in retired-words.ts catalog.retired-line.json catalog.escaped-spaces.json catalog.escaped-lead.json retired-markup.html retired-lowercase.ts retired-identifier.ts; do
+# Each file alone. The escaped spaces, the escape before the first word, an
+# escaped line break between the words (\n, and \r\n), the HTML entity, the
+# lowercase form, and a label or a template wrapped over two lines each have a
+# file of their own, so each one is refused on its own merits.
+for fx in retired-words.ts catalog.retired-line.json catalog.escaped-spaces.json catalog.escaped-lead.json catalog.escaped-linebreak.json catalog.escaped-crlf.json retired-markup.html retired-lowercase.ts retired-identifier.ts retired-wrapped-label.tsx retired-template.ts; do
   log "gate: retired-names — NEGATIVE FIXTURE ALONE ($fx, must fail)"
   capture "retired-names-negative-$fx" fail node scripts/gates/retired-names.mjs "gates/fixtures/negative/retired-names/$fx"
 done

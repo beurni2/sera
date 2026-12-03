@@ -13,9 +13,17 @@ export const ordinaryFrench = [
   'Voilà ma boutique',
   'Personnaliser ma\u00a0boutique',
   'Je fais mon shopping au marché',
+  // The same words wrapped over two lines stay ordinary French.
+  `Personnaliser ma
+  boutique`,
+  'Personnaliser ma\nboutique',
+  `Je fais mon
+  shopping`,
 ];
 export const canonNameWithPossessive = [
   'Ouvrir mon Shop+',
+  `Ouvrir mon
+  Shop+`,
   'Mon Shop+ est prêt',
   'Boutik+ · Shop+ · Séra',
 ];
