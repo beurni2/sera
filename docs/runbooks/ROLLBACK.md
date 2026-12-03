@@ -34,6 +34,12 @@ So after a rollback, read the run's yellow warnings: each one names a key that w
 
 Until that is done, whatever relies on that key (another service, the console, a phone) can be refused.
 
+### Rules an older version does not have
+
+A rollback puts back that version's rules with its code. Know these before you pick a version:
+
+- `logistics-service` from before 27 November 2026 hands the rider the pickup code before the supplier has confirmed the handover. The rider app published after 3 December 2026 waits for the supplier's confirmation itself, so its riders still wait; riders on an older app do not.
+
 ### When Cloudflare refuses
 
 Cloudflare will not roll back across a change to the service's stored objects (a Durable Object class added, renamed or deleted, or a migration), or to a version whose links to other parts (bindings) were since removed. Then there is no way back, only forward: undo the change on `main` (a revert, reviewed like any change), let the checks go green, and release again.
