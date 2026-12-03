@@ -29,7 +29,7 @@ describe('deriveManifest — one manifest, one current stop, from the book and t
     expect(m.custodyInventory).toEqual([]);
     expect(m.status).toBe('active');
     expect(m.version).toBe(1);
-    expect(m.custodyReadings).toEqual([{ orderId: 'ord-1', reading: 'inconnue', asOf: null }]);
+    expect(m.custodyReadings).toEqual([{ orderId: 'ord-1', reading: 'inconnue', asOf: null, controleRamassage: null }]);
   });
 
   it('custody with the courier (the ledger’s word): the pickup stop is done, the delivery is current, the package is carried, the version advanced', () => {
@@ -38,7 +38,7 @@ describe('deriveManifest — one manifest, one current stop, from the book and t
     expect(m.currentStop?.stopId).toBe('livraison-as-1');
     expect(m.custodyInventory).toEqual(['pkg-1']);
     expect(m.version).toBe(2);
-    expect(m.custodyReadings[0]).toEqual({ orderId: 'ord-1', reading: 'coursier', asOf: T });
+    expect(m.custodyReadings[0]).toEqual({ orderId: 'ord-1', reading: 'coursier', asOf: T, controleRamassage: null });
   });
 
   it('custody with someone else (seller before pickup, customer after the drop) is NOT carried — the seller case walks both stops, the customer case is a closed course the book no longer lists', () => {

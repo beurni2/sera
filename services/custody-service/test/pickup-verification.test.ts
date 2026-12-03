@@ -24,10 +24,16 @@ describe('bounded pickup verification — SE4.2, policy v1 as versioned data', (
     expect(PickupVerificationSchema.safeParse(outcome.verification).success).toBe(true);
     expect(outcome.verification.checks).toHaveLength(9);
     expect(outcome.dwell).toEqual({ dwellSec: 180, withinTarget: true });
-    // Out-of-window dwell is RECORDED as such, never a refusal at E1.
+    // Founder's card (2026-12-03): only over 4 minutes is out of the target;
+    // a fast check is within it. Either way it is RECORDED, never a refusal at E1.
     const fast = runPickupVerification({ ...base, dwellSec: 30, checkResults: allPass });
     expect(fast.kind).toBe('accepted');
-    if (fast.kind === 'accepted') expect(fast.dwell).toEqual({ dwellSec: 30, withinTarget: false });
+    if (fast.kind === 'accepted') expect(fast.dwell).toEqual({ dwellSec: 30, withinTarget: true });
+    const edge = runPickupVerification({ ...base, dwellSec: 240, checkResults: allPass });
+    if (edge.kind === 'accepted') expect(edge.dwell).toEqual({ dwellSec: 240, withinTarget: true });
+    const slow = runPickupVerification({ ...base, dwellSec: 241, checkResults: allPass });
+    expect(slow.kind).toBe('accepted');
+    if (slow.kind === 'accepted') expect(slow.dwell).toEqual({ dwellSec: 241, withinTarget: false });
   });
 
   it('a conformity mismatch → REFUSED with a structured reason + faultClass=seller SIGNAL — and nothing here can refund', () => {

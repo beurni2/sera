@@ -1,6 +1,6 @@
 import { CORRELATION_HEADER, correlationIdFrom, createLogger } from '@sera/observability';
 import { admis, refusLimite, type Limiteur } from './limite.js';
-import { LOGISTICS_BOOK_NAME, LogisticsDO, nomErreur } from './logistics-do.js';
+import { LOGISTICS_BOOK_NAME, LogisticsDO, nomErreur, timingSafeEqual } from './logistics-do.js';
 import { cheminRestauration, porteRestauration } from './restauration.js';
 
 export { LogisticsDO };
@@ -112,23 +112,6 @@ export interface Env {
 }
 
 const BEARER_PREFIX = 'Bearer ';
-
-async function timingSafeEqual(a: string, b: string): Promise<boolean> {
-  const enc = new TextEncoder();
-  const keyBytes = crypto.getRandomValues(new Uint8Array(32));
-  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, [
-    'sign',
-  ]);
-  const [da, db] = await Promise.all([
-    crypto.subtle.sign('HMAC', key, enc.encode(a)),
-    crypto.subtle.sign('HMAC', key, enc.encode(b)),
-  ]);
-  const va = new Uint8Array(da);
-  const vb = new Uint8Array(db);
-  let diff = 0;
-  for (let i = 0; i < va.length; i += 1) diff |= (va[i] as number) ^ (vb[i] as number);
-  return diff === 0;
-}
 
 /** The one 401 — IDENTICAL for every rejection, so it can never leak. */
 function unauthorized(): Response {

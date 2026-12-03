@@ -54,9 +54,9 @@ export const PICKUP_VERIFICATION_POLICY_V1 = Object.freeze({
  * bounded wording (AskUserQuestion, 2026-08-09).
  *
  * Dwell bounds are UNCHANGED (§6.1 « target dwell ≈ 2–4 min »): dwell is
- * RECORDED, never enforced. A three-question check-up will often record
- * under-target — journalled as an ops observation for the founder, not
- * silently retuned here.
+ * RECORDED, never enforced. A three-question check-up will often take under
+ * 2 minutes; by the founder's card (2026-12-03) that is within the target —
+ * only over 4 minutes is out of it.
  */
 export const PICKUP_VERIFICATION_POLICY_V2 = Object.freeze({
   version: 'pickup-verification-policy.v2',
@@ -147,9 +147,10 @@ export function runPickupVerification(input: VerificationInput):
   });
 
   if (accepted) {
-    const withinTarget =
-      input.dwellSec >= policy.dwellSecMin &&
-      input.dwellSec <= policy.dwellSecMax;
+    // Founder's card (2026-12-03): « under 2 minutes is within the target;
+    // only over 4 minutes is out of it ». A fast check-up is never an ops
+    // signal; only the upper bound judges.
+    const withinTarget = input.dwellSec <= policy.dwellSecMax;
     return { kind: 'accepted', verification, dwell: { dwellSec: input.dwellSec, withinTarget } };
   }
   // Mismatch → refuse custody; fault attribution is a SIGNAL for

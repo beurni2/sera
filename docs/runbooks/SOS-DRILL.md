@@ -47,9 +47,9 @@ Both paths exist in code and both must be exercised in the drill.
 8. Rider taps close → **« Clos. »** → « Fermer ».
 
 **Pass 1 passes iff:**
-- The ack appeared on the rider device **only after** the dispatcher acted (never on a timer).
-- Measured ack time is recorded; **≤ 60 s** meets the current target (⏳ tunable).
-- Coarse location was present on the console.
+- **Practice build** (the rider app's stand-in answer, the dispatch console's practice SOS): « On vous a vu. » appeared on the rider device **only after** the stand-in answer was pressed — never on a timer — and the practice console showed coarse location because the rider was on shift.
+- **Build signed in to Séra:** the rider sheet read « Alerte en cours d'envoi… » until Séra recorded the alert and « Séra a reçu l'alerte. » after it, and it **never** read « On vous a vu. ». The alert showed on the founder's Boutik+ console SOS desk with the rider's name, when it was received and whether he was on a course; the founder pressed « J'ai vu, j'appelle », and the alert left the desk only once Séra confirmed his answer.
+- Measured ack time is recorded (from the hold to the answer press; on a build signed in to Séra, Séra's record of the alert also gives the seconds from receipt to the answer); **≤ 60 s** meets the current target (⏳ tunable).
 - The active course's custody step did **not** change at any point; the package still shows exactly one custodian (the rider).
 
 ## Pass 2 — Out-of-hours, online (founder's phone) — escalation path
@@ -59,7 +59,7 @@ Both paths exist in code and both must be exercised in the drill.
 3. The incident's responder is **founder**. Founder acknowledges via the agreed channel (once bound). In the sandbox, the founder/dispatcher stand-in drives the acknowledgment.
 4. Rider device shows **« On vous a vu. »** → close.
 
-**Pass 2 passes iff:** the escalated state named the transport as **pending** (no fake send), the responder was the founder, and the ack appeared only after a real response.
+**Pass 2 passes iff:** the escalated sheet carried « Canal d'alerte au responsable : en cours de branchement (SMS ou appel). » (no fake send), the responder was the founder, and « On vous a vu. » appeared only on a practice build and only after the stand-in answer was pressed. On a build signed in to Séra, the escalated sheet said what Séra did with the alert (« Séra a reçu l'alerte. » once recorded), never that anyone was on the way.
 
 ## Pass 3 — Offline (queued never lies)
 
@@ -69,17 +69,17 @@ Both paths exist in code and both must be exercised in the drill.
 4. Confirm there is **no acknowledgment control** and **no acknowledged state** — a queued SOS cannot be acknowledged.
 5. Restore the network. On reconnect, the queued SOS is delivered (`deliverQueuedSos`) and only then can it be acknowledged.
 
-**Pass 3 passes iff:** the offline SOS never showed an acknowledgment that had not happened, and an ack became possible **only after** the network delivered it.
+**Pass 3 passes iff:** offline, the sheet read « SOS en attente du réseau. » with no answer control and no acknowledged state. Once the network was back: on a practice build an ack became possible **only after** the queued SOS was delivered; on a build signed in to Séra the sheet moved to « Séra a reçu l'alerte. » only after Séra recorded it (or said plainly that it had not: « Alerte pas encore partie. » / « Séra n'a pas pu noter l'alerte. »), and never to « On vous a vu. ».
 
 ---
 
 ## Global pass/fail criteria (all passes)
 
-- **No fake ack, ever.** An acknowledgment is shown only after `acknowledgeSos` runs on a live incident. A queued incident throws if an ack is attempted.
-- **Location law.** Coarse location is attached **only** when the rider is on shift; off-shift it is absent (« Localisation non disponible (hors service) »).
+- **No fake ack, ever.** On a practice build, an acknowledgment is shown only after `acknowledgeSos` runs on a live incident, and a queued incident throws if an ack is attempted. On a build signed in to Séra, the rider sheet shows no acknowledgment at all: it says only what Séra did with the alert. On the founder's desk, an alert counts as answered only once Séra confirms it.
+- **Location law.** On the practice console, coarse location shows **only** when the rider is on shift; off-shift it reads « Localisation non disponible (hors service). ». The alert a signed-in rider sends carries no location, and the founder's desk shows none.
 - **Custody preserved.** Raising an SOS changes no course's custody step and orphans no package; exactly one current custodian throughout.
-- **Only canon events.** The incident emits only `safety.sos_created.v1`, `incident.opened.v1`, and (on ack) `safety.sos_acknowledged.v1`.
-- **Both answering paths exercised** — dispatcher (in-hours) and founder (out-of-hours).
+- **Only canon events.** No event outside `safety.sos_created.v1`, `incident.opened.v1`, and (on ack) `safety.sos_acknowledged.v1`; Séra answers a recorded alert with `safety.sos_created.v1` and a recorded answer with `safety.sos_acknowledged.v1`.
+- **Both answering paths exercised** — in-hours and out-of-hours, on a practice build and on a build signed in to Séra.
 
 ## Record for each pass
 

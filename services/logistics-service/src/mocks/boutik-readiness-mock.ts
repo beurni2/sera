@@ -17,7 +17,9 @@ import type { ReadinessCheck } from '../ready-queue.js';
  *   (readiness input parsed with the pinned PackageReadinessConfirmation
  *   strict schema; messages built THROUGH ReadinessMessageV1Schema —
  *   MESSAGES-PARTAGES-1: the exact message Boutik+ posts to
- *   `/intake/readiness`, no event wrapper).
+ *   `/intake/readiness`, no event wrapper). Every form the canon message
+ *   allows: with the supplier's reference when Boutik+ knows it, without
+ *   when it does not.
  * Formal certification against the shared conformance suite at E1 assembly.
  */
 
@@ -35,6 +37,7 @@ interface ReadinessRecord {
   correlationId: string;
   readinessChallenge: string;
   confirmedAt: string;
+  supplierRef?: string;
 }
 
 export type ReadinessResponse =
@@ -51,7 +54,7 @@ export interface PlannedReadinessMessage {
 }
 
 export class MockBoutikReadiness {
-  private readonly knownOrders = new Map<string, string>(); // orderId → correlationId
+  private readonly knownOrders = new Map<string, { correlationId: string; supplierRef?: string }>();
   private readonly confirmed = new Map<string, ReadinessRecord>();
   private staleReadsRemaining: number;
   private timeoutsRemaining: number;
@@ -61,9 +64,10 @@ export class MockBoutikReadiness {
     this.timeoutsRemaining = config.timeoutFirstNConfirms ?? 0;
   }
 
-  /** Boutik+ knows the order exists (supplier accepted fulfillment). */
-  recordOrderKnown(orderId: string, correlationId: string): void {
-    this.knownOrders.set(orderId, correlationId);
+  /** Boutik+ knows the order exists (supplier accepted fulfillment) — and,
+   *  when given, which supplier's stall it is ready at. */
+  recordOrderKnown(orderId: string, correlationId: string, supplierRef?: string): void {
+    this.knownOrders.set(orderId, { correlationId, ...(supplierRef !== undefined ? { supplierRef } : {}) });
   }
 
   /** A real projection can fall behind at ANY moment — arm N stale reads mid-test. */
@@ -83,8 +87,8 @@ export class MockBoutikReadiness {
     const parsed = PackageReadinessConfirmationSchema.safeParse(rawConfirmation);
     if (!parsed.success) return { outcome: 'rejected_invalid', reason: 'not_canonical_confirmation' };
     const confirmation = parsed.data;
-    const correlationId = this.knownOrders.get(confirmation.orderId);
-    if (correlationId === undefined) {
+    const known = this.knownOrders.get(confirmation.orderId);
+    if (known === undefined) {
       return { outcome: 'rejected_invalid', reason: 'order_unknown_to_boutik' };
     }
     const existing = this.confirmed.get(confirmation.orderId);
@@ -98,9 +102,10 @@ export class MockBoutikReadiness {
     }
     this.confirmed.set(confirmation.orderId, {
       orderId: confirmation.orderId,
-      correlationId,
+      correlationId: known.correlationId,
       readinessChallenge: confirmation.readinessChallenge,
       confirmedAt: at,
+      ...(known.supplierRef !== undefined ? { supplierRef: known.supplierRef } : {}),
     });
     return { outcome: 'accepted' };
   }
@@ -124,7 +129,12 @@ export class MockBoutikReadiness {
     for (const record of this.confirmed.values()) {
       for (let copy = 0; copy < copies; copy += 1) {
         plan.push({
-          message: ReadinessMessageV1Schema.parse({ orderId: record.orderId, ready: true, asOf: record.confirmedAt }),
+          message: ReadinessMessageV1Schema.parse({
+            orderId: record.orderId,
+            ready: true,
+            asOf: record.confirmedAt,
+            ...(record.supplierRef !== undefined ? { supplierRef: record.supplierRef } : {}),
+          }),
           deliverAtMs: delay + copy,
         });
       }
