@@ -81,6 +81,23 @@ describe('a rider custody still places a parcel with is not given a second cours
     expect(((await tableau(b))['assignments'] as Json[])).toEqual([]);
   }, 120_000);
 
+  it('custody moved the parcel on its own since the word this book kept: the assign door asks custody again and gives him the course', async () => {
+    const { b, O, R } = await colisOublie('porte-4');
+    // Custody's own founder door declares it lost; nothing tells this book, whose stored word still names him.
+    const perdu = await b.custody.dispatchFetch('http://custody/ops/colis/perdu', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${CUSTODY_OPS}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId: O, command_id: 'porte-4-perdu', amount: 9_000, at: T }),
+    });
+    expect(perdu.status, await perdu.text()).toBe(200);
+    expect(await gardien(b, O)).toBe('lost:sera');
+    const taskId = await commande(b, ['ord-porte-4-suivante'], 'porte-4b');
+    const faits = stockes(b.dir, 'snap:custody-facts:v1').get('snap:custody-facts:v1') as Record<string, Json>;
+    expect(faits[O]?.['custodian'], 'the word this book kept').toBe(`courier:${R}`);
+    const granted = await ops(b, '/ops/assign', { command_id: 'porte-4b-a', taskId, riderId: R });
+    expect(granted.status, JSON.stringify(granted.json)).toBe(200);
+  }, 120_000);
+
   it('control: another rider, carrying nothing, is given the same task', async () => {
     const { b } = await colisOublie('porte-3');
     const taskId = await commande(b, ['ord-porte-3-suivante'], 'porte-3b');

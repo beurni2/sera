@@ -3704,6 +3704,8 @@ export class LogisticsDO {
               ([, queued]) => queued.status !== 'closed_rescheduled' && queued.status !== 'closed_taken_back',
             );
       if (ouverteFermee !== undefined) {
+        // A cancelled order's task that ended with no road behind it: the order is « cancelled », for any command, as the gate says.
+        if (rangee !== undefined) return Response.json({ ok: false, admitted: false, reason: 'order_cancelled' }, { status: 422 });
         if (ouverteFermee[1].admittedByCommandId === commandId) {
           return Response.json({ ok: true, admitted: true, duplicate: true, taskId: ouverteFermee[0] });
         }
