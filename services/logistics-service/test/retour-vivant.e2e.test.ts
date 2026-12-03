@@ -333,7 +333,8 @@ describe('RETOUR-VIVANT-1 — the road home crosses BOTH real Workers', () => {
     const vrai = await supplierTypes(logistics, INTAKE, { command_id: 'sv-2', orderId: O, code: codeRetour.toLowerCase().replace('-', ' ') });
     expect(vrai.json).toEqual({ ok: true, verdict: 'confirme', orderIds: [O] });
     expect(JSON.stringify(vrai.json)).not.toMatch(/code[A-Z]/);
-    const confirme = await moiAssignment(logistics, code);
+    // The supplier's key is released only once both keys are armed on custody.
+    const confirme = await attendreMoi(logistics, code, (a) => typeof a?.['codeRetourFournisseur'] === 'string', 'the supplier key never reached the rider');
     expect(typeof confirme!['retourConfirmeAt']).toBe('string');
     const codeFournisseur = confirme!['codeRetourFournisseur'] as string;
     expect(codeFournisseur).toMatch(CODE_SHAPE);
@@ -585,7 +586,8 @@ describe('« Reprendre » follows custody\'s parcel record, and an opened return
     const ouvert = await attendreMoi(logistics, code, (a) => a !== null && typeof a['codeRetour'] === 'string', 'the return never reached logistics');
     const codeRetour = ouvert!['codeRetour'] as string;
     expect((await supplierTypes(logistics, INTAKE, { command_id: 'rt1-sv', orderId: O, code: codeRetour })).json).toEqual({ ok: true, verdict: 'confirme', orderIds: [O] });
-    const codeFournisseur = (await moiAssignment(logistics, code))!['codeRetourFournisseur'] as string;
+    // The supplier's key is released only once both keys are armed on custody.
+    const codeFournisseur = (await attendreMoi(logistics, code, (a) => typeof a?.['codeRetourFournisseur'] === 'string', 'the supplier key never reached the rider'))!['codeRetourFournisseur'] as string;
     let home: { status: number; json: Json } = { status: 0, json: {} };
     for (let i = 0; i < 40; i += 1) {
       home = await riderCustody(custody, '/rider/return/handover', code, { orderId: O, command_id: `rt1-ho-${i}`, sellerKey: codeFournisseur, riderKey: codeRetour });

@@ -181,7 +181,7 @@ test('« Retirer » on a paid course Boss has not picked up yet: refused, the ro
   await row.locator('button.courses-retirer').click();
   await desk.locator('button.courses-confirmer').click();
 
-  expect(m.retraits.map((a) => a['orderId'])).toEqual(['ord-paye']);
+  await expect.poll(() => m.retraits.map((a) => a['orderId'])).toEqual(['ord-paye']);
   await expect(row).toHaveCount(1);
   await expect(row.locator('.courses-notice')).toHaveText(PAYEE);
   await expect(row.locator('.courses-notice-aide')).toHaveText('Pour la donner à un autre coursier, touchez « Reprendre ».');
@@ -241,7 +241,7 @@ test('the take-back refused because the goods sit checked and unsealed, then bec
   await ligne(page, 'ord-paye').locator('button.courses-reprendre').click();
   await desk.locator('.courses-reprise button.courses-reprise-non').click();
 
-  expect(m.reprises).toHaveLength(1);
+  await expect.poll(() => m.reprises).toHaveLength(1);
   const row = ligne(page, 'ord-paye');
   await expect(row.locator('.courses-notice')).toHaveText("La course n'a pas pu être reprise.");
   await expect(row.locator('.courses-notice-aide')).toHaveText("Le coursier a déjà vérifié le colis chez le vendeur. Il doit d'abord le sceller.");
@@ -332,7 +332,7 @@ test('« Tout retirer » over paid and unpaid courses: one call per order, the u
   await desk.locator('button.courses-confirmer').click();
 
   await expect(ligne(page, 'ord-libre')).toHaveCount(0);
-  expect(m.retraits.map((a) => a['orderId'])).toEqual(['ord-libre', 'ord-paye', 'ord-tenu', 'ord-veut']);
+  await expect.poll(() => m.retraits.map((a) => a['orderId'])).toEqual(['ord-libre', 'ord-paye', 'ord-tenu', 'ord-veut']);
   const bilan = desk.locator('.courses-bilan');
   await expect(bilan).toContainText('1 retirée');
   await expect(bilan).toContainText('Toujours sur le tableau : ord-paye · ord-tenu · ord-veut');
