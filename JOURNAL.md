@@ -3,6 +3,31 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-03 · RESTAURATION-TRACE-1 + ADRESSE-30-JOURS-1 + canon 3.33.0 — a rewind leaves a trace, and a buyer's exact place and voice note leave Séra's records 30 days after her course ends · lanes S36, S37 + coordinator · on the branch, NOT merged, NOT deployed
+
+**Founder.** Batch 18 « You can start building the next batch » (2026-12-03 08:10 UTC). His card « 30 days after it ends » (08:15 UTC): a buyer's phone, map pin, landmark and voice note are erased everywhere 30 days after delivery or a closed refund; amounts and order history stay for the books; an open refund keeps them until it closes. His « Ok » on the rule-book items (12:06 UTC) gave canon 3.33.0. This work stays on this machine until he answers the batch report.
+
+**What changed.**
+- *A rewind leaves a trace (S36).* A rewind names the stored object it brings back by its fingerprint, the restart that follows is confirmed or said as not confirmed, a rewind key left behind after the run turns the next release red, and the secret scan knows a rewind key. The runbook says each step as the code does it (a look changes no data; any run can be the restart a waiting rewind needs).
+- *Her place and voice note leave Séra 30 days after her course ends (S37).* The logistics object removes the five fields of her place from a closed course record 30 days after that course ends (the map pin, the landmark, the directions, the masked relay and the voice-note reference), in one write, and keeps everything the books need. A record saved later from memory is saved under the same rule (erased if past day 30, else with its finder beside it). A pass over older records runs once and again 30 days after it last ended, so a record an older version wrote is reached too. Every logistics answer that carries her details is sent with no-store. The erase shares the object's one alarm and only moves its own wake.
+- *The rider's proof photo leaves his phone without camera metadata (S37).* The stall photo is stripped of its camera data before it is sent (a verbatim port of Boutik+'s stripper, its bound named as Boutik+'s).
+- *Canon 3.33.0.* contracts, kernel-types, certification, ui-tokens and recorded-answers pinned at platform-contracts fc6214d; 12 docs copied and drift-checked; rules notes (Law 1's fees at 0; the canon's section 5 is each app's view).
+
+**What did not change.** No money rule, no message shape between the apps, no console screen. A course that has not ended keeps her details, as the rule says.
+
+**Evidence.**
+- *Real logistics Worker under Miniflare, store read back:* a closed course is erased on day 30 and not before; a refused save then the sweep then a later save leaves nothing to find; the old-record pass reaches an older record and runs again; no-store on every answer carrying her details; the stripped photo holds no camera data.
+- *Mutations:* every load-bearing guard, each anchor matched once, red, restored and checked with `cmp` (S36 and S37 tables), plus one by the coordinator per slice.
+- *Board (coordinator), turbo forced, 0 cached, at 76adea0:* logistics 71 files / 840, custody 45 / 528, rider app 72 / 662, dispatch console 14 / 125, evidence 5, observability 3, commerce-core 7, flags-client 3; Séra's seven recorded doors certified; every gate green.
+
+**Verifiers (ONE pass per slice, fresh context, handled once, not re-inspected).** S36: the live version of a key is read in each step, the runbook's lines made exact. S37: 0 blocker, 0 major, 2 minor, 5 notes; fixed in the same commits (no-store on every answer, the monthly re-pass, a short erase batch continues); notes journalled.
+
+**Rules kept, stated plainly.** A cancelled order whose task is still waiting keeps her details until « Retirer », which removes them at once. A rewind can bring back a record from the last 30 days; the next pass erases it again. An idle logistics object wakes once a month for the pass.
+
+**Release order.** Boutik+ media first, then Séra logistics and custody, then Shop+.
+
+---
+
 ## 2026-12-03 · Batch 17 on Séra (FLOTTE-BORNÉE-1) — DEPLOYED and MERGED
 
 **Founder.** His card « Release batch 17 now » (2026-12-03 08:15 UTC): push, open the pull requests and release in order, Séra's logistics first, then Shop+. The deploy waited for his approval in the `production` environment.
