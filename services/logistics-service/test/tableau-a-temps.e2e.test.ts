@@ -536,7 +536,7 @@ describe('one board read makes at most 30 custody calls, and says what it could 
     await vue(hold, code);
     const lecture = await lire(hold);
     expect(Object.keys(lecture.board).sort()).toEqual(FORME_SANS_CUSTODY);
-    expect(lectures(lecture.board, RIDER)).toEqual([{ orderId: O, reading: 'inconnue', asOf: null, controleRamassage: null }]);
+    expect(lectures(lecture.board, RIDER)).toEqual([{ orderId: O, reading: 'inconnue', asOf: null }]);
   }, LONG);
 
   it('custody does not answer one article\'s fresh read: the board says so, and that article keeps its stored word and its date', async () => {
@@ -552,7 +552,7 @@ describe('one board read makes at most 30 custody calls, and says what it could 
     const lecture = await lire(hold);
     expect(appelsDe(hold, '/produce/custodian', O).at(-1)?.status, 'the fresh read was asked, and custody did not answer').toBe(503);
     expect(lecture.board['gardiensPartiel'], 'the unanswered read is said').toBe(true);
-    expect(lectures(lecture.board, RIDER)).toEqual([{ orderId: O, reading: 'ailleurs', asOf: avant!.asOf, controleRamassage: null }]);
+    expect(lectures(lecture.board, RIDER)).toEqual([{ orderId: O, reading: 'ailleurs', asOf: avant!.asOf }]);
     expect(faitsStockes(hold)[O], 'the stored word and its date stand').toEqual(avant);
     expect(colisEnMainBoutik(lecture.json)).toEqual([]);
   }, LONG);

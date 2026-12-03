@@ -90,8 +90,10 @@ export interface RiderManifestView extends RouteManifest {
   readonly currentStop: ManifestStop | null;
   /** Which courses were judged on a custody answer, and which on none — with
    *  the pickup check-up time custody gave with it (D20: recorded and
-   *  console-surfaced only), `null` while it gave none. */
-  readonly custodyReadings: readonly { orderId: string; reading: 'coursier' | 'ailleurs' | 'inconnue'; asOf: string | null; controleRamassage: ControleRamassage | null }[];
+   *  console-surfaced only). Absent while it gave none, as the board leaves
+   *  out every empty field: a reading with no check-up time keeps the shape
+   *  the recorded answers already hold. */
+  readonly custodyReadings: readonly { orderId: string; reading: 'coursier' | 'ailleurs' | 'inconnue'; asOf: string | null; controleRamassage?: ControleRamassage }[];
 }
 
 export const courierActor = (riderId: string): string => `courier:${riderId}`;
@@ -103,7 +105,7 @@ export function deriveManifest(
 ): RiderManifestView {
   const stops: ManifestStop[] = [];
   const inventory: string[] = [];
-  const readings: { orderId: string; reading: 'coursier' | 'ailleurs' | 'inconnue'; asOf: string | null; controleRamassage: ControleRamassage | null }[] = [];
+  const readings: { orderId: string; reading: 'coursier' | 'ailleurs' | 'inconnue'; asOf: string | null; controleRamassage?: ControleRamassage }[] = [];
   let heldCount = 0;
   for (const course of courses) {
     const ordres = [course.orderId, ...(course.autres ?? [])];
@@ -115,7 +117,7 @@ export function deriveManifest(
         orderId,
         reading: fact === undefined ? 'inconnue' : held ? 'coursier' : 'ailleurs',
         asOf: fact?.asOf ?? null,
-        controleRamassage: fact?.controleRamassage ?? null,
+        ...(fact?.controleRamassage ? { controleRamassage: fact.controleRamassage } : {}),
       });
       if (!held) continue;
       heldCount += 1;

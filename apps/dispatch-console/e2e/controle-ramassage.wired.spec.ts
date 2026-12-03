@@ -67,7 +67,8 @@ test('each order a rider carries shows the check-up time custody gave, with cust
   const board = await tableau(w);
   expect(lecture(board, LENT.rider, LENT.order)).toMatchObject({ controleRamassage: { dwellSec: 300, withinTarget: false } });
   expect(lecture(board, VIF.rider, VIF.order)).toMatchObject({ controleRamassage: { dwellSec: 90, withinTarget: true } });
-  expect(lecture(board, RIEN.rider, RIEN.order)).toMatchObject({ controleRamassage: null });
+  expect(lecture(board, RIEN.rider, RIEN.order)).toMatchObject({ orderId: RIEN.order });
+  expect(lecture(board, RIEN.rider, RIEN.order)).not.toHaveProperty('controleRamassage');
 
   await page.route(`**${BASE}/**`, async (route) => {
     const request = route.request();

@@ -26,14 +26,16 @@ const lecture = (board: Json, riderId: string, orderId: string): Json | undefine
   (((board['manifestes'] as Record<string, Json>)[riderId]?.['custodyReadings'] ?? []) as Json[]).find((r) => r['orderId'] === orderId);
 
 describe('the founder\'s board carries the pickup check-up time', () => {
-  it('nothing checked yet: null; checked in 5 minutes: out of the target; checked in 90 seconds: within it — on the board and in the stored word', async () => {
+  it('nothing checked yet: no time; checked in 5 minutes: out of the target; checked in 90 seconds: within it — on the board and in the stored word', async () => {
     const b = banc();
     ouverts.push(b);
     const O = 'ord-tableau-controle-lent';
     const R = 'rider-tableau-controle-1';
     const code = await coursier(b, R, 'tc1');
     await courseAcceptee(b, [O], R, code, 'tc1');
-    expect(lecture(await tableau(b), R, O)).toMatchObject({ orderId: O, controleRamassage: null });
+    const avant = lecture(await tableau(b), R, O);
+    expect(avant).toMatchObject({ orderId: O });
+    expect(avant, 'no check-up time: the field is left out, as every empty field on the board').not.toHaveProperty('controleRamassage');
 
     await prisEnCharge(b, [O], code, { dwellSec: 300 });
     expect(lecture(await tableau(b), R, O)).toMatchObject({ orderId: O, reading: 'coursier', controleRamassage: { dwellSec: 300, withinTarget: false } });
