@@ -29,10 +29,10 @@
 
 **Seller trust tiers (progression, not payment) — OWNER: Risk/Moderation (`SellerTrustState`):**
 - **Provisional** — zero deposit · **one active order at a time** · limited quantity/order value · **approved launch categories only, no high-risk/counterfeit-prone categories** · **FULL_PREPAY orders only** · **every pickup rider-verified** · mandatory readiness confirmation · fast payout after accepted delivery.
-- **Verified** (after ≥3–5 clean delivered orders, no seller-fault failures, stock accuracy ≥ threshold, readiness + pickup-verification pass-rate ≥ threshold, no unresolved moderation/authenticity concern — thresholds are pilot parameters): **Option B unlocked** · multiple concurrent orders · higher value limits · better visibility · faster pickup.
+- **Verified** (after ≥3–5 clean delivered orders, no seller-fault failures, stock accuracy ≥ threshold, readiness + pickup-verification pass-rate ≥ threshold, no unresolved moderation/authenticity concern — thresholds are pilot parameters): **Option B unlocked** (suspended by the 2026-08-12 override: door payment is open to every seller) · multiple concurrent orders · higher value limits · better visibility · faster pickup.
 - **Trusted** (strong history): more concurrency · **reduced pickup checks where safe** · priority campaigns · wider reseller reach · future supplier tools.
 
-**Access-based consequences (never deposit-based):** 1st seller-fault → warning + retraining + lower visibility + back to one-at-a-time; repeated → Option B disabled, FULL_PREPAY-only, mandatory pickup verification, lower concurrency; serious/fraud → listings suspended, account review, removal. **Re-entry after suspension is blocked** on verified phone + payout-wallet identity + shop location + business identity (device = supporting signal only; device/household alone never auto-bans); human review for suspected duplicates.
+**Access-based consequences (never deposit-based):** 1st seller-fault → warning + retraining + lower visibility + back to one-at-a-time; repeated → Option B disabled, FULL_PREPAY-only, mandatory pickup verification, lower concurrency (the door part is suspended by the 2026-08-12 override; the rest stands); serious/fraud → listings suspended, account review, removal. **Re-entry after suspension is blocked** on verified phone + payout-wallet identity + shop location + business identity (device = supporting signal only; device/household alone never auto-bans); human review for suspected duplicates.
 
 ---
 
@@ -65,7 +65,7 @@
 
 ---
 
-## 5. Platform foundation & shared contracts  *(canonical — identical across all three specs; must match)*
+## 5. Platform foundation & shared contracts  *(this app's view of the shared rules; the shapes in the shared package, @platform/contracts, are the one truth)*
 
 ### 5.1 Kernel (`@platform/kernel`)
 Phone-alias identity (WhatsApp reverse-handshake; **phone is an alias, never the DB key**); no-street-address **Location** `{pin, zone, landmark, directions, maskedRelay}` + gazetteer; **French-first** i18n (Mooré/Dioula) + **audio notes** — all user-facing strings follow the **French Voice Standard** (Execution Contract §10.5: money-register calm/precise, selling-register Ouaga-warm, 6th-grade reading level, copy-lint enforced); offline-first (**queued = pending, never done**); guided-camera/media pipeline; shared types.
@@ -91,10 +91,14 @@ platformProductFeeRevenue = sellerPlatformFee + resellerPlatformFee     // = 0.0
 ```
 **Reconciliation invariant (CI):** `productSubtotal == sellerNet + resellerNet + platformProductFeeRevenue` AND `buyerTotal == productSubtotal + D`. **Delivery is OUTSIDE both fee bases.** Resellers MUST see `resellerNet` (not gross) before promoting. *Worked baseline:* B 10,000 · C 1,000 · M 1,500 · D 1,000 → subtotal 11,500, buyerTotal 12,500, sellerNet 8,500, resellerNet 2,000, platform product-fee revenue 1,000 (8,500 + 2,000 + 1,000 = 11,500 ✓).
 
+> **FOUNDER OVERRIDE 2026-08-25:** both platform rates are 0 until the founder names a fee design (« For now remove all charging fees system everywhere, I haven't found the proper fees charge design yet. »). The formulas stand. On the worked example the apps give: seller 9 000 FCFA, reseller 2 500 FCFA, platform 0 (not 8 500 / 2 000 / 1 000). The 5 % and 20 % stay the recorded target.
+
+> **Rounding law v1 (founder-confirmed 2026-07-09):** all amounts are whole FCFA. `sellerPlatformFee = floor(rate × B)`; `resellerPlatformFee = floor(rate × (C + M))`. The shares are by subtraction: `sellerNet = B − C − sellerPlatformFee`; `resellerNet = (C + M) − resellerPlatformFee`; never a separate multiplication. The fraction of a franc always stays with the participant, never the platform.
+
 ### 5.5 Payment modes & the money/custody boundary (NORMATIVE)
 `paymentMode ∈ {FULL_PREPAY, DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR}`.
 - **FULL_PREPAY:** `amountPaidAtCheckout = buyerTotal`, `amountDueAtDelivery = 0`. Held at aggregator until validation.
-- **DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR (Option B):** `amountPaidAtCheckout = D`, `amountDueAtDelivery = productSubtotal`; product paid by Mobile Money **at the door, before custody transfer**. **Not COD.** Restricted to **verified+ sellers**, category/price/zone-eligible, buyer-eligible.
+- **DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR (Option B):** `amountPaidAtCheckout = D`, `amountDueAtDelivery = productSubtotal`; product paid by Mobile Money **at the door, before custody transfer**. **Not COD.** Eligibility is the Shop+ spec §6.1's alone. **FOUNDER OVERRIDE 2026-08-12:** seller tier, category, price and zone are OPEN; the buyer check (`PayAtDoorEligibility`) stays.
 
 **Boundary:** buyer selects mode → **funds required legs** (full = buyerTotal; B = D) → provider hold → inventory **reserve** → **seller confirms package-ready** → dispatch → **rider pickup verification (before custody)** → **rider applies/witnesses Séra custody seal** → **custody begins** → transit → arrival + **buyer inspection** (category rules) → [Option B: buyer pays product leg → **provider-confirmed** → **HandoffAuthorization**] → **custody → customer** (buyer drop code entered last) → **ValidationDecision** → settlement **eligible** → **same/next-day split** (`sellerNet`, `resellerNet`, delivery to Séra, `platformProductFeeRevenue`, less payment fees). **Evidence supports, never auto-releases; no app marks paid.** **Custody MUST NOT transfer before authoritative provider confirmation of every due leg.** **No payment into any personal account** (rider/reseller/supplier). **"Held/escrow" wording is a legal Decision.**
 

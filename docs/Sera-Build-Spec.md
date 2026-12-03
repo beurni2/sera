@@ -45,7 +45,7 @@ Rider app / courier (own shift, assigned route/tasks, scoped contact, **pickup v
 
 ---
 
-## 5. Platform foundation & shared contracts  *(canonical — identical across all three specs; must match)*
+## 5. Platform foundation & shared contracts  *(this app's view of the shared rules; the shapes in the shared package, @platform/contracts, are the one truth)*
 
 ### 5.1 Kernel
 Phone-alias identity (phone is an alias, never the key); **no-street-address Location** `{pin,zone,landmark,directions,maskedRelay}` + gazetteer (the no-address primitive lives here); French-first i18n (Mooré/Dioula) + audio notes — all user-facing strings follow the **French Voice Standard** (Execution Contract §10.5: money-register calm/precise, selling-register Ouaga-warm, 6th-grade reading level, copy-lint enforced); offline-first (queued = pending, **never final custody/delivery**); media pipeline; shared types.
@@ -58,6 +58,10 @@ Expo/RN rider app (offline-first, low-end Android, **background location only on
 
 ### 5.4 Canonical money model (NORMATIVE — Séra reads delivery + amountDueAtDelivery only)
 Let **B**=base, **C**=commission, **M**=markup, **D**=delivery. `productSubtotal = B + M`; `buyerTotal = B + M + D`; `sellerNet = B − C − 0.05B`; `resellerNet = 0.80(C+M)`; `platformProductFeeRevenue = 0.05B + 0.20(C+M)`. **Reconciliation (CI):** `productSubtotal = sellerNet + resellerNet + platformProductFeeRevenue`; `buyerTotal = productSubtotal + D`. Séra sees **`deliveryFee` and (Option B) `amountDueAtDelivery`** for the doorstep flow — never commission or splits.
+
+> **FOUNDER OVERRIDE 2026-08-25:** both platform rates are 0 until the founder names a fee design (« For now remove all charging fees system everywhere, I haven't found the proper fees charge design yet. »). The formulas stand. On the worked example the apps give: seller 9 000 FCFA, reseller 2 500 FCFA, platform 0 (not 8 500 / 2 000 / 1 000). The 5 % and 20 % stay the recorded target.
+
+> **Rounding law v1 (founder-confirmed 2026-07-09):** all amounts are whole FCFA. `sellerPlatformFee = floor(rate × B)`; `resellerPlatformFee = floor(rate × (C + M))`. The shares are by subtraction: `sellerNet = B − C − sellerPlatformFee`; `resellerNet = (C + M) − resellerPlatformFee`; never a separate multiplication. The fraction of a franc always stays with the participant, never the platform.
 
 ### 5.5 Payment modes & the money/custody boundary (Séra drives the middle)
 `paymentMode ∈ {FULL_PREPAY, DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR}`. **Dispatch gate (SE-I02):** funded per mode. **Boundary:** fund legs → provider hold → reserve → **seller readiness** → **dispatch (single lease)** → **rider pickup verification (before custody)** → **rider applies/witnesses custody seal → custody begins** → transit (one current stop) → arrival + **buyer inspection (category rules, dwell 2–4 min)** → [**Option B:** buyer pays product leg → **authoritative provider confirmation** → **HandoffAuthorization**] → **custody → customer** (`buyerDropCode` entered last) → **ValidationDecision** → settlement **eligible**. **Evidence supports, never releases; a rider code/photo/GPS/self-declaration alone MUST NOT release money.** Courier wages/fuel are workforce obligations, **not splits of customer money**.

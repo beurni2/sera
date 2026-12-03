@@ -57,7 +57,7 @@ Every mock (Boutik+ projection, Séra delivery/handoff, provider) passes the **m
 |---|---|---|
 | **SP3.1 Attribution resolution + lock** ⚠ | M | Validate token → name reseller → quote locks `reseller_id` → immutable at confirmation; collision policy; no silent supplier/direct. |
 | **SP3.2 Immutable reconciling Quote + reservation** ⚠ | L | Quote carries the **full waterfall + paymentMode + amountPaidAtCheckout/amountDueAtDelivery**; **reconciles (CI)**; short reservation (atomic). No confirmed order without funded legs. |
-| **SP3.3 Two-option payment (paymentLegs)** ⚠ | L | **A: full leg; B: delivery leg now, product leg due**; provider sandbox; **idempotent (no duplicate charge)**; **« À payer maintenant / à la livraison »** UI (§6.1 copy, no « escrow »); Option-B eligibility gate (tier/category/price/zone/buyer). |
+| **SP3.3 Two-option payment (paymentLegs)** ⚠ | L | **A: full leg; B: delivery leg now, product leg due**; provider sandbox; **idempotent (no duplicate charge)**; **« À payer maintenant / à la livraison »** UI (§6.1 copy, no « escrow »); Option-B eligibility gate (tier/category/price/zone/buyer) (tier/category/price/zone open by the 2026-08-12 override; buyer enforced). |
 
 ### M4 — Tracking, inspection, door payment & problem path
 | **SP4.1 Buyer-safe tracking** | M | Responsible next party; masked relay; no exact rider tracking. |
@@ -112,9 +112,9 @@ Parrainage (reward reserved at referral, released only on validated delivery; **
 |---|---|---|
 | Aggregator + BCEAO perimeter + two-leg/refund fees + auth-capture | M3 real money | sandbox; *pending* |
 | Buyer-facing legal disclosure | M3/pilot | conservative disclosure |
-| Customer consent/retention/deletion | M6.3 | minimum-data; explicit consent |
+| Customer consent/retention/deletion | M6.3 | minimum-data; explicit consent; a buyer's phone, map pin, landmark and voice note are erased 30 days after her order ends (delivered, or its refund closed), an open refund keeping them until it closes (founder 2026-12-03) |
 | Category markup caps | M1.3 | tight cap; tune on pilot |
-| Tax/invoice | pilot | retain |
+| Tax/invoice | pilot | retain amounts and history; a buyer's contact follows the 30-day rule |
 | **Cercle build gate (spec §12; North Star §33)** | all of Phase C | Cercle stays direction, not work order |
 | **Campaign-allocation structure at partner** (per-campaign blocking, refund/release, top-up legality) | C1.3 · C3 top-up | settled-earnings allocation only; top-up *pending* |
 | **Cercle policy set** (moderation owner/SLA, min-review count, frequency limits, buyer-fault benefit per recipe, first-order fraud thresholds) | C1.x/C3 | strictest safe defaults |

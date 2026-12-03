@@ -123,7 +123,7 @@ Device matrix (low-end Android, low storage, app-kill, interrupted upload, offli
 | Verification/progression thresholds | M0/M3 | provisional limits |
 | Launch/prohibited categories + floor | M2/M4 | block category; floor ≥5,000 |
 | Merchant-of-record & agency model | pilot | conservative disclosure |
-| Tax/invoice/retention | pilot | retain; no irreversible payout |
+| Tax/invoice/retention | pilot | retain amounts and history; a buyer's contact follows the 30-day rule; no irreversible payout |
 | **PackLab build gate + platform-owner legal/merchant structure** | all of Phase 5 | PackLab stays direction, not work order |
 | **Three ceiling values** (cash cap · catalog-share % · GMV glide) | B9.5 | strictest safe defaults; recede readiness-gated |
 | **PackLab policy set** (restock multiple X · six-question + upgrade score · Media-Kit funding split · handling-class standards · electronics-gate criteria) | B9.x | strictest safe defaults |

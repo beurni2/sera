@@ -117,7 +117,7 @@ She sees **2 000 FCFA**, never "2 500 FCFA gross (minus fees)". Gross-first disp
 
 ### **Option B — DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR** *(the trust-builder)*
 - Buyer pays **1 000 FCFA delivery now**; pays **11 500 FCFA product at the door**, after inspecting.
-- Option B is available only when **all five** hold: seller tier ≥ **verified** · category **inspectable** · order ≤ the price cap (pilot ~25 000 FCFA) · **network-reliable zone** · `PayAtDoorEligibility.state = allowed`.
+- Option B is open to every seller, product, price and zone (**FOUNDER OVERRIDE 2026-08-12**: « for pay at the door I do not want any gate at all, make it open to any product from any supplier »); only the buyer check (`PayAtDoorEligibility.state = allowed`) is applied. The five conditions stay as the frame, with open values: seller tier · category · order price · zone · `PayAtDoorEligibility.state = allowed`.
 - **The hard rule (SE-I11):** custody does **not** transfer until the door payment is **authoritatively confirmed by the provider**. Not the rider's word. Not a screenshot. The webhook.
 - **Why it exists:** in a market where nobody trusts a stranger's link, "you pay when you see it" is the single most powerful conversion lever available — and it is *safe* only because the custody chain makes it safe.
 
@@ -134,7 +134,7 @@ She sees **2 000 FCFA**, never "2 500 FCFA gross (minus fees)". Gross-first disp
 - **Zero deposit. Zero caution. Zero reserve. Ever.** (B+I-12) No field, no flow, no exception.
 - **Seller-fault losses do not debit the seller** — the **Protection Fund** absorbs them (capitalized *before* launch, not from float).
 - **Buyer refunds are never gated on the fund's solvency** (B+I-13). A buyer owed money gets it, period.
-- Trust tiers: **provisional → verified → trusted**, earned by evidence, unlocking Option B and higher limits.
+- Trust tiers: **provisional → verified → trusted**, earned by evidence, unlocking Option B and higher limits. *(The Option B part no longer applies while the 2026-08-12 override stands: door payment is open to every seller.)*
 
 ---
 
@@ -210,6 +210,8 @@ A photo, a GPS ping, a rider's declaration — **none of these release money**. 
 | **Provisional** | Sign up (free) | 1 active order at a time · approved categories only · **buyer must FULL_PREPAY** · mandatory readiness photo · rider verifies every pickup |
 | **Verified** | Clean validated deliveries, no unresolved disputes | **Option B enabled for his products** · more concurrent orders |
 | **Trusted** | Sustained performance | Highest limits, lightest friction |
+
+*While the 2026-08-12 override stands, the tiers' door-payment lines (« buyer must FULL_PREPAY », « Option B enabled for his products ») do not apply: door payment is open to every seller; only the buyer check is applied.*
 
 **The zero-deposit law (B+I-12):** no screen ever asks for money. No "caution", no "reserve", no "guarantee". If a future feature needs one, the feature is wrong.
 
@@ -360,11 +362,13 @@ The price comes from Séra's `DeliveryFeeQuote`. **No other party may invent it.
 |---|---|---|
 | Pays now | **12 500 FCFA** (product + delivery) | **1 000 FCFA** (delivery only) |
 | Pays at the door | — | **11 500 FCFA** (the product) |
-| Who can use it | **Everyone, always** | Option B is available only when **all five** hold: seller tier ≥ **verified** · category **inspectable** · order ≤ the price cap (pilot ~25 000 FCFA) · **network-reliable zone** · `PayAtDoorEligibility.state = allowed`. |
+| Who can use it | **Everyone, always** | Option B is open to every seller, product, price and zone (**FOUNDER OVERRIDE 2026-08-12**: « for pay at the door I do not want any gate at all, make it open to any product from any supplier »); only the buyer check (`PayAtDoorEligibility.state = allowed`) is applied. The five conditions stay as the frame, with open values: seller tier · category · order price · zone · `PayAtDoorEligibility.state = allowed`. |
 | Her protection | Held at the licensed provider until validated delivery | **She sees the product before she pays for it** |
 
 **When Option B is unavailable, it is shown disabled — with the honest reason**, never hidden:
 > *« Indisponible — vendeur en période d'essai (prépaiement uniquement) »* · *« Indisponible au-delà de 25 000 FCFA »*
+
+*These two examples no longer apply while the 2026-08-12 override stands: the seller's tier and the price are not checked; only the buyer check can make Option B unavailable.*
 
 **The screen states plainly what is paid now and what is due at delivery** (SP-I13). No confirmed order without the funded legs for its mode. **A retry never charges her twice.**
 
@@ -580,7 +584,7 @@ A place where a human can: pay someone early · forgive a fee · fabricate a del
 | 5 | **Buyer PWA** | Awa opens the link. Sees the dress, 11 500 FCFA, « Livré par Séra », « Paiement protégé ». | SP-I03 |
 | 6 | **Buyer PWA** | She drops a pin, picks her zone, names a landmark, records a voice note of directions. **No street address is ever requested.** | Kernel `Location` |
 | 7 | **Buyer PWA** | Delivery: **Standard 1 000 FCFA** (Séra's quote — the only price authority). | Séra owns D |
-| 8 | **Buyer PWA** | She chooses **Option B**: pays **1 000 FCFA now**, **11 500 FCFA at the door**. (Allowed: Ousmane is *verified*, order ≤ 25 000 FCFA.) | SP-I13, tiers |
+| 8 | **Buyer PWA** | She chooses **Option B**: pays **1 000 FCFA now**, **11 500 FCFA at the door**. (Allowed: door payment is open to every seller since 2026-08-12, and she passes the buyer check.) | SP-I13, tiers |
 | 9 | **Ledger** | Quote locked & immutable: 8 500 / 2 000 / 1 000 / 1 000. `reseller_id` locked to Aïcha. | SP-I01, B+I-04 |
 | 10 | **Boutik+** | Ousmane packs, confirms **« Produit prêt »** with readiness evidence. *(No drop code in it — ever.)* | B+I-06 |
 | 11 | **Séra** | Task enters the queue — **funded (delivery leg) + ready + not cancelled**. Dispatcher assigns Moussa via a single atomic lease. | SE-I02, SE-I01 |
@@ -707,10 +711,10 @@ Performance budgets are named at E0 and enforced: 60fps feel on a 1GB device, sk
 | **Protection Fund opening capital + allocation %** | Launch | Seed conservative, calibrate to pilot loss |
 | Merchant-of-record & agency model | Legal | — |
 | Buyer-facing legal disclosure of who is responsible for what | Launch | — |
-| Consent / data retention / deletion (BF law) | Launch | Strictest |
+| Consent / data retention / deletion (BF law) | Launch | **Decided 2026-12-03** (founder card « 30 days after it ends »): a buyer's phone, map pin, landmark and voice note are erased everywhere 30 days after her order ends (delivered, or its refund closed); an open refund keeps them until it closes. Consent and the rest of Burkina law: still open, strictest. |
 | Delivery fee table + zones + min-margin gate | Séra pricing | — |
 | Category floor + final launch/prohibited categories | Catalog | Conservative list |
-| Tax / invoice / record retention | Launch | Retain everything |
+| Tax / invoice / record retention | Launch | Retain everything: amounts and order history only; never a buyer's contact past the 30 days above |
 | **PackLab:** the three ceiling values · restock multiple · upgrade score · platform-as-owner legal structure | B+9 | Gate closed |
 | **Cercle:** campaign-allocation structure at the partner · MoMo top-up legality · moderation SLA | SP9 | Gate closed |
 | **⚠ Where the platform Ops console lives** (recommend a fifth repo `platform`) — see Part 9 | Fund, claims, reconciliation, moderation, T&S, kill-switches | **Undecided — ops functions are specified but homeless** |
