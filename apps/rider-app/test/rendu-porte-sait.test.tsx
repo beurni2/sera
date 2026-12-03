@@ -40,7 +40,12 @@ import { __modeChargement } from './doubles/expo-audio';
  * window already decided, `ladder_already_open`); a window that already ended
  * answers a second expiry with the end it recorded, `duplicate: true`, logging
  * nothing, while nothing has closed its road since (custody-do
- * `repeatedExpiry`); a return opens once — the same seal again answers
+ * `repeatedExpiry`); a window's end on a delivered order is
+ * `order_already_delivered`, before any other refusal (custody-spine
+ * `escalateExpiredWindow`:
+ * « if (this.eligibilityEmittedForOrder.has(this.chain.order_id)) { return { ok: false, reason: 'order_already_delivered' }; } »),
+ * and so is a refusal on a delivered order, before its reason is judged
+ * (custody-spine `recordDoorRefusal`, the same line, its first check); a return opens once — the same seal again answers
  * `return_opened` with `duplicate: true`, another seal `return_in_progress`;
  * a proof sent while the return is decided or open is `return_in_progress`,
  * after the held-proof answer; the drop waits for the
@@ -236,6 +241,8 @@ function custody(m: Monde): Route {
     }
     if (path === '/rider/door/refusal') {
       const reason = String(body?.['reasonCode']);
+      // A delivered order takes no refusal: custody says so before it judges the reason.
+      if (m.livree) return commit(id, refus('order_already_delivered'));
       if (!TAXONOMY.includes(reason)) return commit(id, refus('reason_not_in_taxonomy'));
       // Going home already (her valid refusal, or the return opened); a return
       // only DECIDED by the window is the one window, below.
@@ -263,6 +270,8 @@ function custody(m: Monde): Route {
       if (m.finEnregistree !== null && !m.livree && m.inspection !== 'valid_rejection' && !m.retourOuvert) {
         return { status: 200, json: { ...m.finEnregistree.json, duplicate: true } };
       }
+      // A delivered order's window has nothing left to end: custody says so first.
+      if (m.livree) return commit(id, refus('order_already_delivered'));
       if (m.retourOuvert || m.inspection === 'valid_rejection') return commit(id, refus('return_in_progress'));
       if (m.fenetre === null) return commit(id, refus('no_buyer_fault_refusal'));
       // The window ended and its road has closed since: there is no second end to decide.

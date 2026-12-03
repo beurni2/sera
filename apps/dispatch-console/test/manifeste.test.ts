@@ -3,6 +3,7 @@ import {
   FIN_SERVICE_IDLE,
   annulerFin,
   commencerFin,
+  controleKey,
   demanderFin,
   etapeKey,
   finEchouee,
@@ -44,10 +45,10 @@ describe('manifesteRows — the board’s manifests, read defensively, sorted by
   it('one row per rider with a manifest: the one current stop or none, the packages, an unknown reading said, the pending exception', () => {
     const rows = manifesteRows(board);
     expect(rows).toEqual([
-      { riderId: 'rider-a', riderName: 'Awa', currentStop: null, stopsCount: 0, packageIds: ['pkg-2'], lectureInconnue: true, finDeService: null },
+      { riderId: 'rider-a', riderName: 'Awa', currentStop: null, stopsCount: 0, packageIds: ['pkg-2'], lectureInconnue: true, finDeService: null, controles: [] },
       {
         riderId: 'rider-b', riderName: 'Boss', currentStop: { kind: 'livraison', orderId: 'ord-1' }, stopsCount: 1, packageIds: ['pkg-1'], lectureInconnue: false,
-        finDeService: { nextOwner: 'return_to_hub_task', packageIds: ['pkg-1'], at: '2026-09-18T18:00:00.000Z' },
+        finDeService: { nextOwner: 'return_to_hub_task', packageIds: ['pkg-1'], at: '2026-09-18T18:00:00.000Z' }, controles: [],
       },
     ]);
   });
@@ -56,7 +57,48 @@ describe('manifesteRows — the board’s manifests, read defensively, sorted by
     expect(manifesteRows(null)).toEqual([]);
     expect(manifesteRows({ ok: true, board: { riders: [] } })).toEqual([]);
     const rows = manifesteRows({ board: { manifestes: { r: { currentStop: { kind: 'teleport', orderId: 'o' }, custodyInventory: 'no' } } } });
-    expect(rows).toEqual([{ riderId: 'r', riderName: 'r', currentStop: null, stopsCount: 0, packageIds: [], lectureInconnue: false, finDeService: null }]);
+    expect(rows).toEqual([{ riderId: 'r', riderName: 'r', currentStop: null, stopsCount: 0, packageIds: [], lectureInconnue: false, finDeService: null, controles: [] }]);
+  });
+
+  it('the pickup check-up time, per order, as custody gave it: kept with custody\'s own word; none given, or anything malformed, is no time — and the rest of the row stands', () => {
+    const asOf = '2026-12-03T09:00:00.000Z';
+    const lu = (orderId: string, controleRamassage?: unknown) => ({ orderId, reading: 'coursier', asOf, ...(controleRamassage === undefined ? {} : { controleRamassage }) });
+    const rows = manifesteRows({
+      board: {
+        riders: [{ riderId: 'r', displayName: 'Boss' }],
+        manifestes: {
+          r: {
+            currentStop: { kind: 'livraison', orderId: 'o-lent' }, custodyInventory: ['pkg-1'], stops: [{ kind: 'livraison', orderId: 'o-lent' }],
+            custodyReadings: [
+              lu('o-lent', { dwellSec: 300, withinTarget: false }),
+              lu('o-vif', { dwellSec: 90, withinTarget: true }),
+              // Custody's word stands even where a console rule would say otherwise: never re-judged here.
+              lu('o-dit', { dwellSec: 500, withinTarget: true }),
+              lu('o-rien', null),
+              lu('o-avant'),
+              lu('o-texte', { dwellSec: '300', withinTarget: false }),
+              lu('o-negatif', { dwellSec: -5, withinTarget: true }),
+              lu('o-infini', { dwellSec: Infinity, withinTarget: true }),
+              lu('o-sans-mot', { dwellSec: 120 }),
+              lu('o-mot-texte', { dwellSec: 120, withinTarget: 'true' }),
+              lu('o-nombre', 300),
+              lu('o-liste', [300, false]),
+              lu('', { dwellSec: 100, withinTarget: true }),
+            ],
+          },
+        },
+      },
+    });
+    expect(rows).toEqual([
+      {
+        riderId: 'r', riderName: 'Boss', currentStop: { kind: 'livraison', orderId: 'o-lent' }, stopsCount: 1, packageIds: ['pkg-1'], lectureInconnue: false, finDeService: null,
+        controles: [
+          { orderId: 'o-lent', dwellSec: 300, withinTarget: false },
+          { orderId: 'o-vif', dwellSec: 90, withinTarget: true },
+          { orderId: 'o-dit', dwellSec: 500, withinTarget: true },
+        ],
+      },
+    ]);
   });
 
   it('every word is a catalog key', () => {
@@ -68,6 +110,8 @@ describe('manifesteRows — the board’s manifests, read defensively, sorted by
     expect(finRefusKey('rider_not_carrying')).toBe('fin_service.refus_pas_de_colis');
     expect(finRefusKey('custody_unverifiable')).toBe('fin_service.refus_garde_illisible');
     expect(finRefusKey('anything_else')).toBe('fin_service.echec');
+    expect(controleKey(true)).toBe('console.dwell_in_target');
+    expect(controleKey(false)).toBe('console.dwell_out_target');
   });
 
   it('« un autre coursier reprend » names WHICH one — blank or spaces is nobody, and nobody is refused locally', () => {

@@ -48,7 +48,9 @@ test('the console shell boots on the sera theme with catalog strings', async ({ 
   await expect(page.locator('h2').nth(8)).toHaveText('Courses du tableau');
   await expect(page.locator('h2').nth(9)).toHaveText('Flotte');
   await expect(page.locator('h2').nth(10)).toHaveText('Codes coursiers');
-  await expect(page.getByText('Temps de contrôle au ramassage : 165 s — Dans la cible')).toBeVisible();
+  // The pickup check-up time is custody's, per order, on a rider's row: a console
+  // that asked the board nothing shows none.
+  await expect(page.getByText('Temps de contrôle au ramassage')).toHaveCount(0);
   await expect(page.getByText('12:18 · Retour au vendeur · Argent pas prêt')).toBeVisible();
   // D7 staffed-hours default — copy only.
   await expect(page.locator('.hours-note')).toHaveText('Service en journée.');
