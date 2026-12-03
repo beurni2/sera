@@ -26,12 +26,20 @@ import { __modeChargement } from './doubles/expo-audio';
  * open` · `window_not_expired` · `window_expired` into `return` or
  * `reschedule` by the canon escalation split · `no_valid_rejection` ·
  * `return_not_open` · `return_two_key_refused` burning nothing); the handover
- * opens ONLY on the exact pair the test armed as logistics would. The door
+ * opens ONLY on the exact pair the test armed as logistics would, and once it
+ * closed the same two keys answer it as recorded, `duplicate: true`, logging
+ * nothing, other keys `return_not_open`; a return opens once — the same seal
+ * again answers `return_opened` with `duplicate: true`, another seal
+ * `return_in_progress`. The door
  * rules custody keeps (porte-verite.e2e drives them on the real Worker): a
  * door act before custody holds the arrival — evidence, inspection, refusal,
  * the window's expiry, the opening of a return decided at her door (never the
  * dispatcher's) — is `not_arrived` and is not logged; a window that already
- * ended answers a second expiry `attempt_out_of_sequence`; the attempt's one
+ * ended answers a second expiry with the end it recorded, `duplicate: true`,
+ * logging nothing, while nothing has closed its road since — no valid refusal,
+ * no return opened, no dispatcher's return over it (custody-do
+ * `repeatedExpiry`); a proof sent while the return is decided or open is
+ * `return_in_progress`, after the held-proof answer; the attempt's one
  * inspection answers a repeat with what was
  * recorded and refuses a contrary one by name (`inspection_already_accepted`,
  * `inspection_already_refused_valid`); a prepaid file refuses the money
@@ -134,11 +142,15 @@ interface RetourWorld {
   /** Custody's clock says the window has passed. The TEST moves it, as time would. */
   expired: boolean;
   expiredInto: 'return' | 'reschedule' | null;
+  /** The window's end custody answered 200 — what it answers again while the road stands. */
+  finEnregistree: { status: number; json: Record<string, unknown> } | null;
   /** REPROGRAMMATION-2 — the dispatcher's `/produce/return/apply` landed on
    *  custody: the ladder now reads `return`, so the rider's return-open door
    *  opens exactly as it does after an escalating expiry (spine `openReturn`). */
   returnDecided: boolean;
   returnOpen: boolean;
+  /** The seal the return was opened with. */
+  sceauRetour: string | null;
   /** The delivery evidence is ON the ledger (one bundle, held once — the
    *  spine refuses a second by name, BEFORE it even reads the ids). */
   preuveTenue: boolean;
@@ -175,6 +187,10 @@ function custody(world: RetourWorld, course: CourseState): Route {
       // custody-spine.ts: `evidence_already_submitted` is judged FIRST — a
       // held bundle answers so whatever ids the second submission names.
       if (world.preuveTenue) return { status: 409, json: { ok: false, reason: 'evidence_already_submitted' } };
+      // A parcel going home takes no delivery proof; a proof already held answers as held, first.
+      if (world.validRejection || world.returnOpen || world.expiredInto === 'return' || world.returnDecided) {
+        return { status: 409, json: { ok: false, reason: 'return_in_progress' } };
+      }
       world.preuveTenue = true;
       return { status: 200, json: { ok: true, status: 'evidence_recorded' } };
     }
@@ -237,6 +253,10 @@ function custody(world: RetourWorld, course: CourseState): Route {
     if (path === '/rider/door/expire') {
       if (prior !== null) return prior;
       if (!world.arrivee) return pasArrive;
+      // The end sent again while nothing has closed its road: the end on record, nothing logged.
+      if (world.finEnregistree !== null && !world.validRejection && !world.returnOpen && !world.returnDecided) {
+        return { status: 200, json: { ...world.finEnregistree.json, duplicate: true } };
+      }
       if (world.validRejection || world.returnOpen) return commit(id, { status: 409, json: { ok: false, reason: 'return_in_progress' } });
       if (world.ladder === null) return commit(id, { status: 409, json: { ok: false, reason: 'no_buyer_fault_refusal' } });
       if (world.expiredInto !== null || world.returnDecided) return commit(id, { status: 409, json: { ok: false, reason: 'attempt_out_of_sequence' } });
@@ -245,22 +265,34 @@ function custody(world: RetourWorld, course: CourseState): Route {
       world.expiredInto = family;
       // A reschedule ends the attempt: the next passage gets its own one inspection.
       if (family === 'reschedule') world.inspectionRecorded = false;
-      return commit(id, {
+      world.finEnregistree = {
         status: 200,
         json: { ok: true, kind: 'window_expired', outcome: { family, reasonCode: world.ladder.reason, faultClass: 'buyer', attempt: { number: 2 } } },
-      });
+      };
+      return commit(id, world.finEnregistree);
     }
     if (path === '/rider/return/open') {
       if (prior !== null) return prior;
+      // A return opens once: the same seal again is the opening on record; another seal is refused.
+      if (world.returnOpen) {
+        return commit(id, body?.['returnSealId'] === world.sceauRetour
+          ? { status: 200, json: { ok: true, kind: 'return_opened', duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
       const retourDePorte = !world.returnOpen && !world.returnDecided && (world.validRejection || world.expiredInto === 'return');
       if (retourDePorte && !world.arrivee) return pasArrive;
       if (!world.validRejection && world.expiredInto !== 'return' && !world.returnDecided) return commit(id, { status: 409, json: { ok: false, reason: 'no_valid_rejection' } });
       world.returnOpen = true;
+      world.sceauRetour = String(body?.['returnSealId']);
       return commit(id, { status: 200, json: { ok: true, kind: 'return_opened' } });
     }
     if (path === '/rider/return/handover') {
       if (prior !== null) return prior;
-      if (!world.returnOpen) return commit(id, { status: 409, json: { ok: false, reason: 'return_not_open' } });
+      // The same two keys after the return closed: the handover on record, nothing logged.
+      if (world.returned && world.armed !== null && body?.['sellerKey'] === world.armed.seller && body?.['riderKey'] === world.armed.rider) {
+        return { status: 200, json: { ok: true, kind: 'returned_to_supplier', duplicate: true } };
+      }
+      if (!world.returnOpen || world.returned) return commit(id, { status: 409, json: { ok: false, reason: 'return_not_open' } });
       // Both-or-neither, and a refused pair burns nothing: the fake keeps the
       // armed pair intact, exactly as the registry checks before consuming.
       if (world.armed === null || body?.['sellerKey'] !== world.armed.seller || body?.['riderKey'] !== world.armed.rider) {
@@ -283,7 +315,8 @@ function custody(world: RetourWorld, course: CourseState): Route {
 
 const freshWorld = (): RetourWorld => ({
   arrivee: false, inspectionRecorded: false, validRejection: false, faute: null, ladder: null, expired: false, expiredInto: null,
-  returnDecided: false, returnOpen: false, preuveTenue: false, armed: null, returned: false, recorded: new Map(),
+  finEnregistree: null, returnDecided: false, returnOpen: false, sceauRetour: null, preuveTenue: false, armed: null, returned: false,
+  recorded: new Map(),
 });
 const courseInMode = (paymentMode: string): CourseState => ({
   status: 'active_unacknowledged', paymentMode, codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null, closed: false,
