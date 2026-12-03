@@ -57,7 +57,7 @@ All three acts are the same workflow: on GitHub, **Actions → restauration → 
 
 Every act prints `empreinte`, the book's fingerprint, at the top, and writes it with the act and the bookmarks to the run's summary on GitHub (section 4).
 
-### Step 1 — Look first (`regarder`). This changes nothing.
+### Step 1 — Look first (`regarder`). This changes no data.
 
 Always the first run on a real service. Leave **marque** empty. Put the moment you want in **instant**.
 
@@ -65,6 +65,8 @@ The run prints two bookmarks — a bookmark is a long code like `0000007b-0000b2
 
 - `maintenant` — the book now. Write it down: it is how you come back to today.
 - `aInstant` — the book at the moment you asked.
+
+`regarder` changes no data. Like every run, though, it puts its key on the service and takes it off, and each makes a new version of the service, which can restart the book: while a rewind is waiting (section 5, « Rewind still waiting »), a `regarder` run can make it happen.
 
 ### Step 2 — Bring it back (`restaurer`)
 
@@ -95,7 +97,7 @@ Restarts the book without changing anything. Use it only if step 2 says the rest
 
 ## 4. Was this order rewound?
 
-A look answers it, and changes nothing.
+A look answers it, and changes no data.
 
 1. Run `regarder` with worker `custody-service`, classe `CUSTODY`, the order id in **nom**, and **instant** empty.
 2. Open that run's summary on GitHub. It shows `empreinte (this object's fingerprint):` and 64 letters and digits. That is this order's fingerprint: it is made from the class and the name, it never shows the name, and it is the same every time for the same order.
