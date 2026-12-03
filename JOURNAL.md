@@ -3,6 +3,41 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-03 · FLOTTE-BORNÉE-1 + a console test that waited too little — the fleet history and a refused order's facts are stored one row each, the course-close door fails by name, and five console checks wait for the call they read · lane S35 + coordinator · on the branch, NOT merged, NOT deployed
+
+**Founder.** Batch 17 « you can start the next batch » (2026-12-02 23:44 UTC). Batch 11's « Only after your go » reading holds: this work stays on this machine until he answers the report.
+
+**Spec.** CLAUDE.md §3 Law 7 (« Performance budgets are named at E0 and enforced ») and Law 3 (one current custodian); Sera-Build-Spec §5 (RiderShift · Motorcycle{ fleetTranche }) and the Building-Plan SE7.2 line quoted at the top of `src/flotte.ts`; this journal's STOCKAGE-BORNÉ-1 (« A save the storage refuses answers `persist_failed` at every door ») and FLOTTE-1.
+
+**What changed.**
+- *The fleet book keeps its history one row per item.* Closed courses, shift entries and fuel lines are written as their own rows, keyed by time (`flotte.ts`: `cleEntree`, `cleQuart`, `cleCourse`, `cleCourseVue`, `cleRejeu`); the one hot value keeps only what is still open (motos, hypotheses, open shifts, counters). Each move writes the rows first, at most 128 keys per put, and the hot value alone last, so a stop half-way finishes on the next load with no row lost or doubled. An object that still holds the old single value moves it out once, on load.
+- *The founder's fleet desk reads three bounded ranges* and answers exactly as before (byte-compared before and after the move).
+- *A cancelled order nobody holds moves to its archive.* Its facts leave the hot projections; a package moves only whole, only when every member is cancelled and none is live, and never while another hot package names one of its members. A replayed fact for a moved order answers from the archive as before; « à préparer » is unchanged; task-ready and compose still answer 422 `order_cancelled` for a moved order.
+- *The course-close door* counts the closed course through the same write path as every other door, so a refused save answers `persist_failed` (500) and memory reloads, instead of a direct put.
+- *« Retirer »* keeps only a courier's custody word for the order and drops every other custody fact for it.
+- *Console browser tests.* Five checks read the list of calls the page sent straight after a tap, before the browser's request had arrived. Each now waits for the call and asserts exactly what it asserted before (`courses-colis` 195, `courses-reprendre` 184/244/335, `courses-retirer-garde` 150). Found by the board, where one of them failed once.
+
+**What did not change.** No money rule, no message shape between the apps, no canon pin, no console code. The founder's fleet desk answer is the same bytes.
+
+**Accepted answer changes, unreachable from the console.** For a moved order, « Retirer » answers `inconnu` and the return-open read answers 200 instead of 409. The console offers « Retirer » only on task and assignment rows, which a moved order no longer has.
+
+**Evidence.**
+- *Real logistics Worker under Miniflare, sizes read back from storage.* A launch mix of closed courses, shifts and fuel lines leaves the hot value flat while the rows exist one per item; at the per-value cap a shift start and custody's course-close wire still succeed; a refused save at the close door answers `persist_failed` and reloads; an old single value moves out once and a second load moves nothing; 300 funded-then-cancelled orders leave the projections within the stated bound; « Retirer » leaves no custody fact but a courier's.
+- *Two flaky tests fixed, not re-run:* `reprendre.e2e` (l.766) and `retour-vivant.e2e` (l.336, l.588) read the supplier key once, before the product released it; each now waits for it.
+- *Mutations.* M1–M18, each anchor matched once, red, restored and checked with `cmp`; plus one by the coordinator (the desk's line limit), red twice, restored.
+- *Board (coordinator), turbo forced, 0 cached:* logistics 67 files / 765 (was 742), custody 44 / 521, rider app 68 / 649, dispatch console 14 / 125, evidence 2 / 5, observability 1 / 3, commerce-core 1 / 7, flags-client 1 / 3; every gate green except the console's Playwright run, 57 of 58 (the race above). After the fix: console Playwright 58 / 58, and the three changed files five times over, 75 / 75.
+
+**Verifier (ONE pass, fresh context, handled once, not re-inspected).** 0 blocker, 1 major, 2 minor, 3 notes. Fixed: a moved order's closed task answered as already claimed (it now goes back to the queue); a lone move could strand a package-mate (guarded); the hot-value-last order was unproven (a pure write plan with its own unit test). Notes journalled below.
+
+**Still open.**
+- A rescheduled course's lineage, and a package's « retirés entiers » list, stay in the hot value.
+- A funded order that never moves on, and a cancelled order still named by an outbox row or a custody fact, stay hot until that row or fact clears.
+- The fleet history rows are kept for good; no retention rule yet.
+
+**Release order.** Séra logistics alone (custody and the rider app are unchanged); the console is pulled from main by the founder.
+
+---
+
 ## 2026-12-02 · Batch 16 (PORTE-FICHIER-1 + PORTE-TABLEAU-1) — DEPLOYED, MERGED; rider app PUBLISHED
 
 **Founder.** « Go and Ok » on the batch 16 report (2026-12-02 21:46 UTC): push, open the pull requests, merge and release in order, Séra first, and his OK on the ceiling numbers as written. Each service deploy waited for his approval in the `production` environment.
