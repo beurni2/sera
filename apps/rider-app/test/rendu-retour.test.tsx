@@ -47,7 +47,10 @@ import { __modeChargement } from './doubles/expo-audio';
  * are `buyer_was_present`; a return decided or opened refuses the inspection
  * — also after one was recorded — and the drop (`return_in_progress`); a
  * reschedule ends the attempt and clears its inspection, where custody-spine.ts:1128
- * does (her accord is asked again on the next visit). What it does
+ * does (her accord is asked again on the next visit); once the drop handed
+ * it to her, a door refusal or a window's end is `order_already_delivered`,
+ * before any other refusal and with no end on record answered again
+ * (custody-spine `recordDoorRefusal`, `escalateExpiredWindow`). What it does
  * NOT model (the standing rendu-course bound): the wires between the two
  * Workers — the cross-Worker seam test in logistics-service/test owns those.
  */
@@ -157,6 +160,8 @@ interface RetourWorld {
   /** Logistics' arm landed on custody: the exact pair the handover must present. */
   armed: { seller: string; rider: string } | null;
   returned: boolean;
+  /** Handed to her: custody's « delivered » refuses the door's acts by name, first (custody-spine `recordDoorRefusal`, `escalateExpiredWindow`). */
+  livree: boolean;
   recorded: Map<string, { status: number; json: Record<string, unknown> }>;
 }
 
@@ -233,6 +238,8 @@ function custody(world: RetourWorld, course: CourseState): Route {
     if (path === '/rider/door/refusal') {
       if (prior !== null) return prior;
       if (!world.arrivee) return pasArrive;
+      // A delivered order takes no refusal: custody says so before it judges the reason.
+      if (world.livree) return commit(id, { status: 409, json: { ok: false, reason: 'order_already_delivered' } });
       const reason = String(body?.['reasonCode']);
       if (!TAXONOMY.includes(reason)) return commit(id, { status: 409, json: { ok: false, reason: 'reason_not_in_taxonomy' } });
       if (world.validRejection || world.returnOpen) return commit(id, { status: 409, json: { ok: false, reason: 'return_in_progress' } });
@@ -254,9 +261,11 @@ function custody(world: RetourWorld, course: CourseState): Route {
       if (prior !== null) return prior;
       if (!world.arrivee) return pasArrive;
       // The end sent again while nothing has closed its road: the end on record, nothing logged.
-      if (world.finEnregistree !== null && !world.validRejection && !world.returnOpen && !world.returnDecided) {
+      if (world.finEnregistree !== null && !world.livree && !world.validRejection && !world.returnOpen && !world.returnDecided) {
         return { status: 200, json: { ...world.finEnregistree.json, duplicate: true } };
       }
+      // A delivered order's window has nothing left to end: custody says so first.
+      if (world.livree) return commit(id, { status: 409, json: { ok: false, reason: 'order_already_delivered' } });
       if (world.validRejection || world.returnOpen) return commit(id, { status: 409, json: { ok: false, reason: 'return_in_progress' } });
       if (world.ladder === null) return commit(id, { status: 409, json: { ok: false, reason: 'no_buyer_fault_refusal' } });
       if (world.expiredInto !== null || world.returnDecided) return commit(id, { status: 409, json: { ok: false, reason: 'attempt_out_of_sequence' } });
@@ -307,6 +316,7 @@ function custody(world: RetourWorld, course: CourseState): Route {
       if (world.validRejection || world.returnOpen || world.expiredInto === 'return' || world.returnDecided) {
         return commit(id, { status: 409, json: { ok: false, reason: 'return_in_progress' } });
       }
+      world.livree = true;
       return commit(id, { status: 200, json: { ok: true, status: 'custody_with_customer' } });
     }
     return null;
@@ -316,7 +326,7 @@ function custody(world: RetourWorld, course: CourseState): Route {
 const freshWorld = (): RetourWorld => ({
   arrivee: false, inspectionRecorded: false, validRejection: false, faute: null, ladder: null, expired: false, expiredInto: null,
   finEnregistree: null, returnDecided: false, returnOpen: false, sceauRetour: null, preuveTenue: false, armed: null, returned: false,
-  recorded: new Map(),
+  livree: false, recorded: new Map(),
 });
 const courseInMode = (paymentMode: string): CourseState => ({
   status: 'active_unacknowledged', paymentMode, codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null, closed: false,

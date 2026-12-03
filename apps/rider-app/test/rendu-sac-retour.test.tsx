@@ -134,6 +134,7 @@ interface Ledger {
   verified: boolean;
   sealed: boolean;
   /** Custody holds the rider's arrival on this order's file. */
+  partie: boolean;
   arrivee: boolean;
   evidence: boolean;
   refused: boolean;
@@ -150,7 +151,7 @@ interface World {
 }
 
 const freshLedger = (): Ledger => ({
-  pickupUsed: false, verified: false, sealed: false, arrivee: false, evidence: false, refused: false, faute: null, returnOpen: false, cles: null,
+  pickupUsed: false, verified: false, sealed: false, partie: false, arrivee: false, evidence: false, refused: false, faute: null, returnOpen: false, cles: null,
   returned: false,
 });
 const freshWorld = (): World => ({ ledgers: { [A]: freshLedger(), [B]: freshLedger() }, recorded: new Map() });
@@ -181,10 +182,20 @@ function custody(world: World): Route {
       l.sealed = true;
       return commit({ status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: TASK, package_id: `pkg-${orderId}` } } });
     }
-    if (path === '/rider/transit/depart') return commit({ status: 200, json: { ok: true, status: l.sealed ? 'departed' : 'refused' } });
+    // custody-do `/transit/depart|arrive`: first-wins facts, no command-id replay; a fact
+    // already held answers `deja` under any id, before the seal `custody_not_with_courier`,
+    // an arrival before the departure `not_departed`.
+    if (path === '/rider/transit/depart') {
+      if (l.partie) return { status: 200, json: { ok: true, status: 'deja', at: '2026-12-03T09:10:00.000Z' } };
+      if (!l.sealed) return { status: 409, json: { ok: false, reason: 'custody_not_with_courier' } };
+      l.partie = true;
+      return { status: 200, json: { ok: true, status: 'departed', at: '2026-12-03T09:10:00.000Z' } };
+    }
     if (path === '/rider/transit/arrive') {
+      if (l.arrivee) return { status: 200, json: { ok: true, status: 'deja', at: '2026-12-03T09:30:00.000Z' } };
+      if (!l.partie) return { status: 409, json: { ok: false, reason: 'not_departed' } };
       l.arrivee = true;
-      return commit({ status: 200, json: { ok: true, status: 'arrived' } });
+      return { status: 200, json: { ok: true, status: 'arrived', at: '2026-12-03T09:30:00.000Z' } };
     }
     // custody-do: refused at the route before the act reaches the file — nothing is logged.
     // Opening a return asks for it only when the return was decided at her door.

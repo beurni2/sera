@@ -29,9 +29,16 @@ import { __modeChargement } from './doubles/expo-audio';
  *    `custody_not_with_courier` (:3198), an arrival before the departure
  *    `not_departed` (:3227); door evidence before the arrival is `not_arrived`
  *    (:3312), a second bundle `evidence_already_submitted`
- *    (custody-spine.ts:516); a pickup code already spent is refused
- *    (`pickup_code_refused`, `secret_already_used`). Answers to a reused
- *    command id replay with `duplicate: true`.
+ *    (custody-spine.ts:516). The check already accepted, sent again under a
+ *    fresh id by the same rider with the same code and the same answers, is
+ *    answered with its recorded acceptance, `duplicate: true`, logging nothing
+ *    (`repeatedAcceptedCheck`); the seal that began his custody, sent again
+ *    while the ledger still names him, the same (`repeatedSeal`); any other
+ *    second check is refused (`pickup_code_refused`, `secret_already_used`),
+ *    any other second seal `seal_already_used`. A world seeded past the check
+ *    holds no answers to compare, so a check sent again there is refused —
+ *    harsher, never kinder. Answers to a reused command id replay with
+ *    `duplicate: true`.
  *
  * Its bound, like every double here: nothing about appearance.
  */
@@ -47,8 +54,15 @@ const PKG = 'pkg-reprise-1';
 
 type Answer = { status: number; json: Record<string, unknown> };
 
+const ACCEPTEE = { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true };
+const SCELLEE = { ok: true, status: 'custody_with_courier', riderId: RIDER, chain: { task_id: TASK, package_id: PKG } };
+
 interface Monde {
   verifiee: boolean;
+  /** The accepted check's answers as sent (null in a world seeded past the check). */
+  reponses: string | null;
+  /** The seal that began his custody. */
+  sceau: string | null;
   /** Custody's custodian fact for the order — `courier:<rider>` once sealed, `customer` once handed over. */
   gardien: string | null;
   partie: boolean;
@@ -58,10 +72,10 @@ interface Monde {
   readonly vus: Map<string, Answer>;
 }
 
-const monde = (): Monde => ({ verifiee: false, gardien: null, partie: false, arrivee: false, preuve: false, livree: false, vus: new Map() });
+const monde = (): Monde => ({ verifiee: false, reponses: null, sceau: null, gardien: null, partie: false, arrivee: false, preuve: false, livree: false, vus: new Map() });
 
 /** A course in his hands since his phone's previous life: checked, sealed, departed, arrived, its door evidence held. */
-const aLaPorteDepuisAvant = (): Monde => ({ ...monde(), verifiee: true, gardien: `courier:${RIDER}`, partie: true, arrivee: true, preuve: true });
+const aLaPorteDepuisAvant = (): Monde => ({ ...monde(), verifiee: true, sceau: SEAL, gardien: `courier:${RIDER}`, partie: true, arrivee: true, preuve: true });
 
 function logistics(m: Monde): Route {
   return (path) => {
@@ -125,17 +139,25 @@ function custody(m: Monde): Route {
       return a;
     };
     if (path === '/rider/verification') {
+      if (m.verifiee && body?.['presentedPickupCode'] === PICKUP && m.reponses !== null && m.reponses === JSON.stringify(body?.['checkResults'])) {
+        return { status: 200, json: { ...ACCEPTEE, duplicate: true } };
+      }
       if (m.verifiee || body?.['presentedPickupCode'] !== PICKUP) {
         return commit({ status: 409, json: { ok: false, kind: 'invalid', reason: 'pickup_code_refused', detail: 'secret_already_used' } });
       }
       m.verifiee = true;
-      return commit({ status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } });
+      m.reponses = JSON.stringify(body?.['checkResults']);
+      return commit({ status: 200, json: ACCEPTEE });
     }
     if (path === '/rider/custody/begin') {
       if (!m.verifiee) return commit({ status: 409, json: { ok: false, reason: 'verification_not_accepted' } });
+      if (m.gardien === `courier:${RIDER}` && m.sceau !== null && body?.['custodySealId'] === m.sceau) {
+        return { status: 200, json: { ...SCELLEE, duplicate: true } };
+      }
       if (m.gardien !== null) return commit({ status: 409, json: { ok: false, reason: 'seal_already_used' } });
       m.gardien = `courier:${RIDER}`;
-      return commit({ status: 200, json: { ok: true, status: 'custody_with_courier', riderId: RIDER, chain: { task_id: TASK, package_id: PKG } } });
+      m.sceau = String(body?.['custodySealId']);
+      return commit({ status: 200, json: SCELLEE });
     }
     if (path === '/rider/transit/depart') {
       if (m.partie) return { status: 200, json: { ok: true, status: 'deja', at: '2026-12-02T09:10:00.000Z' } };
@@ -244,6 +266,41 @@ describe('a phone that kept no memory of the course resumes where custody is', (
     expect(s.shows('Vérifier le colis'), `no stall checklist over a package in his hands: ${ecran(s)}`).toBe(false);
     await jusquALaRemise(s, m);
     expect(verifiee(w), 'the spent pickup code never went out again').toBe(false);
+    s.unmount();
+  });
+
+  it('the check landed, the seal never answered, and the disk kept nothing: the relaunch sends the same check under a new id, custody answers what it recorded, and the seal follows', async () => {
+    const m = monde();
+    disk.__refuseWrites('sera-act-memory');
+    let coupe = true;
+    const sceauCoupe: Route = (path) =>
+      coupe && path === '/rider/custody/begin' ? { status: 503, json: { ok: false, reason: 'internal_error' } } : null;
+    const premiere = await ouvrir([sceauCoupe, logistics(m), custody(m)]);
+    await premiere.s.press('Oui', 2);
+    await premiere.s.press('Oui', 1);
+    await premiere.s.press('Oui', 0);
+    await premiere.s.press('Envoyer la vérification');
+    expect(m.verifiee, 'custody accepted the check in the phone’s first life').toBe(true);
+    expect(m.gardien, 'the seal never landed').toBeNull();
+    expect(premiere.s.texts().length, 'the tree survived the failed seal').toBeGreaterThan(0);
+    expect(disk.__files()['sera-act-memory.json'], 'the disk kept nothing').toBeUndefined();
+    premiere.s.unmount();
+
+    coupe = false;
+    const { s, w } = await ouvrir([sceauCoupe, logistics(m), custody(m)]);
+    expect(s.texts().length, 'the tree survived the relaunch').toBeGreaterThan(0);
+    expect(s.shows('Vérifier le colis'), `nothing is in his hands: the stall again: ${ecran(s)}`).toBe(true);
+    await s.press('Oui', 2);
+    await s.press('Oui', 1);
+    await s.press('Oui', 0);
+    await s.press('Envoyer la vérification');
+    const verifs = w.calls.filter((c) => c.path === '/rider/verification');
+    expect(verifs, 'the check went out once in this life').toHaveLength(1);
+    const premierId = premiere.w.calls.find((c) => c.path === '/rider/verification')?.body?.['command_id'];
+    expect(verifs[0]?.body?.['command_id'], 'a phone that kept nothing sends it under a new id').not.toBe(premierId);
+    expect(m.gardien, `custody's recorded acceptance let the seal follow: ${ecran(s)}`).toBe(`courier:${RIDER}`);
+    expect(s.canPress('En route'), `the road is the next step: ${ecran(s)}`).toBe(true);
+    await jusquALaRemise(s, m);
     s.unmount();
   });
 

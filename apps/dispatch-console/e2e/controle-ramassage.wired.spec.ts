@@ -5,7 +5,7 @@ import { banc, coursier, courseAcceptee, OPS, prisEnCharge, tableau, type Banc, 
 /**
  * ═══ The pickup check-up time on « Coursiers en course », on BOTH real Workers ═══
  *
- * Founder's card (2026-12-03, A5): « under 2 minutes counts as « Dans la
+ * Founder's card (2026-12-03): « under 2 minutes counts as « Dans la
  * cible ». Only over 4 minutes shows « Hors cible ». » Sera-Build-Spec §6.1:
  * « Target dwell ≈ 2–4 min; over-target is an ops signal »; D20: recorded and
  * console-surfaced only. Custody judges it; the console only says it.

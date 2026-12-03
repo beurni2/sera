@@ -41,7 +41,12 @@ import { __modeChargement } from './doubles/expo-audio';
  *    state: { status: 'off_shift' } }`.
  *  · custody answers the road as `custody-do.ts` does (see
  *    `rendu-reprise-session` for the lines): accepted check, seal, departure,
- *    arrival, door evidence, the buyer's code.
+ *    arrival, door evidence, the buyer's code. The check already accepted,
+ *    sent again under a fresh id with the same code and answers, and the seal
+ *    that began his custody, sent again while the ledger still names him,
+ *    are answered from the record, `duplicate: true`, logging nothing
+ *    (`repeatedAcceptedCheck`, `repeatedSeal`); any other second check or
+ *    seal is refused.
  *
  * Its bound, like every double here: nothing about appearance.
  */
@@ -65,12 +70,19 @@ const AUCUNE = 'Pas de course pour vous';
 
 type Answer = { status: number; json: Record<string, unknown> };
 
+const ACCEPTEE = { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true };
+const SCELLEE = { ok: true, status: 'custody_with_courier', riderId: RIDER, chain: { task_id: TASK, package_id: PKG } };
+
 interface Monde {
   /** Does the book still give him the course? */
   course: boolean;
   shift: 'on_shift' | 'off_shift';
   finAutorisee: boolean;
   verifiee: boolean;
+  /** The accepted check's answers as sent. */
+  reponses: string | null;
+  /** The seal that began his custody. */
+  sceau: string | null;
   /** Custody's custodian fact — `courier:<rider>` once sealed, another hand, or `customer` once handed over. */
   gardien: string | null;
   partie: boolean;
@@ -82,7 +94,7 @@ interface Monde {
 
 const monde = (): Monde => ({
   course: true, shift: 'on_shift', finAutorisee: false,
-  verifiee: false, gardien: null, partie: false, arrivee: false, preuve: false, livree: false, vus: new Map(),
+  verifiee: false, reponses: null, sceau: null, gardien: null, partie: false, arrivee: false, preuve: false, livree: false, vus: new Map(),
 });
 
 function logistics(m: Monde): Route {
@@ -158,17 +170,25 @@ function custody(m: Monde): Route {
       return a;
     };
     if (path === '/rider/verification') {
+      if (m.verifiee && body?.['presentedPickupCode'] === PICKUP && m.reponses !== null && m.reponses === JSON.stringify(body?.['checkResults'])) {
+        return { status: 200, json: { ...ACCEPTEE, duplicate: true } };
+      }
       if (m.verifiee || body?.['presentedPickupCode'] !== PICKUP) {
         return commit({ status: 409, json: { ok: false, kind: 'invalid', reason: 'pickup_code_refused', detail: 'secret_already_used' } });
       }
       m.verifiee = true;
-      return commit({ status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } });
+      m.reponses = JSON.stringify(body?.['checkResults']);
+      return commit({ status: 200, json: ACCEPTEE });
     }
     if (path === '/rider/custody/begin') {
       if (!m.verifiee) return commit({ status: 409, json: { ok: false, reason: 'verification_not_accepted' } });
+      if (m.gardien === `courier:${RIDER}` && m.sceau !== null && body?.['custodySealId'] === m.sceau) {
+        return { status: 200, json: { ...SCELLEE, duplicate: true } };
+      }
       if (m.gardien !== null) return commit({ status: 409, json: { ok: false, reason: 'seal_already_used' } });
       m.gardien = `courier:${RIDER}`;
-      return commit({ status: 200, json: { ok: true, status: 'custody_with_courier', riderId: RIDER, chain: { task_id: TASK, package_id: PKG } } });
+      m.sceau = String(body?.['custodySealId']);
+      return commit({ status: 200, json: SCELLEE });
     }
     if (path === '/rider/transit/depart') {
       if (m.partie) return { status: 200, json: { ok: true, status: 'deja', at: '2026-12-03T09:10:00.000Z' } };
@@ -247,8 +267,9 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     expect(s.canPress('Passer hors ligne'), 'no end of the day over a package with no road').toBe(false);
     expect(s.canPress('Actualiser')).toBe(true);
 
-    // « appelez Séra »: the way to Séra is on screen and answers.
-    expect(s.canPress('SOS'), 'a way out').toBe(true);
+    // « appelez Séra » is a phone call, outside the app. What stays alive over the card is
+    // the app's own controls: SOS (for him, not the parcel) opens and closes, the card stays.
+    expect(s.canPress('SOS'), 'SOS stays pressable over the card').toBe(true);
     await s.press('SOS');
     expect(s.shows('Maintenir pour déclencher'), ecran(s)).toBe(true);
     await s.press('Annuler');
@@ -282,7 +303,7 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     expect(s.shows(FERMEE), `the rider is told why the course left: ${ecran(s)}`).toBe(true);
     expect(s.shows(AIDE), `and what to do: ${ecran(s)}`).toBe(true);
     expect(s.shows(REPRISE) || s.shows(GARDE), 'one card, the one that is true').toBe(false);
-    expect(s.canPress('SOS'), 'a way out').toBe(true);
+    expect(s.canPress('SOS'), 'SOS stays pressable over the card').toBe(true);
 
     expect(s.canPress('Fermer'), ecran(s)).toBe(true);
     await s.press('Fermer');
@@ -308,7 +329,7 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     expect(s.shows(AIDE), `and what to do: ${ecran(s)}`).toBe(true);
     expect(s.shows(FERMEE) || s.shows(GARDE), 'one card, the one that is true').toBe(false);
     expect(s.canPress('Envoyer la vérification'), 'the stall left with the course').toBe(false);
-    expect(s.canPress('SOS'), 'a way out').toBe(true);
+    expect(s.canPress('SOS'), 'SOS stays pressable over the card').toBe(true);
 
     await s.press('Fermer');
     expect(s.shows(REPRISE), 'the card closed').toBe(false);
