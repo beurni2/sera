@@ -281,7 +281,8 @@ describe('the founder retires a test course from the board — console port, rea
     expect(board(await ops(mf, '/ops/board')).queued.map((q) => q['orderId'])).toEqual([A]);
 
     await annulee(mf, A);
-    expect(await desk(mf).retirer(A)).toEqual({ kind: 'ok', value: 'retire' });
+    // Custody, asked at the cancel, has no file for it: the waiting task already ended there, and « Retirer » finds nothing left.
+    expect(await desk(mf).retirer(A)).toEqual({ kind: 'ok', value: 'inconnu' });
 
     expect(board(await ops(mf, '/ops/board')).queued).toEqual([]);
     expect(JSON.stringify(await ops(mf, '/ops/a-preparer'))).not.toContain(A);

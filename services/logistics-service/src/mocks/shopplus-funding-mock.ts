@@ -1,4 +1,4 @@
-import { FundingMessageV1Schema, type FundingMessageV1 } from '@platform/contracts';
+import { FundingMessageV1Schema, type FundingMessageV1, type OrderPackage } from '@platform/contracts';
 import type { FundingCheck } from '../ready-queue.js';
 
 /**
@@ -14,7 +14,9 @@ import type { FundingCheck } from '../ready-queue.js';
  *   different collectRef) · ⑧ schema-generated (every message built
  *   THROUGH the pinned FundingMessageV1Schema — MESSAGES-PARTAGES-1: the
  *   exact message Shop+ posts to `/intake/funding`, no event wrapper).
- *   Funded orders only, as Shop+ sends them.
+ *   Every form the canon message allows, as Shop+ sends them: « funded »
+ *   once an order is charged, then « cancelled » after it when Shop+
+ *   cancels it; each alone, or naming the package the order travels in.
  * Formal certification against the shared conformance suite happens at E1
  * assembly (JOURNAL'd).
  */
@@ -35,6 +37,8 @@ interface FundingRecord {
   collectRef?: string;
   status: 'initiated' | 'funded' | 'cancelled';
   fundedAt?: string;
+  cancelledAt?: string;
+  colis?: OrderPackage;
 }
 
 export type ConfirmFundingResponse =
@@ -57,15 +61,17 @@ export class MockShopPlusFunding {
     this.timeoutsRemaining = config.timeoutFirstNConfirms ?? 0;
   }
 
-  initiateCheckout(orderId: string, paymentMode: string, correlationId: string): void {
+  /** `colis`: the package Shop+ grouped this order in, named on every message about it. */
+  initiateCheckout(orderId: string, paymentMode: string, correlationId: string, colis?: OrderPackage): void {
     if (!this.orders.has(orderId)) {
-      this.orders.set(orderId, { orderId, paymentMode, correlationId, status: 'initiated' });
+      this.orders.set(orderId, { orderId, paymentMode, correlationId, status: 'initiated', ...(colis !== undefined ? { colis } : {}) });
     }
   }
 
-  cancelOrder(orderId: string): void {
+  /** `at`: when Shop+ cancelled it — its cancel message's date (absent: the charge's own). */
+  cancelOrder(orderId: string, at?: string): void {
     const record = this.orders.get(orderId);
-    if (record) this.orders.set(orderId, { ...record, status: 'cancelled' });
+    if (record) this.orders.set(orderId, { ...record, status: 'cancelled', ...(at !== undefined ? { cancelledAt: at } : {}) });
   }
 
   /** A real projection can fall behind at ANY moment — arm N stale reads mid-test. */
@@ -104,24 +110,32 @@ export class MockShopPlusFunding {
     return { status, paymentMode: record.paymentMode, asOf: record.fundedAt ?? 'live', stale: false };
   }
 
-  /** Message delivery plan — duplicates, reorder, delay, and loss per config. */
+  /** Message delivery plan — duplicates, reorder, delay, and loss per config.
+   *  An order Shop+ charged says « funded »; one it then cancelled says
+   *  « cancelled » after that, never before (Shop+ cancels only a charged
+   *  order). An order never charged says nothing. */
   fundingEventPlan(): PlannedFundingMessage[] {
     const plan: PlannedFundingMessage[] = [];
     const copies = Math.max(1, this.config.eventCopies ?? 1);
     const delay = this.config.deliveryDelayMs ?? 0;
     for (const record of this.orders.values()) {
-      if (record.status !== 'funded' || this.config.loseEvent) continue;
-      for (let copy = 0; copy < copies; copy += 1) {
-        plan.push({
-          message: FundingMessageV1Schema.parse({
-            orderId: record.orderId,
-            status: 'funded',
-            paymentMode: record.paymentMode,
-            asOf: record.fundedAt,
-          }),
-          deliverAtMs: delay + copy,
-        });
-      }
+      if (record.fundedAt === undefined || this.config.loseEvent) continue;
+      const messages: { status: 'funded' | 'cancelled'; asOf: string }[] = [{ status: 'funded', asOf: record.fundedAt }];
+      if (record.status === 'cancelled') messages.push({ status: 'cancelled', asOf: record.cancelledAt ?? record.fundedAt });
+      messages.forEach(({ status, asOf }, rang) => {
+        for (let copy = 0; copy < copies; copy += 1) {
+          plan.push({
+            message: FundingMessageV1Schema.parse({
+              orderId: record.orderId,
+              status,
+              paymentMode: record.paymentMode,
+              asOf,
+              ...(record.colis !== undefined ? { package: record.colis } : {}),
+            }),
+            deliverAtMs: delay + rang * copies + copy,
+          });
+        }
+      });
     }
     if (this.config.reverseOrder) plan.reverse();
     return plan;

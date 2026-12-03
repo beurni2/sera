@@ -506,8 +506,9 @@ describe('« Retirer » replaces the pickup code like every other ending', () =>
       await attendre(() => armeRepondu(hold, `arm-pickup-fin-${as}`, O)?.status, (s) => s === 200, `the ${fin} never replaced the code`);
 
       await annulee(hold, O);
+      // Custody, asked at the cancel, names no courier: the waiting task already ended there, and « Retirer » finds nothing left.
       const retire = await ops(hold, '/ops/order/retirer', { command_id: `ret-fin-${fin}`, orderId: O });
-      expect(retire.json, JSON.stringify(retire.json)).toMatchObject({ ok: true, status: 'retire' });
+      expect(retire.json, JSON.stringify(retire.json)).toMatchObject({ ok: true, status: 'inconnu' });
       expect(outboxChaud(hold)[O], 'the ending already gave custody its fresh code: the row leaves with the order').toBeUndefined();
       const arms = hold.appels
         .filter((a) => a.path === '/produce/secrets/arm' && (JSON.parse(a.corps) as Json)['orderId'] === O)

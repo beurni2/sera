@@ -23,7 +23,7 @@ Thirty days after the course ended, all five leave that record. They are removed
 
 **A course ends** when it is delivered, when it is returned to the seller, when the parcel is declared lost on the road, or, for a package, when its last article is settled. The thirty days count from that moment.
 
-**An order cancelled while its task still waits** — not yet given to a rider, or taken back from one — keeps that task, with her place and her voice reference, until « Retirer » removes it from the desk. « Retirer » removes it at once.
+**An order cancelled while its task still waits** — not yet given to a rider, or taken back from one — ends by itself, once no rider is carrying it: when Shop+'s cancel arrives, or later, when the rider says no to the offer, when the offer's five minutes pass and the service takes it back, or when the founder takes the course back. A package ends this way once every one of its orders is cancelled. At that moment the task leaves the founder's desk and goes to the order's record, with her place and her voice reference, and the thirty days count from then. Séra asks custody first: if custody says a rider holds the parcel, or custody cannot be asked at that moment, nothing ends, and the task stays on the desk until « Retirer » removes it.
 
 ## 2. What stays
 

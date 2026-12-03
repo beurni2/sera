@@ -9,7 +9,7 @@ import {
 } from '@platform/contracts';
 import { createLogger, type Logger } from '@sera/observability';
 import { CustodySpine, type ChainIds, type DoorRule } from '../src/custody-spine.js';
-import { ACTIVE_PICKUP_VERIFICATION_POLICY, type VerificationInput } from '../src/pickup-verification-policy.js';
+import { ACTIVE_PICKUP_VERIFICATION_POLICY, runPickupVerification, type VerificationInput } from '../src/pickup-verification-policy.js';
 import type { DoorInspectionInput } from '../src/door-flow.js';
 import { OPS_AGING_POLICY_V1, type OpsObservation } from '../src/ops-monitor.js';
 import { PREFIXE_RESTAURATION, repondreRestauration } from './restauration.js';
@@ -2795,6 +2795,13 @@ export class CustodyDO {
       if (this.chain === null || this.spine === null) {
         return Response.json({ ok: true, open: false, packageId: null, currentCustodian: null });
       }
+      // The pickup check-up time (§6.1 « over-target is an ops signal »; D20
+      // « recorded and console-surfaced only »): the accepted check's recorded
+      // seconds, judged HERE, at the read, by the policy that check was taken
+      // under — nothing judged earlier is stored, so a wake from the log says
+      // the same. `null` while no check was accepted.
+      const controle = this.log.find((row) => row.cmd.kind === 'verify_pickup' && row.outcome.httpStatus === 200 && row.outcome.body['kind'] === 'accepted');
+      const jugement = controle?.cmd.kind === 'verify_pickup' ? runPickupVerification(controle.cmd.input) : null;
       return Response.json({
         ok: true,
         open: true,
@@ -2808,6 +2815,7 @@ export class CustodyDO {
         // all come after one)? The ledger's own word, so logistics never has
         // to guess the stage from the holder's name.
         custodyBegun: this.roadHand() !== undefined,
+        controleRamassage: jugement?.kind === 'accepted' ? jugement.dwell : null,
       });
     }
 

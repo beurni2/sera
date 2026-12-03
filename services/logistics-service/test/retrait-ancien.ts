@@ -12,7 +12,7 @@ export interface DossierLogistique {
 }
 
 /** One stored value of the dispatch object, straight off its SQLite file. */
-function lu<V>(dir: string, key: string): V | undefined {
+export function lu<V>(dir: string, key: string): V | undefined {
   const walk = (d: string): V | undefined => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
       const p = join(d, e.name);
@@ -36,7 +36,7 @@ function lu<V>(dir: string, key: string): V | undefined {
 }
 
 /** Rewrites one stored value while no logistics runtime is up; answers how many rows it rewrote. */
-function ecrireStocke(dir: string, key: string, value: unknown): number {
+export function ecrireStocke(dir: string, key: string, value: unknown): number {
   let n = 0;
   const walk = (d: string): void => {
     for (const e of readdirSync(d, { withFileTypes: true })) {
