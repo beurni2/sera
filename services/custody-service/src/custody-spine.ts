@@ -506,7 +506,7 @@ export class CustodySpine {
   }
 
   /** Step 12a — delivery evidence. OFFLINE evidence is queued = PENDING: no validation, no custody effect. */
-  submitDeliveryEvidence(raw: unknown, confirmation: 'server_confirmed' | 'queued_offline', at: string):
+  submitDeliveryEvidence(raw: unknown, confirmation: 'server_confirmed' | 'queued_offline', at: string, rule: DoorRule = 2):
     | { ok: true; pending: false; bundle: EvidenceBundle }
     | { ok: true; pending: true }
     | { ok: false; reason: SpineRefusal } {
@@ -514,6 +514,15 @@ export class CustodySpine {
     // WO-2.1 NB② closed: a second submission after a SUCCESSFUL one refuses
     // — no double-append, no re-emitted event with the same command_id.
     if (this.evidenceSubmitted !== null) return { ok: false, reason: 'evidence_already_submitted' };
+    // Rule 2: a parcel going home takes no delivery proof — the drop's own set
+    // (see `confirmDropAndEmitEligibility`). After the held-proof answer, so a
+    // proof already on record keeps answering as held.
+    if (
+      rule === 2 &&
+      (this.validRejection !== null || this.returnFlow !== null || this.changementAvisFinal || this.ladderOutcome?.family === 'return')
+    ) {
+      return { ok: false, reason: 'return_in_progress' };
+    }
     if (confirmation === 'queued_offline') {
       // Kernel offline law: queued = pending, never done — NEVER final
       // custody/delivery offline. Nothing downstream can see this bundle.
@@ -1252,9 +1261,16 @@ export class CustodySpine {
    * outcome cannot coexist (`recordDoorInspection` refuses once either is
    * recorded), so the order of the two tests is documentary, not load-bearing.
    */
-  openReturn(args: { returnSealId: string; at: string; dispatcherDecided?: boolean }):
-    | { ok: true; events: readonly PlatformEvent[]; outcome?: DeliveryOutcome }
+  openReturn(args: { returnSealId: string; at: string; dispatcherDecided?: boolean }, rule: DoorRule = 2):
+    | { ok: true; events: readonly PlatformEvent[]; outcome?: DeliveryOutcome; duplicate?: true }
     | { ok: false; reason: SpineRefusal } {
+    // Rule 2: a return opens once. The same seal again is the opening already
+    // recorded (nothing appended, nothing emitted); any other seal is refused.
+    if (rule === 2 && this.returnFlow !== null) {
+      return this.returnFlow.returnSealId === args.returnSealId
+        ? { ok: true, events: [], duplicate: true }
+        : { ok: false, reason: 'return_in_progress' };
+    }
     if (this.validRejection !== null) return this.openValidRejectionReturn(args);
     if (this.ladderOutcome?.family === 'return' && this.ladderOutcome.faultClass === 'buyer') {
       return this.applyBuyerFaultRefusal(args);
@@ -1351,6 +1367,18 @@ export class CustodySpine {
 
   returnFlowState(): 'opened' | 'closed' | null {
     return this.returnFlow?.state ?? null;
+  }
+
+  /** Nothing has closed the window's road since its end: not lost, not
+   *  delivered, not going home (`escalateExpiredWindow`'s own refusals, in its
+   *  order). Pure — read by the object to answer a repeated end from its record. */
+  windowEndStands(): boolean {
+    return (
+      !this.lostDeclared &&
+      !this.eligibilityEmittedForOrder.has(this.chain.order_id) &&
+      this.validRejection === null &&
+      this.returnFlow === null
+    );
   }
 
   /** Arm the SE6.2 two-key handover secrets (single-use, hashed at rest). */

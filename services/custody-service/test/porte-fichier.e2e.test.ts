@@ -664,9 +664,17 @@ describe('a closed file answers its closing rider\'s replay and re-type, and nob
     expect(replay).toMatchObject({ status: 200, json: { ok: true, kind: 'returned_to_supplier', duplicate: true } });
     expect(await fichier(w, O), 'a replay writes nothing').toBe(avant);
 
+    // The keys are single-use: the same pair again changes nothing and answers what was recorded.
     const avantLignes = await lignes(w, O);
     const renvoi = await custodyCall(w.custody, 'POST', '/rider/return/handover', code, { orderId: O, command_id: 'h1-h-encore', sellerKey: codeVendeur, riderKey: codeRetour });
-    expect(renvoi, 'today\'s road for the closing rider').toMatchObject({ status: 409, json: { ok: false, reason: 'return_not_open' } });
+    expect(renvoi.status).toBe(200);
+    expect(renvoi.json).toEqual({ ok: true, kind: 'returned_to_supplier', duplicate: true });
+    expect(await fichier(w, O), 'the ledger and its head, the events and the logged rows are unchanged').toBe(avant);
+    expect((await lignes(w, O)).total).toBe(avantLignes.total);
+
+    // Other keys on a closed return are refused by name, and that act is logged.
+    const autres = await custodyCall(w.custody, 'POST', '/rider/return/handover', code, { orderId: O, command_id: 'h1-h-autres', sellerKey: 'AUTRE-CLE-VENDEUR', riderKey: codeRetour });
+    expect(autres).toMatchObject({ status: 409, json: { ok: false, reason: 'return_not_open' } });
     expect((await lignes(w, O)).total).toBe(avantLignes.total + 1);
   }, TIMEOUT);
 });

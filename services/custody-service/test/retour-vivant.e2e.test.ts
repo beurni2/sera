@@ -183,6 +183,12 @@ async function eventsOf(mf: Miniflare, orderId: string): Promise<{ name: string;
   return (await call(mf, 'GET', `/ops/events?orderId=${orderId}`, OPS)).json['events'] as { name: string; payload: Json }[];
 }
 
+/** The founder's reads of the file: the ledger (each entry with its hash), the head check, the events and the logged rows. */
+async function dossierDe(mf: Miniflare, orderId: string): Promise<Json> {
+  const read = async (p: string) => (await call(mf, 'GET', `${p}?orderId=${orderId}`, OPS)).json;
+  return { ledger: await read('/ops/ledger'), head: await read('/ops/ledger/verify'), events: await read('/ops/events'), att: await read('/ops/attestations') };
+}
+
 const inspection = (orderId: string, commandId: string, over: Json = {}): Json => ({
   orderId, command_id: commandId, inspectionCategory: 'uncategorised_conservative',
   packageOpened: false, manufacturerSealOpened: false, custodySealIntact: true, buyerAccepts: true,
@@ -274,9 +280,15 @@ describe('RETOUR-VIVANT-1 — the §6.4 ladder over the WORKER, the buyer-fault 
     const replay = await call(mf, 'POST', '/rider/return/handover', RIDER_CODE, { orderId: O, command_id: 'ho-2', sellerKey: SELLER_KEY, riderKey: RIDER_KEY, at: T_PLUS_16 });
     expect(replay.status).toBe(200);
     expect(replay.json).toMatchObject({ ok: true, kind: 'returned_to_supplier', duplicate: true });
-    // The keys are single-use: a fresh act with the same pair refuses.
+    // The keys are single-use: the same pair again changes nothing and answers what was recorded.
+    const avant = await dossierDe(mf, O);
     const spent = await call(mf, 'POST', '/rider/return/handover', RIDER_CODE, { orderId: O, command_id: 'ho-3', sellerKey: SELLER_KEY, riderKey: RIDER_KEY });
-    expect(spent.status).toBe(409);
+    expect(spent).toEqual({ status: 200, json: { ok: true, kind: 'returned_to_supplier', duplicate: true } });
+    expect(await dossierDe(mf, O), 'the ledger and its head, the events and the logged rows are unchanged').toEqual(avant);
+    // Other keys on a closed return are refused by name.
+    const autres = await call(mf, 'POST', '/rider/return/handover', RIDER_CODE, { orderId: O, command_id: 'ho-4', sellerKey: 'OTHER-SELLER-KEY', riderKey: RIDER_KEY });
+    expect(autres.status).toBe(409);
+    expect(autres.json).toMatchObject({ ok: false, reason: 'return_not_open' });
 
     // The sixth wire crossed: logistics learns the course is home.
     const retournee = await attendreProduce(world, '/produce/course-retournee', O);
