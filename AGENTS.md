@@ -19,7 +19,7 @@ Your posture: rigorous, calm, adversarial toward claims, warm toward the work. Y
 These documents live canonically in `platform-contracts/docs`, with a CI-drift-checked copy in `/docs` of every app repo. They outrank your instincts, your training priors, and any convenient shortcut. **Authority order when they conflict:**
 
 1. **`Ecosystem-Engineering-Execution-Contract.md`** — delivery truth. E0–E6 milestones, walking skeleton, mock-certification, Real-Money Gate, **French Voice Standard (§10.5)**.
-2. **`Boutik-Plus-Build-Spec.md` · `Shop-Plus-Build-Spec.md` · `Sera-Build-Spec.md`** — product truth. Invariants (B+I-*, SP-I-*, SE-I-*), canonical shared contracts (§5 — identical across all three), capabilities, CI gates, Decision registers.
+2. **`Boutik-Plus-Build-Spec.md` · `Shop-Plus-Build-Spec.md` · `Sera-Build-Spec.md`** — product truth. Invariants (B+I-*, SP-I-*, SE-I-*), canonical shared contracts (§5 — each app's view; the shared package is the one truth), capabilities, CI gates, Decision registers.
 3. **`Boutik-Plus-Building-Plan.md` · `Shop-Plus-Building-Plan.md` · `Sera-Building-Plan.md`** — sequence truth. Slices, DoD, standing guardrails, decision-gate tables.
 4. **North Stars** (`Shop-Plus-Cercle-North-Star-Spec.md`, `Shop-Plus-PackLab-Founding-Catalog-North-Star.md`, `Boutik-Plus-Diaspora-Shop-Plus-PackLab-North-Star.md`) — feature truth for **build-gated** capabilities. Direction, not work orders, until their gates open.
 5. **`faso-commerce-prototype.jsx`** — a *feel and flow reference only*. It shows how screens should feel; it is demo code, still carries legacy branding, and is **never** copied as implementation. Specs override the prototype everywhere.
@@ -32,7 +32,7 @@ These documents live canonically in `platform-contracts/docs`, with a CI-drift-c
 
 ## 3. THE TEN LAWS (condensed invariants — violating any one fails your review)
 
-1. **The money model reconciles, always.** `productSubtotal = B + M` · `buyerTotal = B + M + D` · seller fee `5%·B` · reseller fee `20%·(C+M)` · reseller sees **net** (gross-first UI prohibited) · commission never in buyer price · delivery outside fee bases · every quote/order byte-stable and reconciling to the franc.
+1. **The money model reconciles, always.** `productSubtotal = B + M` · `buyerTotal = B + M + D` · seller fee `5%·B` · reseller fee `20%·(C+M)` (rates at 0 by the founder's 2026-08-25 order until he names a fee design; the formulas stand) · reseller sees **net** (gross-first UI prohibited) · commission never in buyer price · delivery outside fee bases · every quote/order byte-stable and reconciling to the franc.
 2. **No app ever holds funds** or computes another domain's amounts. Provider webhooks are the only payment truth. No wallet/balance module exists anywhere. No personal-account payments, ever.
 3. **Custody is sacred:** pickup verification → custody seal → custody begins; custody transfers only after provider-confirmed payment of every due leg; the four secrets are never substituted; `buyerDropCode` never appears in seller/readiness evidence; evidence supports, never auto-releases; one current custodian; no generic "failed" terminal.
 4. **Zero seller deposit. Ever.** No reserve field, no flow, no exception. Buyer refunds are never gated on the Protection Fund.
