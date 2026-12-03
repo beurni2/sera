@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
@@ -192,4 +192,80 @@ describe('the founder\'s return of a rescheduled course keeps only an instant th
 
     expect((await call(mf, 'POST', '/produce/return/apply', PRODUCE_KEY, { orderId: O, command_id: 'ra-2', at: enAvance(1) })).json).toMatchObject({ ok: true, kind: 'return_applied', outcome: { family: 'return' } });
   }, 60_000);
+});
+
+/**
+ * Each of the three routes, brought to the point where the founder's act can
+ * land, with the act it takes: « Colis perdu » on a parcel on the road, the
+ * unlock on a locked code, the return on a rescheduled course.
+ */
+const ROUTES: readonly { nom: string; prepare: (mf: Miniflare, O: string) => Promise<void>; acte: (mf: Miniflare, O: string, id: string, at: string) => Promise<Answer> }[] = [
+  {
+    nom: '« Colis perdu »',
+    prepare: (mf, O) => enRoute(mf, O),
+    acte: (mf, O, id, at) => call(mf, 'POST', '/produce/colis/perdu', PRODUCE_KEY, { orderId: O, command_id: id, amount: MONTANT, at }),
+  },
+  {
+    nom: 'the unlock of her code',
+    prepare: async (mf, O) => {
+      await enRoute(mf, O, true, 'FULL_PREPAY');
+      await codeBloque(mf, O);
+    },
+    acte: (mf, O, id, at) => call(mf, 'POST', '/produce/drop-code/unlock', PRODUCE_KEY, { orderId: O, command_id: id, at }),
+  },
+  {
+    nom: 'the founder\'s return',
+    prepare: async (mf, O) => {
+      await enRoute(mf, O, true);
+      expect((await rider(mf, '/door/refusal', { orderId: O, command_id: 'r-1', reasonCode: 'honest_absence' })).status).toBe(200);
+      expect((await objetCustody(mf, 'POST', '/door/expire', { orderId: O, command_id: 'x-1', at: enAvance(16) })).json).toMatchObject({ ok: true, outcome: { family: 'reschedule' } });
+    },
+    acte: (mf, O, id, at) => call(mf, 'POST', '/produce/return/apply', PRODUCE_KEY, { orderId: O, command_id: id, at }),
+  },
+];
+
+describe('the bound is five minutes, logistics\' own', () => {
+  ROUTES.forEach((route, i) => {
+    it(`${route.nom}: six minutes ahead is refused by name and nothing is written; four minutes ahead is kept`, async () => {
+      const mf = boot(`borne-${i}`);
+      const O = `ord-heure-appel-borne-${i}`;
+      await route.prepare(mf, O);
+      const avant = await photo(mf, O);
+
+      expect(await route.acte(mf, O, 'six', enAvance(6))).toEqual(REFUSE);
+      expect(JSON.parse(await photo(mf, O)), 'nothing reaches the file').toEqual(JSON.parse(avant));
+      const quatre = await route.acte(mf, O, 'quatre', enAvance(4));
+      expect(quatre.status, JSON.stringify(quatre.json)).toBe(200);
+      expect(quatre.json).toMatchObject({ ok: true });
+    }, 60_000);
+  });
+
+  it('custody\'s bound is the same number as the one logistics keeps on a stated time', () => {
+    const borne = (file: string, name: string): number => {
+      const m = readFileSync(file, 'utf8').match(new RegExp(`const ${name} = ([0-9_ *]+);`));
+      expect(m, `${name} in ${file}`).not.toBeNull();
+      return m![1]!.split('*').map((x) => Number(x.trim().replace(/_/g, ''))).reduce((a, b) => a * b, 1);
+    };
+    const custody = borne('worker/custody-do.ts', 'AT_MAX_AHEAD_MS');
+    expect(Number.isSafeInteger(custody)).toBe(true);
+    expect(custody).toBe(borne('../logistics-service/worker/logistics-do.ts', 'AS_OF_MAX_AHEAD_MS'));
+  });
+});
+
+describe('an act already on record, sent again under its own id, answers its record whatever instant it now carries', () => {
+  ROUTES.forEach((route, i) => {
+    it(`${route.nom}: recorded four minutes ahead, the same id ten minutes ahead answers what was recorded and writes nothing; a fresh id ten minutes ahead is still refused`, async () => {
+      const mf = boot(`redit-${i}`);
+      const O = `ord-heure-appel-redit-${i}`;
+      await route.prepare(mf, O);
+      const premier = await route.acte(mf, O, 'acte-1', enAvance(4));
+      expect(premier.status, JSON.stringify(premier.json)).toBe(200);
+      const avant = await photo(mf, O);
+
+      expect(await route.acte(mf, O, 'acte-1', enAvance(10))).toEqual({ status: 200, json: { ...premier.json, duplicate: true } });
+      expect(JSON.parse(await photo(mf, O)), 'nothing new is written').toEqual(JSON.parse(avant));
+      expect(await route.acte(mf, O, 'acte-2', enAvance(10))).toEqual(REFUSE);
+      expect(JSON.parse(await photo(mf, O)), 'nothing reaches the file').toEqual(JSON.parse(avant));
+    }, 60_000);
+  });
 });

@@ -38,6 +38,9 @@ const VERIFY_KEY = 'test-rider-verify-retour-une-0001';
 
 const RIDER = 'rider-retour-une-0001';
 const RIDER_CODE = 'SR-RETOUR-UNE-PERSONAL-0001';
+/** Another rider logistics vouches for, who never held this parcel. */
+const AUTRE = 'rider-retour-une-0002';
+const AUTRE_CODE = 'SR-RETOUR-UNE-PERSONAL-0002';
 
 const ALL_PASS = { produit_conforme: true, quantite_complete: true, emballage_intact: true };
 const T = '2026-12-01T09:00:00.000Z';
@@ -71,8 +74,10 @@ function boot(tag: string): Miniflare {
         if (new URL(request.url).pathname !== '/verify/rider-code') return Response.json({ ok: true });
         if (request.headers.get('Authorization') !== `Bearer ${VERIFY_KEY}`) return Response.json({ error: 'unauthorized' }, { status: 401 });
         const body = (await request.json().catch(() => null)) as Json | null;
-        if (String(body?.['code'] ?? '') !== RIDER_CODE) return Response.json({ error: 'unauthorized' }, { status: 401 });
-        return Response.json(body?.['orderId'] === undefined ? { ok: true, riderId: RIDER } : { ok: true, riderId: RIDER, courseAcceptee: true });
+        const code = String(body?.['code'] ?? '');
+        const riderId = code === RIDER_CODE ? RIDER : code === AUTRE_CODE ? AUTRE : null;
+        if (riderId === null) return Response.json({ error: 'unauthorized' }, { status: 401 });
+        return Response.json(body?.['orderId'] === undefined ? { ok: true, riderId } : { ok: true, riderId, courseAcceptee: true });
       },
     },
     bindings: {
@@ -146,6 +151,10 @@ async function dossier(mf: Miniflare, O: string): Promise<{ custodian: unknown; 
   const events = (await call(mf, 'GET', `/ops/events?orderId=${O}`, OPS)).json['events'] as { name: string }[];
   return { custodian: ledger['currentCustodian'], entries: ledger['entries'] as { kind: string; payload: Json }[], events };
 }
+/** The door acts the file logged, as the founder's attestations list them. */
+async function actesLogues(mf: Miniflare, O: string): Promise<unknown[]> {
+  return (await call(mf, 'GET', `/ops/attestations?orderId=${O}`, OPS)).json['doorActs'] as unknown[];
+}
 const scellesRetour = (d: { entries: { kind: string; payload: Json }[] }): number =>
   d.entries.filter((e) => e.kind === 'custody_seal_registered' && e.payload['sealKind'] === 'return_seal').length;
 async function sain(mf: Miniflare, O: string): Promise<void> {
@@ -165,6 +174,27 @@ describe('a return home opens once: the same seal again is answered from the rec
     const encore = await retourOuvert(mf, O, 'ro-2');
     expect(await dossier(mf, O), 'no ledger row, no event').toEqual(avant);
     expect(encore).toEqual({ status: 200, json: { ok: true, kind: 'return_opened', duplicate: true } });
+    await sain(mf, O);
+  }, 60_000);
+
+  it('the same seal sent again twice under new ids answers « opened » each time and logs nothing; another rider with that seal is refused as before', async () => {
+    const mf = boot('rl');
+    const O = 'ord-retour-une-rl';
+    await aLaPorte(mf, O, true);
+    expect((await probleme(mf, O, 'i-1')).status).toBe(200);
+    expect(await retourOuvert(mf, O, 'ro-1')).toEqual({ status: 200, json: { ok: true, kind: 'return_opened' } });
+    const avant = await dossier(mf, O);
+    const actesAvant = await actesLogues(mf, O);
+
+    expect(await retourOuvert(mf, O, 'ro-2')).toEqual({ status: 200, json: { ok: true, kind: 'return_opened', duplicate: true } });
+    expect(await retourOuvert(mf, O, 'ro-3')).toEqual({ status: 200, json: { ok: true, kind: 'return_opened', duplicate: true } });
+    expect(await actesLogues(mf, O), 'no act is logged for the repeats').toEqual(actesAvant);
+    expect(await dossier(mf, O), 'no ledger row, no event').toEqual(avant);
+
+    const autre = await call(mf, 'POST', '/rider/return/open', AUTRE_CODE, { orderId: O, command_id: 'ro-autre', returnSealId: `RETSEAL-${O}` });
+    expect(autre).toEqual({ status: 409, json: { ok: false, reason: 'not_the_custodian' } });
+    expect(await actesLogues(mf, O)).toEqual(actesAvant);
+    expect(await dossier(mf, O)).toEqual(avant);
     await sain(mf, O);
   }, 60_000);
 
