@@ -536,6 +536,24 @@ capture publish-decision-proof pass node scripts/gates/publish-decision-proof.mj
 log "gate: live-watch — proof of the daily « live runs main » watch (must pass)"
 capture live-watch-proof pass node scripts/gates/live-watch-proof.mjs
 
+# LIBRARY WARNINGS (founder's card 2026-12-03, « What runs on the servers ») —
+# the libraries the services and the shared packages run carry no published
+# security warning. The same file as canon's. It asks the registry live, and
+# fails closed when no report comes back. The rider app's build tools and the
+# test tools are out of this scope; their count is printed on every run.
+LW=gates/fixtures/library-warnings
+log "gate: library warnings — the services' and shared packages' libraries, asked live (must pass)"
+capture library-warnings-positive pass node scripts/gates/library-warnings.mjs --scope . --scope services/ --scope packages/
+log "gate: library warnings — NEGATIVE, live: a workspace holding a release with published warnings (must fail)"
+capture library-warnings-negative-live fail node scripts/gates/library-warnings.mjs --dir "$LW/atelier" --scope .
+log "gate: library warnings — NEGATIVE, saved reports: a warning under a package, under the root (must fail)"
+capture library-warnings-negative-package fail node scripts/gates/library-warnings.mjs --report "$LW/dans-le-perimetre.json" --scope . --scope services/ --scope packages/
+capture library-warnings-negative-root fail node scripts/gates/library-warnings.mjs --report "$LW/racine.json" --scope . --scope services/ --scope packages/
+log "gate: library warnings — NEGATIVE: an answer that is not a report is a red, never « nothing found » (must fail)"
+capture library-warnings-negative-no-report fail node scripts/gates/library-warnings.mjs --report "$LW/pas-un-rapport.json" --scope . --scope services/ --scope packages/
+log "gate: library warnings — CONTROL: a warning only under an app's build tools is out of scope (must pass)"
+capture library-warnings-out-of-scope pass node scripts/gates/library-warnings.mjs --report "$LW/hors-perimetre.json" --scope . --scope services/ --scope packages/
+
 if [ $FAILED -ne 0 ]; then
   echo ""
   echo "ONE OR MORE GATES FAILED"

@@ -49,7 +49,15 @@ onlyBuiltDependencies:
 # 3.31.0 (sha 13ffb6a): the return check's answer names the articles it
 # covers. contracts, kernel-types, certification and ui-tokens move together
 # from c911164, as they rode it; i18n and recorded-answers keep theirs.
+# LIBRARY-WARNINGS (batch 19, founder's card 2026-12-03 « What runs on the
+# servers ») — the canon packages' zod is held at 4.6.7, the version canon
+# 3.34.0 declares, until the pin moves there. Scoped to the canon packages:
+# the build tools' own zod is out of this check's scope and keeps its version.
 overrides:
   "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#fc6214dbab798174073e1e8ab3f9ab89c5ce3478&path:packages/kernel-types"
   "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#fc6214dbab798174073e1e8ab3f9ab89c5ce3478&path:packages/contracts"
   "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#fc6214dbab798174073e1e8ab3f9ab89c5ce3478&path:packages/ui-tokens"
+  "@platform/contracts>zod": "4.6.7"
+  "@platform/kernel-types>zod": "4.6.7"
+  "@platform/i18n>zod": "4.6.7"
+  "@platform/certification>zod": "4.6.7"

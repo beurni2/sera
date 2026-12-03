@@ -1,0 +1,8 @@
+{
+  "name": "library-warnings-atelier",
+  "private": true,
+  "description": "Gate fixture, never installed: one dependency at a release with a long-published warning, so the live check must turn red here.",
+  "dependencies": {
+    "lodash": "4.17.11"
+  }
+}

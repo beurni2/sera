@@ -1,0 +1,32 @@
+{
+  "actions": [],
+  "advisories": {
+    "3": {
+      "findings": [
+        {
+          "version": "1.0.0",
+          "paths": [
+            "apps__rider-app>outil-de-build>exemple-lib"
+          ]
+        }
+      ],
+      "id": 3,
+      "title": "Exemple — published warning (gate fixture)",
+      "severity": "high",
+      "module_name": "exemple-lib",
+      "vulnerable_versions": "<1.0.1",
+      "patched_versions": ">=1.0.1",
+      "url": "https://example.invalid/advisory/3"
+    }
+  },
+  "muted": [],
+  "metadata": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 1,
+      "critical": 0
+    }
+  }
+}
