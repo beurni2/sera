@@ -388,8 +388,8 @@ describe('a prepaid single order: her refusal of a wrong or damaged parcel is of
     const state: CourseState = { status: 'active_unacknowledged', paymentMode: PREPAID };
     const { s } = await aLaPorte([logistics(state), custody(freshMonde(PREPAID))]);
     await s.press('Un souci ?');
-    expect(s.shows('Dis-nous ce qui bloque.'), ecran(s)).toBe(true);
-    for (const label of ['Client absent', 'Lieu introuvable', 'Le client ne veut plus', 'Refus répétés', 'Tromperie']) {
+    expect(s.shows('Dites-nous ce qui bloque.'), ecran(s)).toBe(true);
+    for (const label of ['Cliente absente', 'Lieu introuvable', 'La cliente ne veut plus', 'Refus répétés', 'Tromperie']) {
       expect(s.canPress(label), `« ${label} »`).toBe(true);
     }
     expect(s.shows('Argent pas prêt'), `nothing is owed at her door: ${ecran(s)}`).toBe(false);
@@ -423,7 +423,7 @@ describe('her door payment, confirmed, is the road to her hands', () => {
     expect(w.calls.some((c) => c.path === '/rider/return/open')).toBe(false);
   });
 
-  it('she paid inside the window and then will not take it: « Le client ne veut plus » is still hers, the window comes back, and its passing leads to « Préparer le retour »', async () => {
+  it('she paid inside the window and then will not take it: « La cliente ne veut plus » is still hers, the window comes back, and its passing leads to « Préparer le retour »', async () => {
     const state: CourseState = { status: 'active_unacknowledged', paymentMode: DOOR };
     const m = freshMonde(DOOR);
     const { s, w } = await aLaPorte([logistics(state), custody(m)]);
@@ -437,9 +437,9 @@ describe('her door payment, confirmed, is the road to her hands', () => {
     await s.press('Le temps est passé');
     expect(s.shows(PAYE), ecran(s)).toBe(true);
     expect(s.shows('Le code de la cliente'), ecran(s)).toBe(true);
-    expect(s.canPress('Le client ne veut plus'), `paying does not take away her change of mind: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('La cliente ne veut plus'), `paying does not take away her change of mind: ${ecran(s)}`).toBe(true);
 
-    await s.press('Le client ne veut plus');
+    await s.press('La cliente ne veut plus');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(m.fenetre, 'custody renamed the open window on her change of mind').toEqual({ reason: 'change_of_mind', payeeDedans: false });
     expect(s.shows('On attend un peu.'), `the window is back: ${ecran(s)}`).toBe(true);
@@ -466,22 +466,22 @@ describe('her door payment, confirmed, is the road to her hands', () => {
     expect(w.calls.some((c) => c.path === '/rider/delivery/drop'), 'her code was never presented').toBe(false);
   });
 
-  it('the window her change of mind opened, she paid inside it, and she still will not take it: « Le client ne veut plus » is recorded again, the window comes back, and its passing leads to « Préparer le retour »', async () => {
+  it('the window her change of mind opened, she paid inside it, and she still will not take it: « La cliente ne veut plus » is recorded again, the window comes back, and its passing leads to « Préparer le retour »', async () => {
     const state: CourseState = { status: 'active_unacknowledged', paymentMode: DOOR };
     const m = freshMonde(DOOR);
     const { s, w } = await aLaPorte([logistics(state), custody(m)]);
     await s.press("La cliente est d'accord");
     await s.press('Un souci ?');
-    await s.press('Le client ne veut plus');
+    await s.press('La cliente ne veut plus');
     expect(s.shows('On attend un peu.'), ecran(s)).toBe(true);
 
     elleAPaye(m);
     m.expire = true;
     await s.press('Le temps est passé');
     expect(s.shows(PAYE), ecran(s)).toBe(true);
-    expect(s.canPress('Le client ne veut plus'), `paying does not take away her change of mind: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('La cliente ne veut plus'), `paying does not take away her change of mind: ${ecran(s)}`).toBe(true);
 
-    await s.press('Le client ne veut plus');
+    await s.press('La cliente ne veut plus');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(m.fenetre, 'custody recorded her change of mind on the same window').toEqual({ reason: 'change_of_mind', payeeDedans: false });
     expect(s.shows('On attend un peu.'), `the window is back: ${ecran(s)}`).toBe(true);
@@ -519,7 +519,7 @@ describe('her door payment, confirmed, is the road to her hands', () => {
     expect(s.canPress('Confirmer la remise')).toBe(true);
 
     await s.press('Un souci ?');
-    await s.press('Le client ne veut plus');
+    await s.press('La cliente ne veut plus');
     expect(s.shows('On attend un peu.'), `her change of mind is recorded: ${ecran(s)}`).toBe(true);
   });
 });
@@ -584,13 +584,13 @@ describe('the attempt’s one inspection: the screen follows what custody record
     expect(w.calls.some((c) => c.path === '/rider/return/open')).toBe(false);
   });
 
-  it('after her accord, « Client absent » is refused because she was there: the screen says so, and her code and « Un souci ? » stay', async () => {
+  it('after her accord, « Cliente absente » is refused because she was there: the screen says so, and her code and « Un souci ? » stay', async () => {
     const state: CourseState = { status: 'active_unacknowledged', paymentMode: DOOR };
     const m = freshMonde(DOOR);
     const { s } = await aLaPorte([logistics(state), custody(m)]);
     await s.press("La cliente est d'accord");
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     expect(s.shows(PRESENTE), ecran(s)).toBe(true);
     expect(s.shows(AUTRE)).toBe(true);
     expect(s.shows('Le code de la cliente')).toBe(true);
@@ -699,7 +699,7 @@ describe('a return already decided, and the door that asks for no second window'
     const m = freshMonde(PREPAID);
     const premier = await aLaPorte([logistics(state), custody(m)], () => perdreReponse('/rider/door/expire'));
     await premier.s.press('Un souci ?');
-    await premier.s.press('Le client ne veut plus');
+    await premier.s.press('La cliente ne veut plus');
     expect(premier.s.shows('On attend un peu.'), ecran(premier.s)).toBe(true);
     m.expire = true;
     await premier.s.press('Le temps est passé');
@@ -726,7 +726,7 @@ describe('a return already decided, and the door that asks for no second window'
     const m = freshMonde(DOOR);
     const { s, w } = await aLaPorte([logistics(state), custody(m)]);
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     m.expire = true;
     await s.press('Le temps est passé');
     expect(m.expireVers).toBe('reschedule');
@@ -753,20 +753,20 @@ describe('a return already decided, and the door that asks for no second window'
 });
 
 describe('absent, she comes back inside her window (card B)', () => {
-  it('she no longer wants it: « Le client ne veut plus » records her refusal in the absence\'s place, the window comes back with the same hour, and its end leads to « Préparer le retour »', async () => {
+  it('she no longer wants it: « La cliente ne veut plus » records her refusal in the absence\'s place, the window comes back with the same hour, and its end leads to « Préparer le retour »', async () => {
     const state: CourseState = { status: 'active_unacknowledged', paymentMode: DOOR };
     const m = freshMonde(DOOR);
     const { s, w } = await aLaPorte([logistics(state), custody(m)]);
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     expect(s.shows('On attend un peu.'), ecran(s)).toBe(true);
     const heure = s.texts().find((x) => x.startsWith('Nouvel essai avant :'));
     expect(heure, ecran(s)).toBeDefined();
 
     await s.press('Réessayer');
     expect(s.canPress("La cliente est d'accord"), ecran(s)).toBe(true);
-    expect(s.canPress('Le client ne veut plus'), `her change of mind is hers to say: ${ecran(s)}`).toBe(true);
-    await s.press('Le client ne veut plus');
+    expect(s.canPress('La cliente ne veut plus'), `her change of mind is hers to say: ${ecran(s)}`).toBe(true);
+    await s.press('La cliente ne veut plus');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(m.fenetre, 'custody put her change of mind in the absence\'s place').toEqual({ reason: 'change_of_mind', payeeDedans: false });
     expect(s.shows('On attend un peu.'), `the window is back: ${ecran(s)}`).toBe(true);
@@ -798,7 +798,7 @@ describe('absent, she comes back inside her window (card B)', () => {
     await s.press('Réessayer');
     expect(s.canPress("La cliente est d'accord"), ecran(s)).toBe(true);
     expect(s.shows('Le temps est passé'), `the window is there: ${ecran(s)}`).toBe(true);
-    expect(s.shows('Le client ne veut plus'), `not on a money window: ${ecran(s)}`).toBe(false);
+    expect(s.shows('La cliente ne veut plus'), `not on a money window: ${ecran(s)}`).toBe(false);
     expect(w.calls.some((c) => c.path === '/rider/door/inspection')).toBe(false);
   });
 });

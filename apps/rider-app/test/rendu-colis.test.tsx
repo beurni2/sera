@@ -539,7 +539,7 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     expect(s.shows('1 article à remettre.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });
 
-  it('verifier BLOCKER — « she keeps it » after her final change of mind is refused by name: nothing handed over, and her choice can still be finished', async () => {
+  it('« she keeps it » after her final change of mind: her refusal is said as recorded, nothing is handed over, and the one tap left puts the article in the return bag', async () => {
     const state = course(PORTE);
     const world = freshWorld();
     world.ledgers[B]!.inspection = 'changement_avis';
@@ -547,11 +547,15 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     const { s, w } = await toTheDoor(state, world);
     await s.press('La cliente le garde');
     await s.press('La cliente le garde');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(world.ledgers[B]!.inspection, 'her final choice stands').toBe('changement_avis');
     expect(s.shows('Article 2 sur 2'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press('La cliente le refuse');
-    await s.press('Elle a changé d’avis');
-    expect(world.ledgers[B]!.returnOpen).toBe(true);
+    expect(s.shows('Son refus est déjà noté.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Séra a refusé.'), 'a recorded choice is never told as a refusal').toBe(false);
+    expect(s.canPress('La cliente le garde'), 'her choice is not asked again').toBe(false);
+    await s.press('Remettre dans le sac de retour');
+    expect(world.ledgers[B]!.returnOpen, `re-sealed on the ledger: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(actes(w.calls, '/rider/return/open').map((f) => [f.orderId, f.body?.['returnSealId']])).toEqual([[B, RETSEAL]]);
     expect(actes(w.calls, '/rider/delivery/drop'), 'nothing handed over yet').toEqual([]);
     expect(s.shows('1 article à remettre.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });

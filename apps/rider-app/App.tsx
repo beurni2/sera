@@ -162,6 +162,7 @@ import {
   paidInsideWindow,
   refusalOutcome,
   refusedFinalDue,
+  rememberedWithSession,
   rescheduleDue,
   returnAlreadyDecided,
   returnDone,
@@ -602,7 +603,7 @@ export default function App() {
    * It carries the ORDER, the STAGE and the attempt ids. Never the pickup
    * code, never the seal id, never the rider's own code.
    */
-  const [remembered, setRemembered] = useState<ActStage>('none');
+  const [rememberedOnPhone, setRemembered] = useState<ActStage>('none');
   /**
    * ⚠ VERIFIER BLOCKER A3 — MY RETRY REASONING WAS WRONG, AND IT POISONED THE
    * ACT. I minted the id once per mount and said that made retries safe.
@@ -1016,6 +1017,14 @@ export default function App() {
     );
   }, [preuveUrls]);
   const dwellOrderId = liveAssignment?.orderId ?? null;
+  /**
+   * The rung every screen reads: what this phone remembers the ledger said,
+   * floored by the session's word that custody places the package with him
+   * (`rememberedWithSession` — never above 'custody_taken', never written to
+   * the phone). A phone that kept nothing resumes on the road, one `deja`
+   * answer below where custody is, never on the stall's checklist.
+   */
+  const remembered = rememberedWithSession(rememberedOnPhone, liveSession?.manifest.currentStop ?? null, dwellOrderId);
   const codeRemis = (liveAssignment?.codeVerification ?? null) !== null;
   const horlogePour = useRef<string | null>(null);
   useEffect(() => {
@@ -1087,6 +1096,43 @@ export default function App() {
     setRetourLocal([]);
     setRetourDejaConfirme(false);
   }, [dwellOrderId]);
+  /**
+   * A course that leaves the session without this phone hearing it end —
+   * taken back, closed, or forgotten by the book — is said, never silent:
+   * « Séra a repris cette course » when the ledger never placed the package
+   * with him, « Séra a fermé cette course » when it did. A course this phone
+   * saw end (handed to the buyer, home with its supplier, refused at the
+   * stall) leaves without a word. Kept per course, because the celebration's
+   * « Revenir en service » clears the drop's phase before the course leaves.
+   */
+  const courseTenue = packageIsHeld(sealPhase, remembered);
+  const courseFinie =
+    dropDone(dropPhase) ||
+    returnDone(handoverPhase) ||
+    (verifyPhase.kind === 'answered' && verifyPhase.answer.kind === 'recorded' && !maySeal(verifyPhase));
+  const connecte = liveSession !== null;
+  const derniereCourse = useRef<{ code: string; orderId: string; tenue: boolean; finie: boolean } | null>(null);
+  const [courseQuittee, setCourseQuittee] = useState<'fermee' | 'reprise' | null>(null);
+  useEffect(() => {
+    // A sign-in under way empties the course for a moment: not the course leaving.
+    if (riderCode === null || !connecte) return;
+    const avant = derniereCourse.current;
+    if (dwellOrderId !== null) {
+      const meme = avant !== null && avant.code === riderCode && avant.orderId === dwellOrderId;
+      derniereCourse.current = {
+        code: riderCode,
+        orderId: dwellOrderId,
+        tenue: courseTenue || (meme && avant.tenue),
+        finie: courseFinie || (meme && avant.finie),
+      };
+      if (!meme) setCourseQuittee(null);
+      return;
+    }
+    derniereCourse.current = null;
+    if (avant !== null && avant.code === riderCode && !avant.finie) setCourseQuittee(avant.tenue ? 'fermee' : 'reprise');
+  }, [riderCode, connecte, dwellOrderId, courseTenue, courseFinie]);
+  const colisGardes = liveSession?.manifest.custodyCount ?? 0;
+  const finDeServiceAutorisee = liveSession?.manifest.finDeServiceAutorisee === true;
   // After the reset above, so a course that arrives already confirmed keeps its flag.
   const retourConfirmeAt = liveAssignment?.retourConfirmeAt ?? null;
   useEffect(() => {
@@ -1186,7 +1232,11 @@ export default function App() {
        * refuses locally by name and the screen says what is missing — never
        * an empty string on the wire, never a silent dead button.
        */
-      const codeVerification = liveAssignment.codeVerification;
+      // The supplier hands over before the rider verifies (§6.2, steps 1→3):
+      // the code is presented only once the session carries his confirmation,
+      // whatever else it carries — otherwise the port refuses by the same name
+      // and the stall says Séra is still waiting for him.
+      const codeVerification = liveAssignment.ramassageConfirmeAt !== null ? liveAssignment.codeVerification : null;
       /**
        * ⚠ FOUNDER RULING (2026-08-09) — THE PHOTO IS OPTIONAL HERE, AND ONLY
        * HERE. « camera capture is optional, and it's used only in case if
@@ -1840,7 +1890,16 @@ export default function App() {
           riderCode,
         )
         .then(
-          (answer) => noter({ kind: 'answered', answer }),
+          (answer) => {
+            // Her final change of mind is already this article's one inspection:
+            // her refusal stands, and the one step left is the re-seal into the
+            // return bag — the same state as a refusal whose re-seal did not land.
+            if (answer.kind === 'refused' && answer.reason === 'change_of_mind_recorded') {
+              setPorteColis((p) => ({ ...p, [orderId]: { choix: 'refuse', etape: 'retour', phase: { kind: 'answered', answer } } }));
+              return;
+            }
+            noter({ kind: 'answered', answer });
+          },
           () => noter({ kind: 'answered', answer: { kind: 'unreachable', reason: 'transport' } }),
         );
     },
@@ -2190,7 +2249,7 @@ export default function App() {
       const travail = noteLa?.phase.kind === 'working';
       const issue =
         noteLa?.phase.kind === 'answered'
-          ? noteLa.etape === 'retour'
+          ? noteLa.etape === 'retour' && !(noteLa.phase.answer.kind === 'refused' && noteLa.phase.answer.reason === 'change_of_mind_recorded')
             ? returnOpenOutcome(noteLa.phase.answer)
             : inspectionOutcome(noteLa.phase.answer)
           : null;
@@ -3991,6 +4050,21 @@ export default function App() {
                   {onShiftFromSession(liveSession?.shift ?? null) === true ? (
                     <FasoStatusChip tone="ok" label={t('shift.on')} />
                   ) : null}
+                  {/* A package custody still places with him outlives its
+                      course (SE3.1: a cancelled task can't leave custody
+                      inventory) — said first, with the one next step. */}
+                  {colisGardes > 0 ? (
+                    <FasoCard>
+                      <FasoBody>{t('service.colis_garde')}</FasoBody>
+                      <FasoBody>{t('service.colis_garde_aide')}</FasoBody>
+                    </FasoCard>
+                  ) : courseQuittee !== null ? (
+                    <FasoCard>
+                      <FasoBody>{t(courseQuittee === 'fermee' ? 'service.course_fermee' : 'service.course_reprise')}</FasoBody>
+                      <FasoBody>{t('service.course_aide')}</FasoBody>
+                      <FasoGhostButton label={t('sos.close')} onPress={() => setCourseQuittee(null)} />
+                    </FasoCard>
+                  ) : null}
                   {/* Honest empty state — encouraging, truthful, never a fake count. */}
                   <FasoEmptyState
                     Icon={IconColis}
@@ -4000,10 +4074,16 @@ export default function App() {
                   {/* The clock re-asks every 20 s; the button is for the rider
                       who was just TOLD a course is coming and wants it NOW. */}
                   <FasoGhostButton label={t('service.actualiser')} onPress={refreshSession} />
-                  {onShiftFromSession(liveSession?.shift ?? null) === true ? (
-                    /* Ending the day is offered only with no course in hand —
-                       the registry would refuse a custody-holding end anyway
-                       (SE3.2); this just keeps the trap off the screen. */
+                  {onShiftFromSession(liveSession?.shift ?? null) === true && colisGardes > 0 && finDeServiceAutorisee ? (
+                    <FasoCard>
+                      <FasoBody>{t('manifeste.fin_autorisee')}</FasoBody>
+                    </FasoCard>
+                  ) : null}
+                  {onShiftFromSession(liveSession?.shift ?? null) === true && (colisGardes === 0 || finDeServiceAutorisee) ? (
+                    /* Ending the day is offered only with nothing in hand, or
+                       once the desk authorized it (SE3.2) — the registry
+                       refuses a custody-holding end anyway; this keeps the
+                       trap off the screen. */
                     <FasoSecondaryButton
                       label={t(serviceBusy ? 'acts.sending' : 'shift.end_action')}
                       onPress={() => acteService('end')}

@@ -14,6 +14,7 @@ import {
   type CustodyAnswer,
 } from './custody-acts';
 import type { ActStage } from './act-memory';
+import type { EtapeKind } from './rider-session';
 
 /**
  * ═══ SE-LIVE-4c-vi · WHAT THE RIDER IS TOLD AFTER A CUSTODY ACT ═══
@@ -55,6 +56,10 @@ export interface ActOutcomeKeys {
   readonly tone: 'ok' | 'refused' | 'waiting';
 }
 
+/** A refusal custody named that no sentence of this screen says more about:
+ *  the rider is told it plainly, and told the one next step. */
+const REFUSED: ActOutcomeKeys = { title: 'acts.refused', hint: 'acts.refused_hint', tone: 'refused' };
+
 /** What to show after a PICKUP VERIFICATION. */
 export function verifyOutcome(answer: CustodyAnswer): ActOutcomeKeys {
   // MACHINE-CARRIED (founder ruling 2026-08-10): the session has not yet
@@ -92,7 +97,7 @@ export function sealOutcome(answer: CustodyAnswer): ActOutcomeKeys {
       ? { title: 'acts.custody_taken', tone: 'ok' }
       // Recorded, but custody did NOT begin — e.g. the seal was registered
       // against a verification that was refused. Never claim the package.
-      : { title: 'acts.refused', tone: 'refused' };
+      : REFUSED;
   }
   return sharedOutcome(answer);
 }
@@ -108,7 +113,7 @@ export function departOutcome(answer: CustodyAnswer): ActOutcomeKeys {
   if (answer.kind === 'refused' && answer.reason === 'custody_not_with_courier') {
     return { title: 'route.pas_en_garde', hint: 'route.pas_en_garde_hint', tone: 'refused' };
   }
-  if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
+  if (answer.kind === 'recorded') return REFUSED;
   return sharedOutcome(answer);
 }
 
@@ -120,7 +125,7 @@ export function arriveOutcome(answer: CustodyAnswer): ActOutcomeKeys {
   if (answer.kind === 'refused' && answer.reason === 'not_departed') {
     return { title: 'route.pas_parti', hint: 'route.pas_parti_hint', tone: 'refused' };
   }
-  if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
+  if (answer.kind === 'recorded') return REFUSED;
   return sharedOutcome(answer);
 }
 
@@ -132,6 +137,8 @@ export function evidenceOutcome(answer: CustodyAnswer): ActOutcomeKeys {
   // Custody holds no arrival for this attempt and logged nothing: a WAITING
   // truth — once « Je suis arrivé » lands, « Réessayer » here will work.
   if (notArrived(answer)) return { title: 'route.pas_arrive', hint: 'route.pas_arrive_hint', tone: 'waiting' };
+  // The door's card says its own way out under this refusal
+  // (`delivery.preuve_bloquee`): one call-Séra line, never two.
   if (answer.kind === 'recorded' || answer.kind === 'refused') {
     return { title: 'acts.refused', tone: 'refused' };
   }
@@ -157,12 +164,14 @@ export function inspectionOutcome(answer: CustodyAnswer): ActOutcomeKeys {
   if (answer.kind === 'refused') {
     if (answer.reason === 'inspection_already_refused_valid') return { title: 'reject.deja_note', tone: 'waiting' };
     if (answer.reason === 'inspection_already_refused_buyer_risk') return { title: 'inspect.deja_refus', tone: 'waiting' };
+    // A package's article: her final change of mind is already its one inspection.
+    if (answer.reason === 'change_of_mind_recorded') return { title: 'inspect.deja_refus', tone: 'waiting' };
     if (answer.reason === 'return_in_progress') return { title: 'retour.deja_decide', tone: 'waiting' };
-    return { title: 'acts.refused', tone: 'refused' };
+    return REFUSED;
   }
   // Her own refusal (card B), recorded on her window: the window says what is next.
   if (answer.kind === 'recorded' && answer.body['kind'] === 'invalid_rejection') return { title: 'inspect.deja_refus', tone: 'waiting' };
-  if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
+  if (answer.kind === 'recorded') return REFUSED;
   return sharedOutcome(answer);
 }
 
@@ -203,9 +212,9 @@ export function dropOutcome(answer: CustodyAnswer): ActOutcomeKeys {
     }
     // A return home is already decided: the road home takes the screen.
     if (answer.reason === 'return_in_progress') return { title: 'retour.deja_decide', tone: 'refused' };
-    return { title: 'acts.refused', tone: 'refused' };
+    return REFUSED;
   }
-  if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
+  if (answer.kind === 'recorded') return REFUSED;
   return sharedOutcome(answer);
 }
 
@@ -240,9 +249,9 @@ export function refusalOutcome(answer: CustodyAnswer): ActOutcomeKeys {
     if (answer.reason === 'buyer_was_present') return { title: 'reason.cliente_la', hint: 'reason.autre_hint', tone: 'refused' };
     if (answer.reason === 'return_in_progress') return { title: 'retour.deja_decide', tone: 'refused' };
     if (notArrived(answer)) return { title: 'route.pas_arrive', hint: 'route.pas_arrive_hint', tone: 'waiting' };
-    return { title: 'acts.refused', tone: 'refused' };
+    return REFUSED;
   }
-  if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
+  if (answer.kind === 'recorded') return REFUSED;
   return sharedOutcome(answer);
 }
 
@@ -259,9 +268,9 @@ export function expireOutcome(answer: CustodyAnswer): ActOutcomeKeys {
     if (answer.reason === 'door_already_paid') return { title: 'retry.deja_paye', hint: 'retry.deja_paye_hint', tone: 'ok' };
     if (answer.reason === 'return_in_progress') return { title: 'retour.deja_decide', tone: 'refused' };
     if (notArrived(answer)) return { title: 'route.pas_arrive', hint: 'route.pas_arrive_hint', tone: 'waiting' };
-    return { title: 'acts.refused', tone: 'refused' };
+    return REFUSED;
   }
-  if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
+  if (answer.kind === 'recorded') return REFUSED;
   return sharedOutcome(answer);
 }
 
@@ -275,9 +284,9 @@ export function returnOpenOutcome(answer: CustodyAnswer): ActOutcomeKeys {
       return { title: 'retour.pas_de_refus', hint: 'retour.pas_de_refus_hint', tone: 'refused' };
     }
     if (notArrived(answer)) return { title: 'route.pas_arrive', hint: 'route.pas_arrive_hint', tone: 'waiting' };
-    return { title: 'acts.refused', tone: 'refused' };
+    return REFUSED;
   }
-  if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
+  if (answer.kind === 'recorded') return REFUSED;
   return sharedOutcome(answer);
 }
 
@@ -297,9 +306,9 @@ export function handoverOutcome(answer: CustodyAnswer): ActOutcomeKeys {
       return { title: 'retour.bloque', hint: 'retour.bloque_hint', tone: 'waiting' };
     }
     if (answer.reason === 'return_not_open') return { title: 'retour.not_open', tone: 'refused' };
-    return { title: 'acts.refused', tone: 'refused' };
+    return REFUSED;
   }
-  if (answer.kind === 'recorded') return { title: 'acts.refused', tone: 'refused' };
+  if (answer.kind === 'recorded') return REFUSED;
   return sharedOutcome(answer);
 }
 
@@ -398,9 +407,9 @@ function sharedOutcome(answer: CustodyAnswer): ActOutcomeKeys {
       // A refusal custody named (`seal_already_used`, `package_claim_not_held`,
       // `rider_did_not_verify_this_pickup`…). Shown as a refusal, not retried:
       // retrying changes nothing.
-      return { title: 'acts.refused', tone: 'refused' };
+      return REFUSED;
     default:
-      return { title: 'acts.refused', tone: 'refused' };
+      return REFUSED;
   }
 }
 
@@ -497,6 +506,25 @@ export function rescheduleDue(expirePhase: ActPhase, remembered: ActStage, passa
 
 const rememberedAtLeast = (remembered: ActStage, rung: ActStage): boolean =>
   STAGE_RUNG[remembered] >= STAGE_RUNG[rung];
+
+/**
+ * The SESSION's word on custody, as a floor under the phone's memory. Logistics
+ * names this order's current stop « livraison » or « retour » only when
+ * custody's own answer places the package with this rider (SE-I03, SE-I04),
+ * so a phone with no usable memory — a new phone, a disk that refused the
+ * write — still knows the package is in his hands. The floor is that and no
+ * more: the session carries custody, not the road, so it never rises above
+ * 'custody_taken' (the road's `deja` answers move him on), and it is never
+ * written to the phone — only the ledger's answers are.
+ */
+export function rememberedWithSession(
+  remembered: ActStage,
+  currentStop: { readonly kind: EtapeKind; readonly orderId: string } | null,
+  orderId: string | null,
+): ActStage {
+  const held = currentStop !== null && currentStop.orderId === orderId && (currentStop.kind === 'livraison' || currentStop.kind === 'retour');
+  return held && !rememberedAtLeast(remembered, 'custody_taken') ? 'custody_taken' : remembered;
+}
 
 export function sealScreenIsDue(phase: ActPhase, remembered: ActStage): boolean {
   if (phase.kind === 'answered') return maySeal(phase);

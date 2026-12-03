@@ -162,8 +162,8 @@ describe('VRAI-ROUTE — the typed pickup-code field is GONE, and the code is ne
     expect(app).not.toContain('verify.code_placeholder');
   });
 
-  it('the verification act reads the code from the SESSION, not from a keyboard', () => {
-    expect(app).toContain('const codeVerification = liveAssignment.codeVerification;');
+  it('the verification act reads the code from the SESSION, not from a keyboard, and only once the supplier confirmed', () => {
+    expect(app).toContain('const codeVerification = liveAssignment.ramassageConfirmeAt !== null ? liveAssignment.codeVerification : null;');
     expect(app).toContain('presentedPickupCode: codeVerification,');
     // and the attempt key covers it, so a code arriving later is a NEW attempt
     // (custody fingerprints this field — blocker A3's law).

@@ -45,7 +45,7 @@ describe('the code sentences that stand', () => {
     expect(dropOutcome(ref('drop_code_refused'))).toEqual({ title: 'delivery.wrong_code', hint: 'delivery.wrong_code_hint', tone: 'refused' });
   });
   it('an armed, wrong pickup code is still a refusal', () => {
-    expect(verifyOutcome(ref('pickup_code_refused'))).toEqual({ title: 'acts.refused', tone: 'refused' });
+    expect(verifyOutcome(ref('pickup_code_refused'))).toEqual({ title: 'acts.refused', hint: 'acts.refused_hint', tone: 'refused' });
   });
   it('the locked code is still waiting', () => {
     expect(dropOutcome(ref('drop_code_locked'))).toEqual({ title: 'delivery.code_bloque', hint: 'delivery.code_bloque_hint', tone: 'waiting' });
