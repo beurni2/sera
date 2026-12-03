@@ -13,8 +13,8 @@ import { __modeChargement } from './doubles/expo-audio';
  * that decision covers, or the course can never end.
  *
  * The road, as the phone really allows it: a prepaid package of two articles;
- * the buyer is absent (« Un souci ? » → « Client absent »), the window passes
- * into « On repasse un autre jour »; she comes back (« Le client est là »),
+ * the buyer is absent (« Un souci ? » → « Cliente absente »), the window passes
+ * into « On repasse un autre jour »; she comes back (« La cliente est là »),
  * refuses the pagne for a real problem (it goes into the return bag at once)
  * and leaves before saying anything about the sandals. The founder sends the
  * rest home. This walk asks the four questions on that road: the tree survives
@@ -338,7 +338,7 @@ describe('« Renvoyer au vendeur » reaches the article still with the rider', (
 
     // The buyer is absent: the one window opens on both articles, then passes.
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     expect(actes(w.calls, '/rider/door/refusal').map((f) => f.orderId)).toEqual([A, B]);
     world.expired = true;
     await s.press('Le temps est passé');
@@ -347,7 +347,7 @@ describe('« Renvoyer au vendeur » reaches the article still with the rider', (
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     // She is back: the pagne has a real problem — into the return bag at once.
-    await s.press('Le client est là');
+    await s.press('La cliente est là');
     expect(s.shows('Le pagne wax'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('La cliente le refuse');
     await s.press('L’article a un problème');

@@ -339,8 +339,8 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     expect(s.canPress('Un souci ?'), 'the ladder must be reachable from the code card').toBe(true);
 
     await s.press('Un souci ?');
-    expect(s.shows('Dis-nous ce qui bloque.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    for (const label of ['Client absent', 'Lieu introuvable', 'Argent pas prêt', 'Le client ne veut plus', 'Refus répétés', 'Tromperie', 'Panne du paiement']) {
+    expect(s.shows('Dites-nous ce qui bloque.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    for (const label of ['Cliente absente', 'Lieu introuvable', 'Argent pas prêt', 'La cliente ne veut plus', 'Refus répétés', 'Tromperie', 'Panne du paiement']) {
       expect(s.canPress(label), `reason « ${label} » must be present and pressable`).toBe(true);
     }
 
@@ -460,7 +460,7 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     expect(s.shows('On attend un peu.')).toBe(true);
     // The reason list is gone from the door; the window is the door's state.
     await s.press('Réessayer');
@@ -525,7 +525,7 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     const world = freshWorld();
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
-    await first.s.press('Le client ne veut plus');
+    await first.s.press('La cliente ne veut plus');
     world.expired = true;
     await first.s.press('Le temps est passé');
     expect(first.s.shows("La livraison s'arrête ici.")).toBe(true);
@@ -562,7 +562,7 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     const world = freshWorld();
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
-    await first.s.press('Client absent');
+    await first.s.press('Cliente absente');
     world.expired = true;
     await first.s.press('Le temps est passé');
     const { s } = await relaunch(first.s, [logistics(state), custody(world, state)]);
@@ -572,16 +572,16 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
 });
 
 describe('⚠ RETOUR-VIVANT — the non-escalating arm: honest absence reschedules, nothing is lost, no return opens', () => {
-  it('« Client absent » → the window expires into « On repasse un autre jour » — the rider keeps the package, and no return act exists', async () => {
+  it('« Cliente absente » → the window expires into « On repasse un autre jour » — the rider keeps the package, and no return act exists', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     world.expired = true;
     await s.press('Le temps est passé');
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows('Le client garde sa commande.')).toBe(true);
+    expect(s.shows('La cliente garde sa commande.')).toBe(true);
     expect(s.shows('Gardez le colis avec vous.')).toBe(true);
     expect(s.shows('Préparer le retour'), 'no return on the reschedule arm').toBe(false);
     expect(s.shows('Les frais de course restent pris.'), 'no fee sentence on the reschedule arm').toBe(false);
@@ -661,12 +661,12 @@ const passageFixe = (state: CourseState): void => {
 };
 
 describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, and the door road opens again', () => {
-  it('« Client absent » → expiry → the poster says the next passage will show HERE → the founder fixes it (the poll brings it) → « 2e passage » with the window → no second ladder, the phone line instead → the code card is back → the buyer’s code lands the delivery', async () => {
+  it('« Cliente absente » → expiry → the poster says the next passage will show HERE → the founder fixes it (the poll brings it) → « 2e passage » with the window → no second ladder, the phone line instead → the code card is back → the buyer’s code lands the delivery', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     world.expired = true;
     await s.press('Le temps est passé');
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -701,7 +701,7 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     const world = freshWorld();
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
-    await first.s.press('Client absent');
+    await first.s.press('Cliente absente');
     world.expired = true;
     await first.s.press('Le temps est passé');
     expect(first.s.shows('On repasse un autre jour.')).toBe(true);
@@ -733,7 +733,7 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     expect(s.shows('La cliente regarde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.poll(30); // ten minutes waiting for a buyer who never comes
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     world.expired = true;
     await s.press('Le temps est passé');
     expect(s.shows('On repasse un autre jour.')).toBe(true);
@@ -758,7 +758,7 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     const world = freshWorld();
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
-    await first.s.press('Client absent');
+    await first.s.press('Cliente absente');
     world.expired = true;
     await first.s.press('Le temps est passé');
     state.passage = 2;
@@ -801,20 +801,20 @@ async function routeDuRetour(s: Awaited<ReturnType<typeof mountRider>>, w: Retur
   expect(w.calls.find((c) => c.path === '/rider/return/handover')?.body).toMatchObject({ sellerKey: CLE_VENDEUR, riderKey: CLE_COURSIER });
 }
 
-describe('⚠ REPROGRAMMATION-2 — « Le client est là »: the buyer comes back before any passage is fixed', () => {
-  it('« Client absent » → expiry → the poster offers « Le client est là » → the door road NOW, no second ladder → the buyer’s code lands the delivery on the SAME course', async () => {
+describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes back before any passage is fixed', () => {
+  it('« Cliente absente » → expiry → the poster offers « La cliente est là » → the door road NOW, no second ladder → the buyer’s code lands the delivery on the SAME course', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     world.expired = true;
     await s.press('Le temps est passé');
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.canPress('Le client est là'), 'the way back to the door must be on the poster').toBe(true);
+    expect(s.canPress('La cliente est là'), 'the way back to the door must be on the poster').toBe(true);
     expect(s.shows('Le code de la cliente')).toBe(false);
 
-    await s.press('Le client est là');
+    await s.press('La cliente est là');
     // The tree survived; the door road is back, still passage 1, no new window
     // offered (the one window is spent), the phone line instead.
     expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -836,26 +836,26 @@ describe('⚠ REPROGRAMMATION-2 — « Le client est là »: the buyer comes bac
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     world.expired = true;
     await s.press('Le temps est passé');
-    await s.press('Le client est là');
+    await s.press('La cliente est là');
     expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.canPress("Le client n'est pas là"), 'the way back must be on the door').toBe(true);
-    await s.press("Le client n'est pas là");
+    expect(s.canPress("La cliente n'est pas là"), 'the way back must be on the door').toBe(true);
+    await s.press("La cliente n'est pas là");
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Le code de la cliente')).toBe(false);
-    expect(s.canPress('Le client est là')).toBe(true);
+    expect(s.canPress('La cliente est là')).toBe(true);
     // Neither tap sent anything: the ledger saw the two ladder acts and no more.
     expect(w.calls.filter((c) => c.path.startsWith('/rider/door/'))).toHaveLength(2);
   });
 
-  it('killed after the expiry, then « Le client est là » on the relaunched poster (verifier MINOR, closed): the ledger’s one window is remembered as spent — no « Un souci ? » is offered over it, the phone line is', async () => {
+  it('killed after the expiry, then « La cliente est là » on the relaunched poster (verifier MINOR, closed): the ledger’s one window is remembered as spent — no « Un souci ? » is offered over it, the phone line is', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
-    await first.s.press('Client absent');
+    await first.s.press('Cliente absente');
     world.expired = true;
     await first.s.press('Le temps est passé');
     // Logistics carries the chain ids for a live course (what the remise
@@ -863,7 +863,7 @@ describe('⚠ REPROGRAMMATION-2 — « Le client est là »: the buyer comes bac
     state.chaine = CHAINE;
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press('Le client est là');
+    await s.press('La cliente est là');
     expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('Un souci ?'), 'no second ladder over a window the ledger already closed').toBe(false);
     expect(s.shows('Encore un souci ? Appelez Séra.')).toBe(true);
@@ -879,10 +879,10 @@ describe('⚠ REPROGRAMMATION-2 — « Le client est là »: the buyer comes bac
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.poll(30); // ten minutes waiting for her
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     world.expired = true;
     await s.press('Le temps est passé');
-    await s.press('Le client est là');
+    await s.press('La cliente est là');
     expect(s.canPress("La cliente est d'accord"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('La cliente refuse le colis')).toBe(true);
     expect(s.canPress('Un souci ?')).toBe(false);
@@ -899,7 +899,7 @@ describe('⚠ REPROGRAMMATION-2 — « Le client est là »: the buyer comes bac
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.poll(30); // ten minutes knocking
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     await s.poll(6); // two minutes of the window
     await s.press('Réessayer');
     expect(s.canPress("La cliente est d'accord"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -917,7 +917,7 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     world.expired = true;
     await s.press('Le temps est passé');
     expect(s.shows('On repasse un autre jour.')).toBe(true);
@@ -926,10 +926,10 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     retourDecide(state, world);
     await s.poll();
     expect(s.shows('Séra renvoie le colis au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows('Aucun frais pour le client.'), 'the money register: an absence is not a refusal').toBe(true);
+    expect(s.shows('Aucun frais pour la cliente.'), 'the money register: an absence is not a refusal').toBe(true);
     expect(s.shows('Les frais de course restent pris.'), 'the buyer-fault fee sentence must NOT appear on a dispatcher return').toBe(false);
     expect(s.shows('On repasse un autre jour.')).toBe(false);
-    expect(s.shows('Le client est là'), 'no door road once the package is going home').toBe(false);
+    expect(s.shows('La cliente est là'), 'no door road once the package is going home').toBe(false);
     expect(s.shows(RETSEAL)).toBe(true);
     expect(s.canPress('Préparer le retour')).toBe(true);
     await routeDuRetour(s, w, state, world);
@@ -941,7 +941,7 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
-    await s.press('Client absent');
+    await s.press('Cliente absente');
     world.expired = true;
     await s.press('Le temps est passé');
     passageFixe(state);
@@ -961,14 +961,14 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     const world = freshWorld();
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
-    await first.s.press('Client absent');
+    await first.s.press('Cliente absente');
     world.expired = true;
     await first.s.press('Le temps est passé');
     retourDecide(state, world);
 
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('Séra renvoie le colis au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows('Aucun frais pour le client.')).toBe(true);
+    expect(s.shows('Aucun frais pour la cliente.')).toBe(true);
     expect(s.shows('Le code de la cliente')).toBe(false);
     expect(s.shows('On repasse un autre jour.')).toBe(false);
     expect(w.calls.some((c) => c.path === '/rider/return/open')).toBe(false);

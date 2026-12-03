@@ -76,7 +76,7 @@ test('WO-1.2 manual assignment: landmark-first task card → « Donner la course
   // SE0.3: landmark-first display order — landmark, then directions, then zone.
   const lines = page.locator('.location-line');
   await expect(lines).toHaveCount(3);
-  await expect(lines.nth(0)).toHaveText('Face à la pharmacie du marché');
+  await expect(lines.nth(0)).toHaveText('Face à la pharmacie du marché (démo)');
   await expect(lines.nth(1)).toHaveText('Deuxième porte bleue après le kiosque');
   await expect(lines.nth(2)).toHaveText('Gounghin');
 

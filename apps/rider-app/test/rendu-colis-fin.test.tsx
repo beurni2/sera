@@ -19,7 +19,7 @@ import { __modeChargement } from './doubles/expo-audio';
  * way on stays in reach · « Préparer le retour » is present, pressable and
  * reaches the sandals' own ledger · the rider reaches the two keys and
  * « Revenir en service ». The buyer who comes back after the window passed
- * (« Le client est là ») is walked on that package and on a course of one
+ * (« La cliente est là ») is walked on that package and on a course of one
  * pay-at-door order (`seul`: the session carries no package, as the real
  * Worker answers it): custody asks that visit's own accord before her code,
  * so the walks read each inspection's command id off the wire.
@@ -505,7 +505,7 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     expect(s.shows(NON_REPASSE), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows(GARDEZ_TOUT)).toBe(true);
     expect(s.shows('On repasse un autre jour.'), 'no next passage is promised').toBe(false);
-    expect(s.shows('Le client garde sa commande.'), 'no outcome is promised for the sandals').toBe(false);
+    expect(s.shows('La cliente garde sa commande.'), 'no outcome is promised for the sandals').toBe(false);
 
     // THE WAIT: the founder has not decided yet, and the session does not move
     // (the real Worker answers it unchanged). Minutes pass; the tree stands,
@@ -555,10 +555,10 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     expect(s.shows('Préparer le retour')).toBe(false);
     expect(s.texts().length > 0, 'the tree survived to the waiting state').toBe(true);
   }, 20_000);
-  it('pay at the door: while the pagne rides home and the sandals wait, the buyer comes back → « Le client est là » → the sandals get this visit\'s own inspection, her payment is confirmed, her code hands them over → the pagne still goes home on the two keys → back in service', async () => {
+  it('pay at the door: while the pagne rides home and the sandals wait, the buyer comes back → « La cliente est là » → the sandals get this visit\'s own inspection, her payment is confirmed, her code hands them over → the pagne still goes home on the two keys → back in service', async () => {
     const { s, w, state, world } = await jusquALAttente();
-    expect(s.canPress('Le client est là'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press('Le client est là');
+    expect(s.canPress('La cliente est là'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('La cliente est là');
     // The window ended this attempt: custody asks for this visit's own accord
     // before her payment and her code (custody-spine, rule 2). So the sandals
     // are shown to her again, and her « yes » reaches their ledger.
@@ -635,7 +635,7 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     expect(s.shows(NON_REPASSE), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows(GARDEZ_TOUT)).toBe(true);
     expect(s.shows('On repasse un autre jour.'), 'no next passage is promised').toBe(false);
-    expect(s.shows('Le client garde sa commande.'), 'no outcome is promised for the sandals').toBe(false);
+    expect(s.shows('La cliente garde sa commande.'), 'no outcome is promised for the sandals').toBe(false);
     const attente = s.texts();
 
     // The late word lands: the screen already said it.
@@ -644,9 +644,9 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     state.etapes = 'livraison_retour';
     await s.poll();
     expect(s.texts(), 'the same lines once logistics has heard').toEqual(attente);
-    expect(s.canPress('Le client est là') || s.canPress('SOS'), `a way on — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.canPress('La cliente est là') || s.canPress('SOS'), `a way on — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   }, 20_000);
-  it('pay at the door, one order: she says yes, her payment fails and the window passes → « Le client est là » → her accord is asked again and reaches custody as this visit\'s own act → she steps away and comes back once more: that visit gets its own act too → her payment is confirmed, her code hands it over', async () => {
+  it('pay at the door, one order: she says yes, her payment fails and the window passes → « La cliente est là » → her accord is asked again and reaches custody as this visit\'s own act → she steps away and comes back once more: that visit gets its own act too → her payment is confirmed, her code hands it over', async () => {
     const state: CourseState = {
       status: 'active_unacknowledged', etapes: 'ramassage', etats: { [A]: 'en_cours' },
       codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null, retourDecideAt: null, closed: false, seul: true,
@@ -676,7 +676,7 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     expect(world.ledgers[A]!.inspection, 'the window ended the attempt and its inspection').toBeNull();
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
-    await s.press('Le client est là');
+    await s.press('La cliente est là');
     expect(s.canPress("La cliente est d'accord"), `this visit's accord is in reach — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press("La cliente est d'accord");
     let visites = inspectionsDe(w.calls, A);
@@ -688,9 +688,9 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     // She steps away and comes back on the same passage. Custody already holds
     // this attempt's accord (its one window is spent, so nothing clears it
     // again): the new visit's act is its own command, answered as recorded.
-    expect(s.canPress("Le client n'est pas là"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press("Le client n'est pas là");
-    await s.press('Le client est là');
+    expect(s.canPress("La cliente n'est pas là"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press("La cliente n'est pas là");
+    await s.press('La cliente est là');
     expect(s.canPress("La cliente est d'accord"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press("La cliente est d'accord");
     visites = inspectionsDe(w.calls, A);
