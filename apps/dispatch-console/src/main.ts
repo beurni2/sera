@@ -1,7 +1,7 @@
 import { sharedColour, seraColour, spacing, radius, type as typo, interaction, band, touch } from '@platform/ui-tokens/legacy';
 import { landmarkFirstLines } from '@sera/logistics-service';
 import { buildSandboxWorld } from './sandbox-world';
-import { SANDBOX_DOOR_ORDER, SANDBOX_DOOR_PAID_SIGNAL, SANDBOX_DWELL, SANDBOX_OUTCOMES } from './sandbox-followup';
+import { SANDBOX_DOOR_ORDER, SANDBOX_DOOR_PAID_SIGNAL, SANDBOX_OUTCOMES } from './sandbox-followup';
 import {
   SANDBOX_INCIDENT_QUEUED,
   SANDBOX_INCIDENT_RAISED,
@@ -84,6 +84,7 @@ import {
   FIN_SERVICE_IDLE,
   annulerFin,
   commencerFin,
+  controleKey,
   demanderFin,
   etapeKey as etapeManifesteKey,
   finEchouee,
@@ -1085,16 +1086,13 @@ if (app) {
   bgControls.append(bgGroundBtn);
   main.append(bgHeading, bgSection, bgControls);
 
-  // WO-2.2 — follow-up: dwell surfaced (D20: recorded and shown, never
-  // enforced) + the delivery-outcome timeline on the canonical families.
+  // WO-2.2 — follow-up: the delivery-outcome timeline on the canonical
+  // families. The pickup check-up time is custody's, shown per order on the
+  // rider's row under « Coursiers en course ».
   const followHeading = document.createElement('h2');
   followHeading.textContent = t('console.followup');
   const followCard = document.createElement('section');
   followCard.className = 'follow-card';
-  const dwellLine = document.createElement('p');
-  dwellLine.className = 'status-line';
-  dwellLine.textContent = `${t('console.dwell_label')} : ${SANDBOX_DWELL.dwellSec} s — ${t(SANDBOX_DWELL.withinTarget ? 'console.dwell_in_target' : 'console.dwell_out_target')}`;
-  followCard.appendChild(dwellLine);
   // WO-2.7 item 2 — the door-payment line is SIGNAL-DRIVEN: « Confirmé par le
   // réseau » renders ONLY once the provider-class signal has been consumed.
   const doorFollower = new DoorSignalFollower();
@@ -1951,6 +1949,10 @@ if (app) {
         }
         if (m.packageIds.length > 0) row.appendChild(line('reprog-row-depuis', `${m.packageIds.length} ${t('manifeste.colis_garde')}`));
         if (m.lectureInconnue) row.appendChild(line('reprog-notice', t('manifeste.lecture_inconnue')));
+        // D20: recorded and shown, never enforced — custody gave the time and its judgement.
+        for (const c of m.controles) {
+          row.appendChild(line('reprog-row-depuis', `${t('console.dwell_label')} · ${c.orderId} : ${c.dwellSec} s — ${t(controleKey(c.withinTarget))}`));
+        }
         if (m.finDeService !== null) {
           row.appendChild(line('reprog-fait', `${t('fin_service.en_attente')} · ${t(nextOwnerKey(m.finDeService.nextOwner))}`));
         } else if (m.packageIds.length > 0) {

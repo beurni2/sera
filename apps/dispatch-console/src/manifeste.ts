@@ -32,6 +32,14 @@ export interface ManifesteRow {
   readonly lectureInconnue: boolean;
   /** The pending end-shift exception, if the founder already gave one. */
   readonly finDeService: { readonly nextOwner: NextOwnerKind; readonly packageIds: readonly string[]; readonly at: string } | null;
+  /** The pickup check-up time per order, as custody gave it — with custody's own judgement, never re-judged here. */
+  readonly controles: readonly ControleRamassage[];
+}
+
+export interface ControleRamassage {
+  readonly orderId: string;
+  readonly dwellSec: number;
+  readonly withinTarget: boolean;
 }
 
 const ETAPES: readonly string[] = ['ramassage', 'livraison', 'retour'];
@@ -69,6 +77,15 @@ export function manifesteRows(body: unknown): readonly ManifesteRow[] {
         fin !== null && OWNERS.includes(finKind)
           ? { nextOwner: finKind as NextOwnerKind, packageIds: array(pick(fin, 'packageIds')).map(str).filter((id) => id !== ''), at: str(pick(fin, 'at')) }
           : null,
+      controles: readings.flatMap((r) => {
+        const id = str(pick(r, 'orderId'));
+        const controle = pick(r, 'controleRamassage');
+        const dwellSec = pick(controle, 'dwellSec');
+        const withinTarget = pick(controle, 'withinTarget');
+        return id !== '' && typeof dwellSec === 'number' && Number.isFinite(dwellSec) && dwellSec >= 0 && typeof withinTarget === 'boolean'
+          ? [{ orderId: id, dwellSec, withinTarget }]
+          : [];
+      }),
     });
   }
   return rows.sort((a, b) => (a.riderName < b.riderName ? -1 : a.riderName > b.riderName ? 1 : a.riderId < b.riderId ? -1 : 1));
@@ -83,6 +100,11 @@ export function etapeKey(kind: EtapeKind): string {
     case 'retour':
       return 'manifeste.etape_retour';
   }
+}
+
+/** Custody's word on the check-up time: it judged the target, the desk only says it. */
+export function controleKey(withinTarget: boolean): string {
+  return withinTarget ? 'console.dwell_in_target' : 'console.dwell_out_target';
 }
 
 export function nextOwnerKey(kind: NextOwnerKind): string {

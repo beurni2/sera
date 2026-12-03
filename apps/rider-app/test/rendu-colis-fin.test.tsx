@@ -60,6 +60,9 @@ import { __modeChargement } from './doubles/expo-audio';
  * answers again (custody-do): the window's end sent again while nothing has
  * closed its road since — not delivered, not going home, no founder's return
  * over it — is the end it recorded, `duplicate: true`, logging nothing; a
+ * window's end on a delivered order is `order_already_delivered`, before any
+ * other refusal (custody-spine `escalateExpiredWindow`:
+ * « if (this.eligibilityEmittedForOrder.has(this.chain.order_id)) { return { ok: false, reason: 'order_already_delivered' }; } »); a
  * return opens once — the same seal again answers `return_opened` with
  * `duplicate: true`, another seal `return_in_progress`; after the handover the
  * same two keys answer it as recorded, `duplicate: true`, logging nothing,
@@ -326,6 +329,8 @@ function custody(world: World): Route {
       if (l.fin !== null && !l.delivered && l.inspection !== 'valid_rejection' && !l.returnOpen && !l.returnDecided) {
         return { status: 200, json: { ...l.fin.json, duplicate: true } };
       }
+      // A delivered order's window has nothing left to end: custody says so first.
+      if (l.delivered) return commit({ status: 409, json: { ok: false, reason: 'order_already_delivered' } });
       if (l.inspection === 'valid_rejection' || l.returnOpen) return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
       if (l.ladder === null) return commit({ status: 409, json: { ok: false, reason: 'no_buyer_fault_refusal' } });
       if (l.expiredInto !== null || l.returnDecided) return commit({ status: 409, json: { ok: false, reason: 'attempt_out_of_sequence' } });
