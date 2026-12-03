@@ -205,13 +205,13 @@
   },
   {
     "key": "drop.title",
-    "fr": "Code du client",
+    "fr": "Code de la cliente",
     "register": "neutral",
     "screenClass": "general"
   },
   {
     "key": "drop.hint",
-    "fr": "Le client donne son code. C'est la dernière étape.",
+    "fr": "La cliente donne son code. C'est la dernière étape.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -241,13 +241,13 @@
   },
   {
     "key": "reason.title",
-    "fr": "Dis-nous ce qui bloque.",
+    "fr": "Dites-nous ce qui bloque.",
     "register": "neutral",
     "screenClass": "instruction"
   },
   {
     "key": "reason.honest_absence",
-    "fr": "Client absent",
+    "fr": "Cliente absente",
     "register": "neutral",
     "screenClass": "label"
   },
@@ -265,7 +265,7 @@
   },
   {
     "key": "reason.change_of_mind",
-    "fr": "Le client ne veut plus",
+    "fr": "La cliente ne veut plus",
     "register": "neutral",
     "screenClass": "label"
   },
@@ -337,7 +337,7 @@
   },
   {
     "key": "reschedule.next",
-    "fr": "Le client garde sa commande.",
+    "fr": "La cliente garde sa commande.",
     "register": "money",
     "screenClass": "status"
   },
@@ -361,7 +361,7 @@
   },
   {
     "key": "pay_wait.hint",
-    "fr": "La confirmation vient du réseau, pas de toi.",
+    "fr": "La confirmation vient de l'opérateur de paiement, pas de vous.",
     "register": "money",
     "screenClass": "status"
   },
@@ -421,7 +421,7 @@
   },
   {
     "key": "service.tagline",
-    "fr": "Prends la route. Les courses t'attendent.",
+    "fr": "Prenez la route. Les courses vous attendent.",
     "register": "selling",
     "screenClass": "general"
   },
@@ -469,7 +469,7 @@
   },
   {
     "key": "courses.lineage_2e",
-    "fr": "2e passage — le client était absent.",
+    "fr": "2e passage — la cliente était absente.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -487,13 +487,13 @@
   },
   {
     "key": "retour.two_keys",
-    "fr": "Deux codes pour ce retour : le tien et celui du vendeur.",
+    "fr": "Deux codes pour ce retour : le vôtre et celui du vendeur.",
     "register": "money",
     "screenClass": "instruction"
   },
   {
     "key": "retour.next",
-    "fr": "Les deux codes vont ensemble. Sans les deux, le colis reste avec toi.",
+    "fr": "Les deux codes vont ensemble. Sans les deux, le colis reste avec vous.",
     "register": "money",
     "screenClass": "status"
   },
@@ -654,6 +654,36 @@
     "screenClass": "label"
   },
   {
+    "key": "service.colis_garde",
+    "fr": "Vous gardez encore un colis.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.colis_garde_aide",
+    "fr": "Gardez-le avec vous et appelez Séra.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "service.course_fermee",
+    "fr": "Séra a fermé cette course.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.course_reprise",
+    "fr": "Séra a repris cette course.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.course_aide",
+    "fr": "Si vous avez encore le colis, gardez-le et appelez Séra.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
     "key": "courses.overline",
     "fr": "Mes courses",
     "register": "neutral",
@@ -787,7 +817,7 @@
   },
   {
     "key": "pay_wait.operator",
-    "fr": "Le réseau seul confirme. Vous ne dites jamais « payé ».",
+    "fr": "Seul l'opérateur confirme. Vous ne dites jamais « payé ».",
     "register": "money",
     "screenClass": "status"
   },
@@ -1200,6 +1230,12 @@
     "screenClass": "status"
   },
   {
+    "key": "acts.refused_hint",
+    "fr": "Appelez Séra pour savoir quoi faire.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
     "key": "acts.verify_accepted",
     "fr": "Vérification acceptée.",
     "register": "neutral",
@@ -1363,7 +1399,7 @@
   },
   {
     "key": "acts.custody_next",
-    "fr": "Allez chez le client. Le code de remise vous sera demandé à l'arrivée.",
+    "fr": "Allez chez la cliente. Le code de remise vous sera demandé à l'arrivée.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -1831,13 +1867,13 @@
   },
   {
     "key": "reschedule.client_la",
-    "fr": "Le client est là",
+    "fr": "La cliente est là",
     "register": "neutral",
     "screenClass": "label"
   },
   {
     "key": "reschedule.client_pas_la",
-    "fr": "Le client n'est pas là",
+    "fr": "La cliente n'est pas là",
     "register": "neutral",
     "screenClass": "label"
   },
@@ -1861,7 +1897,7 @@
   },
   {
     "key": "retour.decide_body",
-    "fr": "Aucun frais pour le client.",
+    "fr": "Aucun frais pour la cliente.",
     "register": "money",
     "screenClass": "status"
   },
@@ -2041,7 +2077,7 @@
   },
   {
     "key": "manifeste.etape_livraison",
-    "fr": "livraison chez le client",
+    "fr": "livraison chez la cliente",
     "register": "neutral",
     "screenClass": "status"
   },
