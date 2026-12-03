@@ -363,3 +363,33 @@ jobs:
             fi
             sleep 10
           done
+
+      # ═══ A rewind key left on the service ═══
+      # RESTAURATION_CLE lives for one restauration run and is taken off at its
+      # end. A run cut off before its last step, or a rollback onto a version
+      # that held it, leaves it here, and nothing else would notice. The names of
+      # the versions that are live are read, never a value, and the key is never
+      # taken off here: a rewind run may be live.
+      # Always, because a release that went red after Cloudflare took its new
+      # version has still moved it.
+      - name: A rewind key left on the service turns this run red (names only)
+        if: always()
+        working-directory: services/logistics-service
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -uo pipefail
+          HAND="Cloudflare dashboard, Workers, logistics-service, Settings, Variables and Secrets."
+          # The versions that answer now, not the latest upload: after a rollback
+          # the live version is an older one, and it is the one that would open.
+          if ! LISTED=$(pnpm exec wrangler versions secret list); then
+            echo "::warning title=Rewind key not checked::the keys of logistics-service could not be listed, so this run cannot say whether RESTAURATION_CLE is on it. Look by hand: $HAND"
+            exit 0
+          fi
+          # The bare name as a whole word: whatever the list's layout, the key is
+          # never missed, and RESTAURATION_CLE_NEXT (which opens nothing) is not it.
+          if grep -qw 'RESTAURATION_CLE' <<<"$LISTED"; then
+            echo "::error title=Rewind key still on this service::RESTAURATION_CLE is on logistics-service: a rewind run was cut off, or a rollback brought back a version that held it. Remove it: $HAND"
+            exit 1
+          fi
+          echo "RESTAURATION_CLE: not on logistics-service"

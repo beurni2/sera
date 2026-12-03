@@ -155,3 +155,35 @@ jobs:
           # Cloudflare reports the switch, not the rollout: read /health for up to a minute.
           for attempt in $(seq 1 12); do sleep 5; health "live after ($attempt)"; done
           echo "rollback done in $(( $(date +%s) - START )) s — compare the release above with the one before."
+      # ═══ A rewind key left on the service ═══
+      # RESTAURATION_CLE lives for one restauration run. A version that held it
+      # comes back with it, and a run cut off before its last step leaves it.
+      # On every run, list only included: the names of the versions that are
+      # live are read, never a value, and the key is never taken off here (a
+      # rewind run may be live).
+      - name: A rewind key left on the service turns this run red (names only)
+        if: always()
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SERVICE: ${{ inputs.service }}
+        run: |
+          set -uo pipefail
+          case "$SERVICE" in
+            custody-service|logistics-service) ;;
+            *) echo "::error::unknown service"; exit 1 ;;
+          esac
+          cd "services/$SERVICE"
+          HAND="Cloudflare dashboard, Workers, $SERVICE, Settings, Variables and Secrets."
+          # The versions that answer now, not the latest upload: after a rollback
+          # the live version is an older one, and it is the one that would open.
+          if ! LISTED=$(pnpm exec wrangler versions secret list); then
+            echo "::warning title=Rewind key not checked::the keys of $SERVICE could not be listed, so this run cannot say whether RESTAURATION_CLE is on it. Look by hand: $HAND"
+            exit 0
+          fi
+          # The bare name as a whole word: whatever the list's layout, the key is
+          # never missed, and RESTAURATION_CLE_NEXT (which opens nothing) is not it.
+          if grep -qw 'RESTAURATION_CLE' <<<"$LISTED"; then
+            echo "::error title=Rewind key still on this service::RESTAURATION_CLE is on $SERVICE: a rewind run was cut off, or a rollback brought back a version that held it. Remove it: $HAND"
+            exit 1
+          fi
+          echo "RESTAURATION_CLE: not on $SERVICE"

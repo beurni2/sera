@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,6 +46,8 @@ const REFUS = { error: 'unauthorized' };
 const INTROUVABLE = { ok: false, reason: 'not_found' };
 const JOUR = 24 * 60 * 60 * 1000;
 const SERVICE = 'logistics-service';
+/** The object's fingerprint, as the door must give it: SHA-256 of `<classe>:<nom>` in UTF-8, lowercase hex. */
+const empreinte = (classe: string, nom: string): string => createHash('sha256').update(`${classe}:${nom}`, 'utf8').digest('hex');
 const LIVRE = 'logistique';
 const RIDER = 'rider-restauration-1';
 
@@ -182,7 +185,7 @@ describe('the key — one value, for one run; unset, it opens nothing', () => {
     const refuse = await porte(w, jumeau, { classe: 'LOGISTICS', nom: LIVRE, action: 'regarder' });
     expect(refuse.status).toBe(401);
     expect(refuse.json).toEqual(REFUS);
-    expect(await porte(w, CLE, { classe: 'LOGISTICS', nom: LIVRE, action: 'regarder' })).toEqual({ status: 200, json: { ok: true, maintenant: ZERO } });
+    expect(await porte(w, CLE, { classe: 'LOGISTICS', nom: LIVRE, action: 'regarder' })).toEqual({ status: 200, json: { ok: true, maintenant: ZERO, empreinte: empreinte('LOGISTICS', LIVRE) } });
   }, 60_000);
 
   it('only POST: a GET with the key is not the door', async () => {
@@ -248,7 +251,7 @@ describe('every field is checked before any object is touched', () => {
   }, 60_000);
 
   it('a name of exactly 200 characters is a name', async () => {
-    expect(await porte(m, CLE, { ...base, nom: 'n'.repeat(200) })).toEqual({ status: 200, json: { ok: true, maintenant: ZERO } });
+    expect(await porte(m, CLE, { ...base, nom: 'n'.repeat(200) })).toEqual({ status: 200, json: { ok: true, maintenant: ZERO, empreinte: empreinte('LOGISTICS', 'n'.repeat(200)) } });
   }, 60_000);
 
   it('none of the refused bodies reached the book: it is as it was (asked of its own reads)', async () => {
@@ -264,7 +267,7 @@ describe('the door reaches the real object and its real storage API (call sites,
     expect(CLASSES_RESTAURATION.length).toBeGreaterThan(0);
     for (const classe of CLASSES_RESTAURATION) {
       // A name never looked at: the book has been looked at by every count before this.
-      expect(await porte(m, CLE, { classe, nom: `${LIVRE}-neuf`, action: 'regarder' }), classe).toEqual({ status: 200, json: { ok: true, maintenant: ZERO } });
+      expect(await porte(m, CLE, { classe, nom: `${LIVRE}-neuf`, action: 'regarder' }), classe).toEqual({ status: 200, json: { ok: true, maintenant: ZERO, empreinte: empreinte(classe, `${LIVRE}-neuf`) } });
     }
   }, 60_000);
 
@@ -284,11 +287,11 @@ describe('the door reaches the real object and its real storage API (call sites,
 
   it('redemarrer → 202, and the book is still there afterwards — asked of its own reads', async () => {
     const vu = await compte(m);
-    expect(await porte(m, CLE, { classe: 'LOGISTICS', nom: LIVRE, action: 'redemarrer' })).toEqual({ status: 202, json: { ok: true, redemarre: true } });
+    expect(await porte(m, CLE, { classe: 'LOGISTICS', nom: LIVRE, action: 'redemarrer' })).toEqual({ status: 202, json: { ok: true, redemarre: true, empreinte: empreinte('LOGISTICS', LIVRE) } });
     expect(await livre(m)).toEqual(avant);
     // The object started again and answers its door. Every inside look moves miniflare's bookmark by one and the
     // restart does not move it, so the first look after the restart reads exactly the next value.
-    expect(await porte(m, CLE, { classe: 'LOGISTICS', nom: LIVRE, action: 'regarder' })).toEqual({ status: 200, json: { ok: true, maintenant: marque(vu + 1) } });
+    expect(await porte(m, CLE, { classe: 'LOGISTICS', nom: LIVRE, action: 'regarder' })).toEqual({ status: 200, json: { ok: true, maintenant: marque(vu + 1), empreinte: empreinte('LOGISTICS', LIVRE) } });
   }, 60_000);
 
   it('under the prefix the object answers only POST and only the three acts — never its own routes, and saves nothing', async () => {
@@ -356,7 +359,7 @@ describe("the door's list is exactly the stored classes", () => {
   });
 });
 
-describe('the log names the route, the class, the act and the status — never the name, never the key', () => {
+describe('the log names the route, the class, the act, the fingerprint and the status — never the name, never the key', () => {
   // A name nobody else writes, so any line carrying it can only be the door's.
   const NOM = 'nom-sentinelle-restauration-7c2e';
   const journal: string[] = [];
@@ -394,11 +397,11 @@ describe('the log names the route, the class, the act and the status — never t
     ...extra,
   });
 
-  it('one line per call: the act and its class once the body is good, nothing a refused caller chose', async () => {
+  it('one line per call: the act, its class and the fingerprint once the body is good, nothing a refused caller chose', async () => {
     const appels: [string, string | null, Json, number, string, Json][] = [
-      ['corr-rsl-regarder', CLE, { classe: 'LOGISTICS', nom: NOM, action: 'regarder' }, 200, 'info', { classe: 'LOGISTICS', action: 'regarder' }],
-      ['corr-rsl-restaurer', CLE, { classe: 'LOGISTICS', nom: NOM, action: 'restaurer', marque: MARQUE }, 501, 'error', { classe: 'LOGISTICS', action: 'restaurer' }],
-      ['corr-rsl-redemarrer', CLE, { classe: 'LOGISTICS', nom: NOM, action: 'redemarrer' }, 202, 'info', { classe: 'LOGISTICS', action: 'redemarrer' }],
+      ['corr-rsl-regarder', CLE, { classe: 'LOGISTICS', nom: NOM, action: 'regarder' }, 200, 'info', { classe: 'LOGISTICS', action: 'regarder', empreinte: empreinte('LOGISTICS', NOM) }],
+      ['corr-rsl-restaurer', CLE, { classe: 'LOGISTICS', nom: NOM, action: 'restaurer', marque: MARQUE }, 501, 'error', { classe: 'LOGISTICS', action: 'restaurer', empreinte: empreinte('LOGISTICS', NOM) }],
+      ['corr-rsl-redemarrer', CLE, { classe: 'LOGISTICS', nom: NOM, action: 'redemarrer' }, 202, 'info', { classe: 'LOGISTICS', action: 'redemarrer', empreinte: empreinte('LOGISTICS', NOM) }],
       ['corr-rsl-refuse', CLE, { classe: 'CUSTODY', nom: NOM, action: 'regarder' }, 400, 'info', {}],
       ['corr-rsl-cle', 'test-autre-valeur-restauration', { classe: 'LOGISTICS', nom: NOM, action: 'regarder' }, 401, 'warn', {}],
     ];

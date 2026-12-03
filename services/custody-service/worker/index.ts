@@ -342,9 +342,9 @@ const ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 const routeDe = (pathname: string): string => (ROUTES.has(pathname) ? pathname : 'unmatched');
-/** The restauration door's class and act — machine words from fixed lists, never the object's name. */
-const acteJournal = (r: { classe?: string; action?: string }): { classe: string; action: string } | Record<string, never> =>
-  r.classe !== undefined && r.action !== undefined ? { classe: r.classe, action: r.action } : {};
+/** The restauration door's class, act and fingerprint — machine words from fixed lists and a hash, never the object's name. */
+const acteJournal = (r: { classe?: string; action?: string; empreinte?: string }): { classe: string; action: string; empreinte: string } | Record<string, never> =>
+  r.classe !== undefined && r.action !== undefined && r.empreinte !== undefined ? { classe: r.classe, action: r.action, empreinte: r.empreinte } : {};
 const METHODES = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
 /** A refused key, a refused act, a body too big, a ceiling reached: worth a look, not a fault. */
 const STATUTS_AVERTIS = new Set([401, 403, 413, 429]);
@@ -462,8 +462,8 @@ export default {
     const route = routeDe(new URL(request.url).pathname);
     const method = METHODES.has(request.method) ? request.method : 'OTHER';
     // The order the door resolved, filled in by the router once and never read again from the request;
-    // the restauration door's class and act, once its body has passed.
-    const resolu: { orderId?: string; classe?: string; action?: string } = {};
+    // the restauration door's class, act and fingerprint, once its body has passed.
+    const resolu: { orderId?: string; classe?: string; action?: string; empreinte?: string } = {};
     let res: Response;
     try {
       res = await repondre(request, env, resolu);
@@ -496,7 +496,7 @@ export default {
 
 // The Worker's routes, unchanged; kept at their former indentation so the
 // move into this function is the only change to them.
-async function repondre(request: Request, env: Env, resolu: { orderId?: string; classe?: string; action?: string }): Promise<Response> {
+async function repondre(request: Request, env: Env, resolu: { orderId?: string; classe?: string; action?: string; empreinte?: string }): Promise<Response> {
     const url = new URL(request.url);
 
     // RESTAURATION — the object side is reached through the door below and

@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -341,8 +342,8 @@ describe('when a step fails, the run says the way out — and never a false one'
     const b = brancheRestaurer();
     const avant = b.indexOf('AVANT="$(champ maintenant)"');
     expect(avant, 'AVANT read from the look').toBeGreaterThanOrEqual(0);
-    expect(b.indexOf('echo "maintenant (the bookmark just before this restore): $AVANT"')).toBeGreaterThan(avant);
-    expect(b.indexOf('envoyer acte.json')).toBeGreaterThan(b.indexOf('echo "maintenant (the bookmark just before this restore): $AVANT"'));
+    expect(b.indexOf('dire "maintenant (the bookmark just before this restore): $AVANT"')).toBeGreaterThan(avant);
+    expect(b.indexOf('envoyer acte.json')).toBeGreaterThan(b.indexOf('dire "maintenant (the bookmark just before this restore): $AVANT"'));
   });
 
   it("a restore Cloudflare refused (501 restauration_indisponible) is « nothing was rewound »; every other answer that is not 200 or 4xx may be scheduled", () => {
@@ -460,8 +461,11 @@ describe('the wait and the act, run for real against the logistics Worker (minif
     expect(w.sortie).toContain("the door opens to this run's key");
     return tmp;
   }
+  // The runner always hands a step its summary file: so does this.
   const acte = (tmp: string, action: string, vers: string) =>
-    lancer('acte', { RUNNER_TEMP: tmp, WORKER: 'logistics-service', ACTION: action, BASE_CUSTODY: '', BASE_LOGISTICS: vers });
+    lancer('acte', { RUNNER_TEMP: tmp, WORKER: 'logistics-service', ACTION: action, BASE_CUSTODY: '', BASE_LOGISTICS: vers, GITHUB_STEP_SUMMARY: join(tmp, 'resume.md') });
+  const resume = (tmp: string): string => readFileSync(join(tmp, 'resume.md'), 'utf8');
+  const lignesEmpreinte = (sortie: string): string[] => sortie.split('\n').filter((l) => l.startsWith('empreinte ('));
   const avant = (sortie: string): string => {
     const m = sortie.match(/^maintenant \(the bookmark just before this restore\): (\S+)$/m);
     expect(m, sortie).not.toBeNull();
@@ -494,6 +498,192 @@ describe('the wait and the act, run for real against the logistics Worker (minif
     expect(r.sortie).toContain(`To cancel it, run again with action restaurer and marque ${juste}: that too is a rewind, and it forgets what the book wrote since that bookmark.`);
     expect(r.sortie).not.toContain('nothing was rewound');
   }, 120_000);
+
+  /** The logistics book's fingerprint, computed here: SHA-256 of `LOGISTICS:logistique` in UTF-8. */
+  const EMPREINTE = createHash('sha256').update('LOGISTICS:logistique', 'utf8').digest('hex');
+  const LIGNE = `empreinte (this object's fingerprint): ${EMPREINTE}`;
+
+  it('a look prints the object\'s fingerprint once, and the run\'s summary holds it with the act and the bookmark', () => {
+    const tmp = preparer('regarder');
+    const r = acte(tmp, 'regarder', base);
+    expect(r.code, r.sortie).toBe(0);
+    expect(lignesEmpreinte(r.sortie)).toEqual([LIGNE]);
+    const m = r.sortie.match(/^maintenant \(the bookmark now\): (\S+)$/m);
+    expect(m, r.sortie).not.toBeNull();
+    const lignes = resume(tmp).split('\n');
+    expect(lignes).toContain('### restauration: regarder on logistics-service');
+    expect(lignes).toContain(`- ${LIGNE}`);
+    expect(lignes).toContain(`- maintenant (the bookmark now): ${m![1]}`);
+    expect(resume(tmp)).not.toContain('logistique');
+  }, 120_000);
+
+  it('a restore that goes red still leaves its fingerprint and the bookmark of just before in the summary', () => {
+    const tmp = preparer('restaurer', { marque: MARQUE });
+    const r = acte(tmp, 'restaurer', base);
+    expect(r.code, r.sortie).toBe(1);
+    expect(lignesEmpreinte(r.sortie)).toEqual([LIGNE]);
+    const juste = avant(r.sortie);
+    const lignes = resume(tmp).split('\n');
+    expect(lignes).toContain('### restauration: restaurer on logistics-service');
+    expect(lignes).toContain(`- ${LIGNE}`);
+    expect(lignes).toContain(`- maintenant (the bookmark just before this restore): ${juste}`);
+    expect(resume(tmp)).not.toContain('logistique');
+  }, 120_000);
+
+  it('a restart prints the fingerprint and writes it to the summary', () => {
+    const tmp = preparer('redemarrer');
+    const r = acte(tmp, 'redemarrer', base);
+    expect(r.code, r.sortie).toBe(0);
+    expect(lignesEmpreinte(r.sortie)).toEqual([LIGNE]);
+    expect(resume(tmp).split('\n')).toEqual(expect.arrayContaining(['### restauration: redemarrer on logistics-service', `- ${LIGNE}`]));
+  }, 120_000);
+});
+
+describe('the act, run for real with a stand-in curl that answers as told (what miniflare cannot show)', () => {
+  const CLE = 'test-restauration-cle-workflow-doublure';
+  const MARQUE = '0000007b-0000b26e-00001538-0c3e87bb37b3db5cc52eedb93cd3b96b';
+  const EMPREINTE = createHash('sha256').update('LOGISTICS:logistique', 'utf8').digest('hex');
+  const AVANT = '00000001-00000002-00000003-0123456789abcdef0123456789abcdef';
+  const APRES = '00000001-00000002-00000009-0123456789abcdef0123456789abcdef';
+  const RETOUR = '00000001-00000002-00000004-0123456789abcdef0123456789abcdef';
+  interface Reponse {
+    code: number;
+    corps: Record<string, unknown>;
+  }
+  type Scenario = Partial<Record<'regarder' | 'restaurer' | 'redemarrer', Reponse[]>>;
+
+  /**
+   * THE STAND-IN CURL, and its bounds: it reads the body file and the output file the step names, answers the
+   * act's next scripted answer (the last one again once the list is used up), and records the act. It never
+   * opens a socket. It stands in for the door only where miniflare cannot answer: a bookmark that does not
+   * move, a fingerprint field holding something else.
+   */
+  function doublure(tmp: string, scenario: Scenario): Record<string, string> {
+    const bin = join(tmp, 'bin');
+    mkdirSync(bin);
+    const fichier = join(tmp, 'scenario.json');
+    writeFileSync(fichier, JSON.stringify(scenario));
+    writeFileSync(join(tmp, 'appels'), '');
+    writeFileSync(
+      join(bin, 'curl'),
+      [
+        '#!/usr/bin/env node',
+        "const fs = require('fs');",
+        'const a = process.argv.slice(2);',
+        "const sortie = a[a.indexOf('-o') + 1];",
+        "const corps = JSON.parse(fs.readFileSync(a[a.indexOf('--data-binary') + 1].slice(1), 'utf8'));",
+        "const scenario = JSON.parse(fs.readFileSync(process.env.SCENARIO, 'utf8'));",
+        "const n = process.env.SCENARIO + '.n';",
+        "const etat = fs.existsSync(n) ? JSON.parse(fs.readFileSync(n, 'utf8')) : {};",
+        'const k = etat[corps.action] ?? 0;',
+        'etat[corps.action] = k + 1;',
+        'fs.writeFileSync(n, JSON.stringify(etat));',
+        "fs.appendFileSync(process.env.APPELS, corps.action + '\\n');",
+        'const liste = scenario[corps.action];',
+        'const r = liste[Math.min(k, liste.length - 1)];',
+        'fs.writeFileSync(sortie, JSON.stringify(r.corps));',
+        'process.stdout.write(String(r.code));',
+        '',
+      ].join('\n'),
+    );
+    chmodSync(join(bin, 'curl'), 0o755);
+    return { PATH: `${bin}:${process.env['PATH'] ?? ''}`, SCENARIO: fichier, APPELS: join(tmp, 'appels') };
+  }
+  function lancer(id: string, env: Record<string, string>): { code: number | null; sortie: string } {
+    const corps = join(env['RUNNER_TEMP']!, `${id}.sh`);
+    writeFileSync(corps, script(etape(id)));
+    const r = spawnSync('bash', ['-e', corps], { cwd: RACINE, encoding: 'utf8', env: { PATH: process.env['PATH'] ?? '', ...env } });
+    return { code: r.status, sortie: `${r.stdout}${r.stderr}` };
+  }
+  /** The entry step and the wait for real, then the act, every answer from the stand-in. */
+  function courir(action: string, scenario: Scenario, extra: Record<string, string> = {}): { code: number | null; sortie: string; resume: string; appels: string[] } {
+    const tmp = mkdtempSync(join(tmpdir(), 'restauration-doublure-'));
+    const evenement = join(tmp, 'event.json');
+    writeFileSync(evenement, JSON.stringify({ inputs: { worker: 'logistics-service', classe: 'LOGISTICS', nom: 'logistique', action, instant: '', marque: '', ...extra } }));
+    const e = lancer('entree', { RUNNER_TEMP: tmp, GITHUB_EVENT_PATH: evenement, GITHUB_RUN_ATTEMPT: '1' });
+    expect(e.code, e.sortie).toBe(0);
+    writeFileSync(join(tmp, 'restauration', 'entete'), `Authorization: Bearer ${CLE}\n`, { mode: 0o600 });
+    const env = { ...doublure(tmp, scenario), RUNNER_TEMP: tmp, WORKER: 'logistics-service', BASE_CUSTODY: '', BASE_LOGISTICS: 'http://doublure.invalid' };
+    const w = lancer('attente', env);
+    expect(w.code, w.sortie).toBe(0);
+    const resume = join(tmp, 'resume.md');
+    const r = lancer('acte', { ...env, ACTION: action, GITHUB_STEP_SUMMARY: resume });
+    return {
+      code: r.code,
+      sortie: r.sortie,
+      resume: existsSync(resume) ? readFileSync(resume, 'utf8') : '',
+      appels: readFileSync(join(tmp, 'appels'), 'utf8').split('\n').filter((l) => l !== ''),
+    };
+  }
+  /** A look's answer; `null` leaves the fingerprint field out, as a release from before it answers. */
+  const look = (maintenant: string, empreinte: unknown = EMPREINTE): Reponse => ({ code: 200, corps: { ok: true, maintenant, ...(empreinte === null ? {} : { empreinte }) } });
+
+  it.each([
+    { label: 'the name itself', valeur: 'logistique' },
+    { label: 'upper-case hex', valeur: EMPREINTE.toUpperCase() },
+    { label: '63 hex', valeur: EMPREINTE.slice(1) },
+    { label: '64 hex and a line feed', valeur: `${EMPREINTE}\n` },
+  ])('a fingerprint field holding $label is never printed: the run says it has no fingerprint and the look goes on', ({ valeur }) => {
+    const r = courir('regarder', { regarder: [look(AVANT, valeur)] });
+    expect(r.code, r.sortie).toBe(0);
+    expect(r.sortie).not.toContain('empreinte (');
+    expect(r.sortie).not.toContain('logistique');
+    expect(r.sortie.toLowerCase()).not.toContain(EMPREINTE.slice(1));
+    expect(r.sortie).toContain('::warning title=No fingerprint::');
+    expect(r.sortie).toContain(`maintenant (the bookmark now): ${AVANT}`);
+    expect(r.resume).not.toContain('logistique');
+    expect(r.resume.toLowerCase()).not.toContain(EMPREINTE.slice(1));
+  }, 60_000);
+
+  it('a 64-hex value is let through for the fingerprint field alone: in a bookmark field it is never printed', () => {
+    const r = courir('regarder', { regarder: [look(EMPREINTE)] });
+    expect(r.code, r.sortie).toBe(0);
+    expect(r.sortie.split('\n').filter((l) => l.includes(EMPREINTE))).toEqual([`empreinte (this object's fingerprint): ${EMPREINTE}`]);
+    expect(r.sortie).toContain('maintenant (the bookmark now): \n');
+  }, 60_000);
+
+  it.each(['regarder', 'redemarrer'])('a look with no fingerprint (a live release from before it): %s warns and goes on', (action) => {
+    const r = courir(action, { regarder: [look(AVANT, null)], redemarrer: [{ code: 202, corps: { ok: true, redemarre: true } }] });
+    expect(r.code, r.sortie).toBe(0);
+    expect(r.sortie).toContain('::warning title=No fingerprint::');
+    expect(r.sortie).not.toContain('empreinte (');
+    expect(r.resume).toContain(`### restauration: ${action} on logistics-service`);
+  }, 60_000);
+
+  const restauration = (apres: string): Scenario => ({
+    regarder: [look(AVANT), look(apres)],
+    restaurer: [{ code: 200, corps: { ok: true, retour: RETOUR, empreinte: EMPREINTE } }],
+    redemarrer: [{ code: 202, corps: { ok: true, redemarre: true, empreinte: EMPREINTE } }],
+  });
+
+  it('a restore whose book still reads the bookmark of just before after its restart: red, still waiting, both ways out, and no « after » line', () => {
+    const r = courir('restaurer', restauration(AVANT), { marque: MARQUE });
+    expect(r.code, r.sortie).toBe(1);
+    expect(r.appels).toEqual(['regarder', 'restaurer', 'redemarrer', 'regarder']);
+    const ligne = r.sortie.split('\n').find((l) => l.startsWith('::error') && l.includes('the rewind is still waiting: the book has not restarted'));
+    expect(ligne, r.sortie).toBeDefined();
+    expect(ligne).toBe(
+      `::error title=Rewind still waiting::the rewind is still waiting: the book has not restarted (its bookmark is still ${AVANT}), and taking this run's key off at its end makes a new version of the service, which can be that start. To make it happen now, run again with action redemarrer. To cancel it, run again with action restaurer and marque ${RETOUR}: that too is a rewind, and it forgets what the book wrote since that bookmark.`,
+    );
+    expect(ligne).toContain('To make it happen now, run again with action redemarrer.');
+    expect(ligne).toContain(`To cancel it, run again with action restaurer and marque ${RETOUR}: that too is a rewind, and it forgets what the book wrote since that bookmark.`);
+    expect(r.sortie).not.toContain('the bookmark after the restore');
+    expect(r.resume.split('\n')).toEqual(
+      expect.arrayContaining([
+        `- empreinte (this object's fingerprint): ${EMPREINTE}`,
+        `- maintenant (the bookmark just before this restore): ${AVANT}`,
+        `- retour (the bookmark just before this restore): ${RETOUR}`,
+      ]),
+    );
+  }, 60_000);
+
+  it('a restore whose book moved after its restart: green, and the « after » bookmark printed and summed up', () => {
+    const r = courir('restaurer', restauration(APRES), { marque: MARQUE });
+    expect(r.code, r.sortie).toBe(0);
+    expect(r.sortie).not.toContain('still waiting');
+    expect(r.sortie).toContain(`maintenant (the bookmark after the restore): ${APRES}`);
+    expect(r.resume.split('\n')).toContain(`- maintenant (the bookmark after the restore): ${APRES}`);
+  }, 60_000);
 });
 
 describe('the repository\'s own release gates pass it, untouched', () => {
