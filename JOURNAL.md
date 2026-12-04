@@ -3,6 +3,25 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-04 · Batch 18 on Séra (RESTAURATION-TRACE-1 + ADRESSE-30-JOURS-1 + canon 3.33.0) — DEPLOYED and MERGED
+
+**Founder.** « Go for batch 18 » (2026-12-03 23:12 UTC) on the batch 18 report: push, open the pull requests and release in order, each deploy waiting for his approval in the `production` environment. He approved both deploys.
+
+**Canon first.** platform-contracts PR #12 merged as `132e9e3` (merge commit, so the pinned `fc6214d` stays on its main).
+
+**Deployed from the pull request head `beb8911`** (its ci green):
+- logistics-deploy 54 (id 47227909763) green at 00:26 UTC: « PROVENANCE OK — live logistics Worker is beb89112fd8b1d72306a5fa53ba86aaeedc12262 speaking canon 3.33.0. », « RESTAURATION_CLE: not on logistics-service ».
+- custody-deploy 38 (id 47227913754, the delivery key left as it was) green at 00:26 UTC: « release allowed — beb89112fd8b1d72306a5fa53ba86aaeedc12262 is the head of an open pull request into main, and ci passed on it (newest run green) », « PROVENANCE OK — live custody Worker is beb89112fd8b1d72306a5fa53ba86aaeedc12262 speaking canon 3.33.0. », « RESTAURATION_CLE: not on custody-service ».
+- Before, logistics was live at `c38d969` and custody at `57234d6`.
+
+**Merge.** PR #25 merged as `2c5acf7` (merge commit) at 00:27 UTC, after both services were live. Main's ci 272 green on its first attempt; expo-preview 189 green on `2c5acf7` (the rider app, with the stall photo stripped of camera data). Boutik+'s photo-and-sound service went live first (00:23 UTC), Shop+'s shop service after (00:28 UTC).
+
+**Not checked.** The live services were not called from here; each deploy's own health poll and provenance line is the evidence above.
+
+**Still open.** As named in the slice entry below.
+
+---
+
 ## 2026-12-03 · GARDE-BORNES-1 + BOARD-FIN-1 + ECRANS-SERA-1 + shared gates at canon 3.34.0 — custody's small guards, the dispatch board follows custody's own word, the rider and founder screens keep going, the pickup check-up time reaches the founder's desk · lanes S39, S40, S41 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** Batch 19 « You can start building next batch » (2026-12-03 17:59 UTC). His card « Yes, all of them » (18:39 UTC) settled the eight choices and the rule-book edits, among them: a pickup check-up under 2 minutes counts as « Dans la cible » and only over 4 minutes shows « Hors cible », judged by custody; the rider app says « vous » and « la cliente ». His card « What runs on the servers » (18:57 UTC) set the library check's scope. Batch 18 is not released yet, so this work stays on this machine, and canon 3.34.0 is built but not pinned here: Séra stays on 3.33.0 until the canon can be pushed.
