@@ -54,6 +54,9 @@ afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
+// Each test boots its own workerd. On a busy runner that boot alone can take
+// seconds, so every test here carries the 60 s limit most custody end-to-end
+// files use; the limit only catches a hang, it checks no rule.
 function boot(dir: string): Miniflare {
   return new Miniflare({
     modules: true,
@@ -150,7 +153,7 @@ describe('custody begins only after verification AND seal (SE-I05)', () => {
     // ONE current custodian, and it is the rider (SE-I04).
     expect(led.json).toMatchObject({ packageId: PKG, currentCustodian: `courier:${RIDER}` });
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('refuses the seal before the pickup is verified — the spine decides the order, not the door', async () => {
     const dir = freshDir('order');
@@ -179,7 +182,7 @@ describe('custody begins only after verification AND seal (SE-I05)', () => {
     expect(led.json).toMatchObject({ currentCustodian: `seller:${SUPPLIER}` });
     expect(String(led.json['currentCustodian'])).not.toContain('courier');
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('refuses a seal that was never armed, and a seal cannot be spent twice', async () => {
     const dir = freshDir('seal');
@@ -198,7 +201,7 @@ describe('custody begins only after verification AND seal (SE-I05)', () => {
     expect(again.status).toBe(409);
     expect(again.json['reason']).toMatch(/seal_already_used|custodian_conflict/);
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('⚠ ROUTE-DIRECTE — a seal with NO PHOTO is accepted at the DOOR, and custody begins', async () => {
     /**
@@ -224,7 +227,7 @@ describe('custody begins only after verification AND seal (SE-I05)', () => {
     });
     expect(String(((await led.json()) as Record<string, unknown>)['currentCustodian'] ?? '')).toMatch(/^courier:/);
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('⚠ …but the UPPER bound holds — refs are still identifiers, still bounded', async () => {
     // Only the floor moved. A caller stuffing the seal with refs is still
@@ -237,7 +240,7 @@ describe('custody begins only after verification AND seal (SE-I05)', () => {
     expect(flood.status).toBe(400);
     expect(flood.json).toMatchObject({ reason: 'seal_photo_refs_out_of_bounds' });
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('the custodian survives a real process death — custody is not a memory', async () => {
     const dir = freshDir('restart');
@@ -254,7 +257,7 @@ describe('custody begins only after verification AND seal (SE-I05)', () => {
     expect((await hit(mf, 'GET', `/ops/ledger/verify?orderId=${ORDER}`)).json)
       .toMatchObject({ ok: true, headMatches: true });
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('a redelivered begin replays its recorded answer instead of moving custody twice', async () => {
     const dir = freshDir('redeliver');
@@ -268,7 +271,7 @@ describe('custody begins only after verification AND seal (SE-I05)', () => {
     expect(dup.status).toBe(200);
     expect(dup.json).toMatchObject({ ok: true, status: 'custody_with_courier', duplicate: true });
     await mf.dispose();
-  });
+  }, 60_000);
 });
 
 /**
@@ -319,7 +322,7 @@ describe('no claim, no custody — the legacy window closed permanently', () => 
     expect(healed.status).toBe(200);
     expect(healed.json).toMatchObject({ ok: true, status: 'custody_with_courier' });
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('the rival that won the free package may take custody; the older file may not', async () => {
     const dir = freshDir('legacy-rival');
@@ -345,7 +348,7 @@ describe('no claim, no custody — the legacy window closed permanently', () => 
     expect(stale.status).toBe(409);
     expect(stale.json).toMatchObject({ ok: false, reason: 'package_claim_not_held' });
     await mf.dispose();
-  });
+  }, 60_000);
 });
 
 /**
@@ -383,7 +386,7 @@ describe('the custody record says who actually took the package', () => {
     const led = await hit(mf, 'GET', `/ops/ledger?orderId=${ORDER}`);
     expect(String(led.json['currentCustodian'] ?? '')).not.toContain('courier');
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('the rider who takes custody must be the rider who verified the pickup', async () => {
     const dir = freshDir('one-hand');
@@ -413,7 +416,7 @@ describe('the custody record says who actually took the package', () => {
     expect((await hit(mf, 'GET', `/ops/ledger?orderId=${ORDER}`)).json)
       .toMatchObject({ currentCustodian: 'courier:rider-ALICE' });
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('the rider who took custody is readable — protected and unreadable is not shipped', async () => {
     const dir = freshDir('readable');
@@ -440,5 +443,5 @@ describe('the custody record says who actually took the package', () => {
     expect(text).not.toContain(SEAL_CODE);
     expect(text).not.toContain(PICKUP_CODE);
     await mf.dispose();
-  });
+  }, 60_000);
 });
