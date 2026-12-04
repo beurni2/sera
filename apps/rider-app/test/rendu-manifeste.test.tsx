@@ -103,7 +103,7 @@ async function signedIn(routes: readonly Route[]) {
 }
 
 describe('MANIFESTE-1 — the one current stop on the course screen', () => {
-  it('after the accept the stop reads « ramassage chez le vendeur »; when custody is his (the next poll), it reads « livraison chez le client »; a return reads « retour chez le vendeur »', async () => {
+  it('after the accept the stop reads « ramassage chez le vendeur »; when custody is his (the next poll), it reads « livraison chez la cliente »; a return reads « retour chez le vendeur »', async () => {
     const state = etat();
     const { s } = await signedIn([logistics(state)]);
     await s.press('Accepter la course');
@@ -113,7 +113,7 @@ describe('MANIFESTE-1 — the one current stop on the course screen', () => {
     state.carried = true;
     state.etape = 'livraison';
     await s.poll();
-    expect(s.shows('Étape en cours : livraison chez le client'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Étape en cours : livraison chez la cliente'), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows('ramassage chez le vendeur')).toBe(false);
 
     state.etape = 'retour';
@@ -154,7 +154,7 @@ describe('MANIFESTE-1 — the one current stop on the course screen', () => {
     await s.press('Passer hors ligne');
     await s.settle();
     expect(s.shows("Vous portez encore un colis. Finissez la course d'abord."), JSON.stringify(s.texts())).toBe(true);
-    expect(s.shows('Étape en cours : livraison chez le client'), 'the course must still be on screen').toBe(true);
+    expect(s.shows('Étape en cours : livraison chez la cliente'), 'the course must still be on screen').toBe(true);
     expect(s.canPress('Passer hors ligne'), 'the act stays reachable').toBe(true);
   });
 
@@ -172,7 +172,7 @@ describe('MANIFESTE-1 — the one current stop on the course screen', () => {
     expect(s.texts().length, 'the tree unmounted').toBeGreaterThan(0);
     expect(s.shows("Séra n'a pas pu vérifier votre colis. Vous restez en ligne. Réessayez dans un moment."), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows('Pas de réponse. Réessayez dans un moment.'), 'the cause is named, not hidden behind « no answer »').toBe(false);
-    expect(s.shows('Étape en cours : livraison chez le client'), 'the course must still be on screen').toBe(true);
+    expect(s.shows('Étape en cours : livraison chez la cliente'), 'the course must still be on screen').toBe(true);
     expect(s.canPress('Passer hors ligne'), 'the act stays reachable').toBe(true);
   });
 });

@@ -29,7 +29,12 @@ import { __modeChargement } from './doubles/expo-audio';
  * (`evidence_chain_mismatch` otherwise), a pay-at-door drop needs THAT
  * order's accepted inspection and provider-confirmed door leg, a refused
  * article's drop answers `return_in_progress`, and the handover opens only on
- * the pair logistics armed, and « Un souci ? » opens THAT order's one window
+ * the pair logistics armed — once it closed, the same two keys answer it as
+ * recorded, `duplicate: true`, logging nothing, other keys `return_not_open`;
+ * a return opens once — the same seal again answers `return_opened` with
+ * `duplicate: true`, another seal `return_in_progress`; a proof sent while the
+ * return is decided or open is `return_in_progress`, after the held-proof
+ * answer — and « Un souci ? » opens THAT order's one window
  * on the bounds custody-spine `recordDoorRefusal` states (not delivered, with
  * the courier, no refusal or return under way, no window already open —
  * an accepted inspection does not close it). RETOUR-CHANGEMENT-AVIS (canon
@@ -152,6 +157,7 @@ interface Ledger {
   inspection: 'accepted' | 'valid_rejection' | 'changement_avis' | 'buyer_risk' | null;
   faute: 'seller' | 'sera' | null;
   /** Custody holds the rider's arrival on this order's file. */
+  partie: boolean;
   arrivee: boolean;
   /** RETOUR-CHANGEMENT-AVIS — custody was told at open that this article travels in a package. */
   colis: boolean;
@@ -175,7 +181,7 @@ interface World {
 }
 
 const ledger = (): Ledger => ({
-  pickupUsed: false, verified: false, refusEnlevement: false, sealed: false, arrivee: false, evidence: false, inspection: null, faute: null,
+  pickupUsed: false, verified: false, refusEnlevement: false, sealed: false, partie: false, arrivee: false, evidence: false, inspection: null, faute: null,
   colis: true, doorPaid: false,
   returnOpen: false, returned: false, delivered: false, ladder: null, panne: null, strikes: 0,
 });
@@ -219,10 +225,20 @@ function custody(world: World, paymentMode: string): Route {
       l.sealed = true;
       return commit({ status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: TASK, package_id: `pkg-${orderId}` } } });
     }
-    if (path === '/rider/transit/depart') return commit({ status: 200, json: { ok: true, status: l.sealed ? 'departed' : 'refused' } });
+    // custody-do `/transit/depart|arrive`: first-wins facts, no command-id replay; a fact
+    // already held answers `deja` under any id, before the seal `custody_not_with_courier`,
+    // an arrival before the departure `not_departed`.
+    if (path === '/rider/transit/depart') {
+      if (l.partie) return { status: 200, json: { ok: true, status: 'deja', at: '2026-12-03T09:10:00.000Z' } };
+      if (!l.sealed) return { status: 409, json: { ok: false, reason: 'custody_not_with_courier' } };
+      l.partie = true;
+      return { status: 200, json: { ok: true, status: 'departed', at: '2026-12-03T09:10:00.000Z' } };
+    }
     if (path === '/rider/transit/arrive') {
+      if (l.arrivee) return { status: 200, json: { ok: true, status: 'deja', at: '2026-12-03T09:30:00.000Z' } };
+      if (!l.partie) return { status: 409, json: { ok: false, reason: 'not_departed' } };
       l.arrivee = true;
-      return commit({ status: 200, json: { ok: true, status: 'arrived' } });
+      return { status: 200, json: { ok: true, status: 'arrived', at: '2026-12-03T09:30:00.000Z' } };
     }
     // custody-do: refused at the route before the act reaches the file — nothing is logged.
     // Opening a return asks for it only when the return was decided at her door.
@@ -231,6 +247,10 @@ function custody(world: World, paymentMode: string): Route {
     if (porte && !l.arrivee) return { status: 409, json: { ok: false, reason: 'not_arrived' } };
     if (path === '/rider/delivery/evidence') {
       if (l.evidence) return commit({ status: 409, json: { ok: false, reason: 'evidence_already_submitted' } });
+      // A parcel going home takes no delivery proof; a proof already held answers as held, first.
+      if (l.inspection === 'valid_rejection' || l.inspection === 'changement_avis' || l.returnOpen) {
+        return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
       const bundle = body?.['bundle'] as Record<string, unknown> | undefined;
       if (bundle?.['taskId'] !== TASK || bundle?.['packageId'] !== `pkg-${orderId}` || bundle?.['custodySealId'] !== SEAL) {
         return commit({ status: 409, json: { ok: false, reason: 'evidence_chain_mismatch' } });
@@ -295,6 +315,12 @@ function custody(world: World, paymentMode: string): Route {
       return commit({ status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: l.faute } });
     }
     if (path === '/rider/return/open') {
+      // A return opens once (only ever with the course's seal): the same seal again is the opening on record; another is refused.
+      if (l.returnOpen) {
+        return commit(body?.['returnSealId'] === RETSEAL
+          ? { status: 200, json: { ok: true, kind: 'return_opened', duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
       if (l.inspection !== 'valid_rejection' && l.inspection !== 'changement_avis') return commit({ status: 409, json: { ok: false, reason: 'no_valid_rejection' } });
       if (body?.['returnSealId'] !== RETSEAL) return commit({ status: 409, json: { ok: false, reason: 'return_seal_refused' } });
       l.returnOpen = true;
@@ -334,7 +360,11 @@ function custody(world: World, paymentMode: string): Route {
       });
     }
     if (path === '/rider/return/handover') {
-      if (!l.returnOpen) return commit({ status: 409, json: { ok: false, reason: 'return_not_open' } });
+      // The same two keys after the return closed: the handover on record, nothing logged.
+      if (l.returned && body?.['sellerKey'] === CLE_VENDEUR && body?.['riderKey'] === CLE_COURSIER) {
+        return { status: 200, json: { ok: true, kind: 'returned_to_supplier', duplicate: true } };
+      }
+      if (!l.returnOpen || l.returned) return commit({ status: 409, json: { ok: false, reason: 'return_not_open' } });
       if (body?.['sellerKey'] !== CLE_VENDEUR || body?.['riderKey'] !== CLE_COURSIER) {
         return commit({ status: 409, json: { ok: false, reason: 'return_two_key_refused' } });
       }
@@ -530,6 +560,8 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     // Recorded in the phone's previous life, under a command id this one never saw.
     world.ledgers[B]!.inspection = 'changement_avis';
     world.ledgers[B]!.ladder = 'change_of_mind';
+    // That life held the sandals' proof: the door's acts are offered only once every article's proof is held.
+    world.ledgers[B]!.evidence = true;
     const { s, w } = await toTheDoor(state, world);
     await s.press('La cliente le garde');
     await s.press('La cliente le refuse');
@@ -539,19 +571,25 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     expect(s.shows('1 article à remettre.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });
 
-  it('verifier BLOCKER — « she keeps it » after her final change of mind is refused by name: nothing handed over, and her choice can still be finished', async () => {
+  it('« she keeps it » after her final change of mind: her refusal is said as recorded, nothing is handed over, and the one tap left puts the article in the return bag', async () => {
     const state = course(PORTE);
     const world = freshWorld();
     world.ledgers[B]!.inspection = 'changement_avis';
     world.ledgers[B]!.ladder = 'change_of_mind';
+    // That life held the sandals' proof: the door's acts are offered only once every article's proof is held.
+    world.ledgers[B]!.evidence = true;
     const { s, w } = await toTheDoor(state, world);
     await s.press('La cliente le garde');
     await s.press('La cliente le garde');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(world.ledgers[B]!.inspection, 'her final choice stands').toBe('changement_avis');
     expect(s.shows('Article 2 sur 2'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press('La cliente le refuse');
-    await s.press('Elle a changé d’avis');
-    expect(world.ledgers[B]!.returnOpen).toBe(true);
+    expect(s.shows('Son refus est déjà noté.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Séra a refusé.'), 'a recorded choice is never told as a refusal').toBe(false);
+    expect(s.canPress('La cliente le garde'), 'her choice is not asked again').toBe(false);
+    await s.press('Remettre dans le sac de retour');
+    expect(world.ledgers[B]!.returnOpen, `re-sealed on the ledger: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(actes(w.calls, '/rider/return/open').map((f) => [f.orderId, f.body?.['returnSealId']])).toEqual([[B, RETSEAL]]);
     expect(actes(w.calls, '/rider/delivery/drop'), 'nothing handed over yet').toEqual([]);
     expect(s.shows('1 article à remettre.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });

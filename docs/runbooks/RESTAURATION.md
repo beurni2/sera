@@ -24,7 +24,7 @@ Shop+ sends each of these once. After the rewind the book no longer has them, so
 **It brings back what was true at that moment.** That can bring back things you had ended:
 
 - **A custody file** (one order): the custodian it had at that moment comes back, and codes that were already used become valid again.
-- **The logistics book** (`logistique`, one for the whole service): riders added after the moment are gone, codes given after it are gone, and **rider codes you took back after the moment are live again**. Courses, reschedules and rider alerts (SOS) recorded after the moment are gone from the book too.
+- **The logistics book** (`logistique`, one for the whole service): riders added after the moment are gone, codes given after it are gone, and **rider codes you took back after the moment are live again**. Courses, reschedules, rider alerts (SOS) and the alerts custody raised for you, recorded after the moment, are gone from the book too — and custody sends each of its alerts only once, so it does not send those again.
 
 **So after ANY rewind, you redo every taking-back you did after the moment** — every rider code you revoked, everything you ended — before anyone works again.
 

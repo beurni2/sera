@@ -3,6 +3,7 @@ import { alpha, C, DARK, GEO, rad, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
 import { WovenBand, FpBar, FpPop } from './signature';
 import { IconRepere, IconEcouter, IconPause, IconScelle, IconCoche, IconMoto, IconChevron, type IconProps } from './icons';
+import { t } from '../i18n';
 
 /**
  * WO-FP-SERA · the Faso Premium chrome + list components (README § shared system;
@@ -140,7 +141,7 @@ export function LandmarkCard({
       <View style={styles.landmarkHead}>
         <IconRepere size={ty('body').fontSize} color={C.accent} />
         <Text style={styles.landmarkZone}>{lines[2] || zone}</Text>
-        {illustrated === true && <View style={styles.specimenBadge}><Text style={styles.specimenText}>SPÉCIMEN</Text></View>}
+        {illustrated === true && <View style={styles.specimenBadge}><Text style={styles.specimenText}>{t('repere.specimen')}</Text></View>}
       </View>
       <View style={styles.landmarkBody}>
         <Text style={styles.landmarkLabel}>{repereLabel}</Text>

@@ -1,0 +1,33 @@
+{
+  "actions": [],
+  "advisories": {
+    "1": {
+      "findings": [
+        {
+          "version": "1.0.0",
+          "paths": [
+            "packages__contracts>exemple-lib",
+            "services__logistics-service>exemple-lib"
+          ]
+        }
+      ],
+      "id": 1,
+      "title": "Exemple — published warning (gate fixture)",
+      "severity": "high",
+      "module_name": "exemple-lib",
+      "vulnerable_versions": "<1.0.1",
+      "patched_versions": ">=1.0.1",
+      "url": "https://example.invalid/advisory/1"
+    }
+  },
+  "muted": [],
+  "metadata": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 1,
+      "critical": 0
+    }
+  }
+}

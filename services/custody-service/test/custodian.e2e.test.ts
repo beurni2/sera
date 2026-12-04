@@ -80,7 +80,7 @@ describe('GET /produce/custodian — who holds the package, said by the ledger',
     expect((await objetCustody(mf, 'POST', '/custody/begin', { orderId: ORDER, command_id: 'begin-1', riderId: RIDER, custodySealId: SEAL_CODE, sealPhotoRefs: [], at: T })).status).toBe(200);
     const held = await custodian(PRODUCE);
     // Who checked the goods is said too: logistics reads it before ending a course.
-    expect(held.json).toEqual({ ok: true, open: true, packageId: PKG, currentCustodian: `courier:${RIDER}`, pickupVerifiedBy: RIDER, custodyBegun: true });
+    expect(held.json).toEqual({ ok: true, open: true, packageId: PKG, currentCustodian: `courier:${RIDER}`, pickupVerifiedBy: RIDER, custodyBegun: true, controleRamassage: { dwellSec: 150, withinTarget: true } });
     // Delivered: the holder is the buyer now, and the seal still happened — a later stage, never « not sealed ».
     expect((await objetCustody(mf, 'POST', '/secrets/arm', { orderId: ORDER, command_id: 'arm-drop', kind: 'buyer_drop_code', secret: DROP_CODE })).status).toBe(200);
     const preuve = await objetCustody(mf, 'POST', '/delivery/evidence', {

@@ -38,14 +38,19 @@ import { __modeChargement } from './doubles/expo-audio';
  *     `200 {ok:true, kind:'returned_to_supplier'}`; on a file whose keys are
  *     not armed or do not match: `409 {ok:false, reason:'return_two_key_refused'}`
  *     (custody-spine `completeReturnHandover`, custody-do `/return/handover`);
- *     on a file already handed back: `409 {ok:false, reason:'return_not_open'}`.
+ *     on a file already handed back, the same two keys answer the handover on
+ *     record, `200 {ok:true, kind:'returned_to_supplier', duplicate:true}`,
+ *     logging nothing, and other keys `409 {ok:false, reason:'return_not_open'}`.
  * Custody is ONE LEDGER PER ORDER, and a command id is remembered per order
  * with its answer replayed, as custody-do keeps them. Its door rules
  * (porte-verite.e2e drives them on the real Worker): a door act before
  * custody holds the arrival — the opening of a return decided at her door
  * among them — is `not_arrived` and is not logged; her valid
  * refusal sent again is answered as recorded, `duplicate: true`, and a
- * contrary act is refused `inspection_already_refused_valid`.
+ * contrary act is refused `inspection_already_refused_valid`; a return opens
+ * once — the same seal again answers `return_opened` with `duplicate: true`,
+ * another seal `return_in_progress`; a proof sent while the return is decided
+ * or open is `return_in_progress`, after the held-proof answer.
  */
 
 const CODE = 'SR-ABCD-EFGH-JKMN';
@@ -129,6 +134,7 @@ interface Ledger {
   verified: boolean;
   sealed: boolean;
   /** Custody holds the rider's arrival on this order's file. */
+  partie: boolean;
   arrivee: boolean;
   evidence: boolean;
   refused: boolean;
@@ -145,7 +151,7 @@ interface World {
 }
 
 const freshLedger = (): Ledger => ({
-  pickupUsed: false, verified: false, sealed: false, arrivee: false, evidence: false, refused: false, faute: null, returnOpen: false, cles: null,
+  pickupUsed: false, verified: false, sealed: false, partie: false, arrivee: false, evidence: false, refused: false, faute: null, returnOpen: false, cles: null,
   returned: false,
 });
 const freshWorld = (): World => ({ ledgers: { [A]: freshLedger(), [B]: freshLedger() }, recorded: new Map() });
@@ -176,10 +182,20 @@ function custody(world: World): Route {
       l.sealed = true;
       return commit({ status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: TASK, package_id: `pkg-${orderId}` } } });
     }
-    if (path === '/rider/transit/depart') return commit({ status: 200, json: { ok: true, status: l.sealed ? 'departed' : 'refused' } });
+    // custody-do `/transit/depart|arrive`: first-wins facts, no command-id replay; a fact
+    // already held answers `deja` under any id, before the seal `custody_not_with_courier`,
+    // an arrival before the departure `not_departed`.
+    if (path === '/rider/transit/depart') {
+      if (l.partie) return { status: 200, json: { ok: true, status: 'deja', at: '2026-12-03T09:10:00.000Z' } };
+      if (!l.sealed) return { status: 409, json: { ok: false, reason: 'custody_not_with_courier' } };
+      l.partie = true;
+      return { status: 200, json: { ok: true, status: 'departed', at: '2026-12-03T09:10:00.000Z' } };
+    }
     if (path === '/rider/transit/arrive') {
+      if (l.arrivee) return { status: 200, json: { ok: true, status: 'deja', at: '2026-12-03T09:30:00.000Z' } };
+      if (!l.partie) return { status: 409, json: { ok: false, reason: 'not_departed' } };
       l.arrivee = true;
-      return commit({ status: 200, json: { ok: true, status: 'arrived' } });
+      return { status: 200, json: { ok: true, status: 'arrived', at: '2026-12-03T09:30:00.000Z' } };
     }
     // custody-do: refused at the route before the act reaches the file — nothing is logged.
     // Opening a return asks for it only when the return was decided at her door.
@@ -188,6 +204,8 @@ function custody(world: World): Route {
     if (porte && !l.arrivee) return { status: 409, json: { ok: false, reason: 'not_arrived' } };
     if (path === '/rider/delivery/evidence') {
       if (l.evidence) return commit({ status: 409, json: { ok: false, reason: 'evidence_already_submitted' } });
+      // A parcel going home takes no delivery proof; a proof already held answers as held, first.
+      if (l.refused || l.returnOpen) return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
       const bundle = body?.['bundle'] as Record<string, unknown> | undefined;
       if (bundle?.['taskId'] !== TASK || bundle?.['packageId'] !== `pkg-${orderId}` || bundle?.['custodySealId'] !== SEAL) {
         return commit({ status: 409, json: { ok: false, reason: 'evidence_chain_mismatch' } });
@@ -208,12 +226,22 @@ function custody(world: World): Route {
       return commit({ status: 200, json: { ok: true, kind: 'valid_rejection', faultClass: l.faute } });
     }
     if (path === '/rider/return/open') {
+      // A return opens once (only ever with the course's seal): the same seal again is the opening on record; another is refused.
+      if (l.returnOpen) {
+        return commit(body?.['returnSealId'] === RETSEAL
+          ? { status: 200, json: { ok: true, kind: 'return_opened', duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
       if (!l.refused) return commit({ status: 409, json: { ok: false, reason: 'no_valid_rejection' } });
       if (body?.['returnSealId'] !== RETSEAL) return commit({ status: 409, json: { ok: false, reason: 'return_seal_refused' } });
       l.returnOpen = true;
       return commit({ status: 200, json: { ok: true, kind: 'return_opened' } });
     }
     if (path === '/rider/return/handover') {
+      // The same two keys after the return closed: the handover on record, nothing logged.
+      if (l.returned && l.cles !== null && body?.['sellerKey'] === l.cles.seller && body?.['riderKey'] === l.cles.rider) {
+        return { status: 200, json: { ok: true, kind: 'returned_to_supplier', duplicate: true } };
+      }
       if (!l.returnOpen || l.returned) return commit({ status: 409, json: { ok: false, reason: 'return_not_open' } });
       if (l.cles === null || body?.['sellerKey'] !== l.cles.seller || body?.['riderKey'] !== l.cles.rider) {
         return commit({ status: 409, json: { ok: false, reason: 'return_two_key_refused' } });

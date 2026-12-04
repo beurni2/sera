@@ -336,7 +336,7 @@ capture single-level-legal-parrainage pass node scripts/gates/single-level.mjs g
 # this copy to that file's sha256. The log lines here never spell the names:
 # this script is one of the files the gate reads.
 log "gate: retired-names — this copy is the shared file, byte for byte (sha256 pinned, must pass)"
-RETIRED_NAMES_SHA256=cdfd920894e658fe040de5e3338349cd2a82ff2229917b0d524ec4df3f4102dd
+RETIRED_NAMES_SHA256=c9c69f7a12d5596e56372dda80a2916f88da612b509a765192b2561cda74e97f
 capture retired-names-sha256 pass bash -c 'printf "%s  scripts/gates/retired-names.mjs\n" "$1" | sha256sum -c -' _ "$RETIRED_NAMES_SHA256"
 
 log "gate: retired-names — every tracked file, the left-out paths printed (must pass)"
@@ -345,10 +345,11 @@ capture retired-names-positive pass node scripts/gates/retired-names.mjs
 log "gate: retired-names — NEGATIVE FIXTURE (the retired names as words, a catalog line, identifiers, must fail)"
 capture retired-names-negative fail node scripts/gates/retired-names.mjs gates/fixtures/negative/retired-names
 
-# Each file alone. The escaped spaces, the escape before the first word, the
-# HTML entity and the lowercase form each have a file of their own, so each
-# one is refused on its own merits.
-for fx in retired-words.ts catalog.retired-line.json catalog.escaped-spaces.json catalog.escaped-lead.json retired-markup.html retired-lowercase.ts retired-identifier.ts; do
+# Each file alone. The escaped spaces, the escape before the first word, an
+# escaped line break between the words (\n, and \r\n), the HTML entity, the
+# lowercase form, and a label or a template wrapped over two lines each have a
+# file of their own, so each one is refused on its own merits.
+for fx in retired-words.ts catalog.retired-line.json catalog.escaped-spaces.json catalog.escaped-lead.json catalog.escaped-linebreak.json catalog.escaped-crlf.json retired-markup.html retired-lowercase.ts retired-identifier.ts retired-wrapped-label.tsx retired-template.ts catalog.escaped-tab.json catalog.escaped-unicode-linebreak.json retired-concat.ts retired-jsx-space.tsx retired-tag.html retired-entity-decimal.html retired-entity-hex.html; do
   log "gate: retired-names — NEGATIVE FIXTURE ALONE ($fx, must fail)"
   capture "retired-names-negative-$fx" fail node scripts/gates/retired-names.mjs "gates/fixtures/negative/retired-names/$fx"
 done
@@ -534,6 +535,30 @@ capture publish-decision-proof pass node scripts/gates/publish-decision-proof.mj
 
 log "gate: live-watch — proof of the daily « live runs main » watch (must pass)"
 capture live-watch-proof pass node scripts/gates/live-watch-proof.mjs
+
+# LIBRARY WARNINGS (founder's card 2026-12-03, « What runs on the servers ») —
+# the libraries the services and the shared packages run carry no published
+# security warning. The same file as canon's. It asks the registry live, and
+# fails closed when no report comes back. The rider app's build tools and the
+# test tools are out of this scope; their count is printed on every run.
+LW=gates/fixtures/library-warnings
+log "gate: library warnings — the services' and shared packages' libraries, asked live (must pass)"
+capture library-warnings-positive pass node scripts/gates/library-warnings.mjs --scope . --scope services/ --scope packages/
+log "gate: library warnings — NEGATIVE, live: a workspace holding a release with published warnings (must fail)"
+capture library-warnings-negative-live fail node scripts/gates/library-warnings.mjs --dir "$LW/atelier" --scope .
+log "gate: library warnings — NEGATIVE, live: only a lowest-level warning, with the machine set to ask for serious ones only (must fail)"
+capture library-warnings-negative-live-low fail env npm_config_audit_level=critical node scripts/gates/library-warnings.mjs --dir "$LW/atelier-faible" --scope .
+log "gate: library warnings — NEGATIVE, saved reports: a warning under a package, under the root (must fail)"
+capture library-warnings-negative-package fail node scripts/gates/library-warnings.mjs --report "$LW/dans-le-perimetre.json" --scope . --scope services/ --scope packages/
+capture library-warnings-negative-root fail node scripts/gates/library-warnings.mjs --report "$LW/racine.json" --scope . --scope services/ --scope packages/
+log "gate: library warnings — NEGATIVE: a warning that names no path is counted, never set aside (must fail)"
+capture library-warnings-negative-no-path fail node scripts/gates/library-warnings.mjs --report "$LW/sans-chemin.json" --scope . --scope services/ --scope packages/
+log "gate: library warnings — NEGATIVE: no report, or an answer that is not a report, is a red, never « nothing found » (must exit 2: the check could not run)"
+capture library-warnings-negative-no-report 2 node scripts/gates/library-warnings.mjs --report "$LW/pas-un-rapport.json" --scope . --scope services/ --scope packages/
+capture library-warnings-negative-list-report 2 node scripts/gates/library-warnings.mjs --report "$LW/rapport-liste.json" --scope . --scope services/ --scope packages/
+capture library-warnings-negative-missing-report 2 node scripts/gates/library-warnings.mjs --report "$LW/absent.json" --scope . --scope services/ --scope packages/
+log "gate: library warnings — CONTROL: a warning only under an app's build tools is out of scope (must pass)"
+capture library-warnings-out-of-scope pass node scripts/gates/library-warnings.mjs --report "$LW/hors-perimetre.json" --scope . --scope services/ --scope packages/
 
 if [ $FAILED -ne 0 ]; then
   echo ""

@@ -9,7 +9,7 @@ import {
 } from '@platform/contracts';
 import { createLogger, type Logger } from '@sera/observability';
 import { CustodySpine, type ChainIds, type DoorRule } from '../src/custody-spine.js';
-import { ACTIVE_PICKUP_VERIFICATION_POLICY, type VerificationInput } from '../src/pickup-verification-policy.js';
+import { ACTIVE_PICKUP_VERIFICATION_POLICY, runPickupVerification, type VerificationInput } from '../src/pickup-verification-policy.js';
 import type { DoorInspectionInput } from '../src/door-flow.js';
 import { OPS_AGING_POLICY_V1, type OpsObservation } from '../src/ops-monitor.js';
 import { PREFIXE_RESTAURATION, repondreRestauration } from './restauration.js';
@@ -537,6 +537,8 @@ export type CustodyCommand =
        * are two acts, never a duplicate.
        */
       riderId?: string;
+      /** The object's own mark, as on `confirm_drop` (`doorRuleOf`). */
+      doorRule?: 2;
       at: string;
     }
   | {
@@ -649,6 +651,8 @@ export type CustodyCommand =
        * it existed, which therefore replays exactly as it was answered.
        */
       dispatcherDecided?: true;
+      /** The object's own mark, as on `confirm_drop` (`doorRuleOf`). */
+      doorRule?: 2;
       at: string;
     }
   | {
@@ -868,6 +872,13 @@ const isIso = (v: unknown): v is string => {
   const normalized = v.length === 20 ? `${v.slice(0, 19)}.000Z` : v;
   return new Date(parsed).toISOString() === normalized;
 };
+
+/** A caller's instant may run ahead of this clock by logistics' own bound
+ *  (`AS_OF_MAX_AHEAD_MS`, logistics-do.ts:470); further ahead is refused by name. */
+const AT_MAX_AHEAD_MS = 5 * 60_000;
+const atEnAvance = (body: Record<string, unknown>): boolean =>
+  typeof body['at'] === 'string' && Date.parse(body['at']) > Date.now() + AT_MAX_AHEAD_MS;
+const enAvanceRefuse = (): Response => Response.json({ ok: false, reason: 'at_in_future' }, { status: 422 });
 
 /** The door's one-way boundary: what crosses INTO the log is never a secret. */
 const digestSecret = (secret: string): string => createHash('sha256').update(secret, 'utf8').digest('hex');
@@ -1132,6 +1143,34 @@ export class CustodyDO {
     return CustodyDO.memeEmpreinte(first.custodySealDigest, cmd.custodySealDigest) ? began.outcome : null;
   }
 
+  /** The window's end, the same: while the ladder still stands where the last
+   *  recorded end left it and nothing has closed the road since, that end's answer. */
+  private repeatedExpiry(): RecordedOutcome | null {
+    const ends = this.log.filter((row) => row.cmd.kind === 'door_expire' && row.outcome.httpStatus === 200);
+    const last = ends[ends.length - 1];
+    if (last === undefined || !this.spine!.windowEndStands()) return null;
+    return canonicalJson(this.spine!.currentLadderOutcome()) === canonicalJson(last.outcome.body['outcome']) ? last.outcome : null;
+  }
+
+  /** The handover, the same: once the return closed on two keys, those same two keys get its answer. */
+  private repeatedHandover(cmd: Extract<CustodyCommand, { kind: 'return_handover' }>): RecordedOutcome | null {
+    if (this.spine!.returnFlowState() !== 'closed') return null;
+    const remise = this.log.find((row) => row.cmd.kind === 'return_handover' && row.outcome.httpStatus === 200 && row.outcome.body['kind'] === 'returned_to_supplier');
+    if (remise === undefined || remise.cmd.kind !== 'return_handover') return null;
+    const vendeur = CustodyDO.memeEmpreinte(remise.cmd.sellerKeyDigest, cmd.sellerKeyDigest);
+    const livreur = CustodyDO.memeEmpreinte(remise.cmd.riderKeyDigest, cmd.riderKeyDigest);
+    return vendeur && livreur ? remise.outcome : null;
+  }
+
+  /** The return's opening, the same: once a return is open, the seal its last recorded opening named gets that opening's answer. */
+  private repeatedReturnOpen(cmd: Extract<CustodyCommand, { kind: 'open_return' }>): RecordedOutcome | null {
+    if (this.spine!.returnFlowState() === null) return null;
+    const ouvertures = this.log.filter((row) => row.cmd.kind === 'open_return' && row.outcome.httpStatus === 200);
+    const derniere = ouvertures[ouvertures.length - 1];
+    if (derniere === undefined || derniere.cmd.kind !== 'open_return') return null;
+    return CustodyDO.memeEmpreinte(derniere.cmd.returnSealDigest, cmd.returnSealDigest) ? derniere.outcome : null;
+  }
+
   /** WHO verified this pickup, from this object's own log — `null` when no
    *  verification has been accepted (the spine refuses that case separately,
    *  with its own reason, so this never has to guess). */
@@ -1288,7 +1327,7 @@ export class CustodyDO {
       // Option-B guards, exactly-once eligibility); these arms hand it the
       // command and nothing else.
       case 'delivery_evidence':
-        return spine.submitDeliveryEvidence(cmd.evidence, 'server_confirmed', cmd.at);
+        return spine.submitDeliveryEvidence(cmd.evidence, 'server_confirmed', cmd.at, doorRuleOf(cmd));
       case 'decide_validation':
         return spine.decideValidation(cmd.at);
       case 'confirm_drop':
@@ -1312,7 +1351,7 @@ export class CustodyDO {
         // valid rejection, or an escalated buyer-fault outcome), live and on
         // replay alike; the command carries only the seal digest and the
         // instant.
-        return spine.openReturn({ returnSealId: cmd.returnSealDigest, at: cmd.at, dispatcherDecided: cmd.dispatcherDecided === true });
+        return spine.openReturn({ returnSealId: cmd.returnSealDigest, at: cmd.at, dispatcherDecided: cmd.dispatcherDecided === true }, doorRuleOf(cmd));
       // RETOUR-VIVANT-1 — pure spine calls on values stored ON the command,
       // like every arm above: the ladder's two rungs, the two-key handover,
       // the dispatcher's claim.
@@ -1354,7 +1393,12 @@ export class CustodyDO {
     // that wake is the row's own retry, and taking it would undo its backoff.
     // A pass in flight is sending the row and will set its retry itself.
     if (this.passeEnCours) return;
-    const row = await this.state.storage.get<AlerteOutbox>(ALERTE_GARDE_KEY);
+    const stored = await this.state.storage.get<AlerteOutbox>(ALERTE_GARDE_KEY);
+    // A row resting for want of the key goes back to pending, as
+    // `healAlerteRows` does; here because a file that fails its check stops
+    // before the route-top heals.
+    const row = stored?.status === 'unsendable_no_config' ? { ...stored, status: 'pending' as const } : stored;
+    if (row !== stored) await this.state.storage.put(ALERTE_GARDE_KEY, row);
     if (row?.status !== 'pending') return;
     const slot = await this.state.storage.getAlarm();
     const libre = slot === null || (row.attempts === 0 && slot === (await this.state.storage.get<number>(REVEIL_DETECTEUR_KEY)));
@@ -1421,6 +1465,26 @@ export class CustodyDO {
       await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
     }
     return heal;
+  }
+
+  /**
+   * The founder's alerts, healed on wake like the refusal wire: a row that
+   * rested `unsendable_no_config` goes back to pending and takes a free slot,
+   * so it leaves once the key is set. Only a resting row: a pending one keeps
+   * its own backoff. Never re-dated: the row keeps its alert and its attempts.
+   */
+  private async healAlerteRows(): Promise<void> {
+    const keys = [
+      ALERTE_GARDE_KEY,
+      ALERTE_PREUVE_KEY,
+      ...ALERTES_PORTE_PAYEE.map(([key]) => key),
+      ...LIVRES_SHOP.map(([message]) => alerteMessageKey(message)),
+    ];
+    const auRepos: string[] = [];
+    for (const key of keys) {
+      if ((await this.state.storage.get<AlerteOutbox>(key))?.status === 'unsendable_no_config') auRepos.push(key);
+    }
+    if (auRepos.length > 0) await this.reviveRetourRows(auRepos);
   }
 
   /**
@@ -1986,7 +2050,8 @@ export class CustodyDO {
   /** RETOUR-VIVANT-1 — the return wires' revival on a replayed return act:
    *  `reviveDropOutboxRows`' law, row by row on its own status. The
    *  reprogrammation wire (REPROGRAMMATION-1) revives the same way, on a
-   *  replayed `/door/expire`, by naming its own key. */
+   *  replayed `/door/expire`, by naming its own key; so do the founder's
+   *  resting alert rows (`healAlerteRows`). */
   private async reviveRetourRows(keys: readonly string[] = [RETOUR_OUVERT_OUTBOX_KEY, COURSE_RETOURNEE_OUTBOX_KEY]): Promise<void> {
     const revive: Record<string, unknown> = {};
     for (const key of keys) {
@@ -2097,6 +2162,18 @@ export class CustodyDO {
       ? { httpStatus: 200, body: { ok: true, result: applied.decision.result, reasons: applied.decision.reasons } }
       : { httpStatus: 409, body: { ok: false, reason: applied.reason ?? 'refused' } };
     await this.commit(cmd, recorded);
+  }
+
+  /**
+   * The decision a proof on record is owed, when its write was lost and the
+   * phone, relaunched, no longer holds the proof's id: a fresh-id proof or the
+   * buyer's code asks for it. The same decision as after the proof, keyed on
+   * that proof's own id — and none at all once any decision is on record.
+   */
+  private async healDecision(): Promise<void> {
+    if (this.log.some((r) => r.cmd.kind === 'decide_validation' && r.outcome.httpStatus === 200)) return;
+    const proof = this.log.find((r) => r.cmd.kind === 'delivery_evidence' && r.outcome.httpStatus === 200);
+    if (proof !== undefined) await this.autoDecideAfterEvidence(proof.cmd.command_id);
   }
 
   /** Persist the log ATOMICALLY WITH nothing else — the log IS the state.
@@ -2532,6 +2609,7 @@ export class CustodyDO {
     await this.healReprogrammationWire();
     await this.healRefusWire();
     await this.healArriveeWire();
+    await this.healAlerteRows();
 
     if (objectName !== null && request.method !== 'GET') {
       const peek = (await request.clone().json().catch(() => null)) as Record<string, unknown> | null;
@@ -2726,6 +2804,13 @@ export class CustodyDO {
       if (this.chain === null || this.spine === null) {
         return Response.json({ ok: true, open: false, packageId: null, currentCustodian: null });
       }
+      // The pickup check-up time (§6.1 « over-target is an ops signal »; D20
+      // « recorded and console-surfaced only »): the accepted check's recorded
+      // seconds, judged HERE, at the read, by the policy that check was taken
+      // under — nothing judged earlier is stored, so a wake from the log says
+      // the same. `null` while no check was accepted.
+      const controle = this.log.find((row) => row.cmd.kind === 'verify_pickup' && row.outcome.httpStatus === 200 && row.outcome.body['kind'] === 'accepted');
+      const jugement = controle?.cmd.kind === 'verify_pickup' ? runPickupVerification(controle.cmd.input) : null;
       return Response.json({
         ok: true,
         open: true,
@@ -2739,6 +2824,7 @@ export class CustodyDO {
         // all come after one)? The ledger's own word, so logistics never has
         // to guess the stage from the holder's name.
         custodyBegun: this.roadHand() !== undefined,
+        controleRamassage: jugement?.kind === 'accepted' ? jugement.dwell : null,
       });
     }
 
@@ -3088,8 +3174,11 @@ export class CustodyDO {
       const verifier = this.acceptedVerificationRider();
       const claimedRider = riderFromDoor ? (doorRider as string) : (body['riderId'] as string).trim();
       if (verifier !== null && verifier !== claimedRider) {
+        // The founder's attestation is told who checked; another rider is not.
         return Response.json(
-          { ok: false, reason: 'rider_did_not_verify_this_pickup', verifiedBy: verifier },
+          riderFromDoor
+            ? { ok: false, reason: 'rider_did_not_verify_this_pickup' }
+            : { ok: false, reason: 'rider_did_not_verify_this_pickup', verifiedBy: verifier },
           { status: 409 },
         );
       }
@@ -3185,6 +3274,11 @@ export class CustodyDO {
        */
       const custodianNow = this.spine.ledger.currentCustodian(this.chain.package_id);
       const foreignHand = doorRider !== null && doorRider !== '' && custodianNow !== `courier:${doorRider}`;
+      // The road's facts, its `deja` answers and the wire they re-arm, are the
+      // road's courier's alone (`roadHand`, still him after the drop).
+      if (this.notTheHand(doorRider)) {
+        return Response.json({ ok: false, reason: 'not_the_custodian' }, { status: 409 });
+      }
       if (pathname === '/transit/depart') {
         if (transit.departedAt !== undefined) {
           await this.rearmTransitStage('en_route');
@@ -3284,6 +3378,8 @@ export class CustodyDO {
         evidence: { ...bundle, custodySealId: digestSecret(bundle['custodySealId'] as string) },
         attribution: doorRider !== null && doorRider !== '' ? 'rider_authenticated' : 'founder_attested',
         ...(doorRider !== null && doorRider !== '' ? { riderId: doorRider } : {}),
+        // The object's own mark, never the request's (`doorRuleOf`).
+        doorRule: 2,
         // Rider-attributed: THIS Worker's clock (the ladder's law, `/door/refusal`).
         at: doorRider !== null && doorRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
@@ -3316,6 +3412,7 @@ export class CustodyDO {
         ? { httpStatus: 200, body: { ok: true, status: 'evidence_recorded' } }
         : { httpStatus: 409, body: { ok: false, reason: applied.reason ?? 'refused' } };
       await this.commit(cmd, recorded);
+      if (!applied.ok && applied.reason === 'evidence_already_submitted') await this.healDecision();
       // FOUNDER RULING 2 — the decision follows the evidence in the SAME
       // request, as its own logged command (see autoDecideAfterEvidence).
       // AFTER the evidence commit, deliberately: only synchronous code and
@@ -3422,6 +3519,7 @@ export class CustodyDO {
       if (this.spine!.dropCodeLock().locked) {
         return Response.json({ ok: false, reason: 'drop_code_locked' }, { status: 409 });
       }
+      await this.healDecision();
       const applied = this.apply(this.spine!, cmd) as
         | { ok: true; duplicate: boolean }
         | { ok: false; reason?: string };
@@ -3671,6 +3769,8 @@ export class CustodyDO {
         attribution: returnRider !== null && returnRider !== '' ? 'rider_authenticated' : 'founder_attested',
         ...(returnRider !== null && returnRider !== '' ? { riderId: returnRider } : {}),
         ...(this.spine.dispatcherReturnAwaitsOpen() ? { dispatcherDecided: true as const } : {}),
+        // The object's own mark, never the request's (`doorRuleOf`).
+        doorRule: 2,
         // Rider-attributed: THIS Worker's clock (the ladder's law, `/door/refusal`).
         at: returnRider !== null && returnRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
@@ -3695,13 +3795,22 @@ export class CustodyDO {
       if (this.spine.doorReturnAwaitsOpen() && await this.notArrived(returnRider)) {
         return Response.json({ ok: false, reason: 'not_arrived' }, { status: 409 });
       }
+      // The same seal again: the opening on record answers, nothing is logged,
+      // and its wires revive as on a replay.
+      const ouvertureRepetee = this.repeatedReturnOpen(cmd);
+      if (ouvertureRepetee !== null) {
+        await this.reviveRetourRows();
+        return this.replayOutcome(ouvertureRepetee, cmd);
+      }
       const applied = this.apply(this.spine, cmd) as
-        | { ok: true; events: readonly unknown[] }
+        | { ok: true; events: readonly unknown[]; duplicate?: true }
         | { ok: false; reason?: string };
       const recorded: RecordedOutcome = applied.ok
-        ? { httpStatus: 200, body: { ok: true, kind: 'return_opened' } }
+        ? { httpStatus: 200, body: applied.duplicate === true ? { ok: true, kind: 'return_opened', duplicate: true } : { ok: true, kind: 'return_opened' } }
         : { httpStatus: 409, body: { ok: false, reason: applied.reason ?? 'refused' } };
       await this.commit(cmd, recorded);
+      // The same seal re-sent under a fresh id is a recovery moment too (the drop's « deja_livree » law).
+      if (applied.ok && applied.duplicate === true) await this.reviveRetourRows();
       return Response.json(recorded.body, { status: recorded.httpStatus });
     }
 
@@ -3824,6 +3933,12 @@ export class CustodyDO {
       if (await this.notArrived(expireRider)) {
         return Response.json({ ok: false, reason: 'not_arrived' }, { status: 409 });
       }
+      // Logs nothing: the recorded end stands, and its wire revives as on a replay.
+      const finRepetee = this.repeatedExpiry();
+      if (finRepetee !== null) {
+        await this.reviveRetourRows([REPROGRAMMATION_OUTBOX_KEY]);
+        return this.replayOutcome(finRepetee, cmd);
+      }
       const applied = this.apply(this.spine, cmd) as
         | { ok: true; outcome: unknown }
         | { ok: false; reason?: string };
@@ -3888,6 +4003,13 @@ export class CustodyDO {
       if (this.tooLargeToCommit(cmd)) {
         return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
       }
+      // The keys are single-use: the same pair again changes nothing and
+      // answers what was recorded (logged nothing; its wires revive as on a replay).
+      const remiseRepetee = this.repeatedHandover(cmd);
+      if (remiseRepetee !== null) {
+        await this.reviveRetourRows();
+        return this.replayOutcome(remiseRepetee, cmd);
+      }
       // PORTE-FICHIER-1 — five wrong keys lock the handover: every fresh
       // pair, the right one too, is refused here and writes NOTHING; only the
       // founder's unlock lifts it.
@@ -3925,6 +4047,8 @@ export class CustodyDO {
       };
       const prior = this.priorFor(cmd);
       if (prior.kind === 'duplicate') return this.replayOutcome(prior.outcome, cmd);
+      // After the replay: a redelivery answers its record whatever instant it carries.
+      if (atEnAvance(body)) return enAvanceRefuse();
       if (prior.kind === 'conflict') {
         return Response.json({ ok: false, reason: 'command_id_reused_with_other_content' }, { status: 409 });
       }
@@ -3979,6 +4103,8 @@ export class CustodyDO {
       };
       const prior = this.priorFor(cmd);
       if (prior.kind === 'duplicate') return this.replayOutcome(prior.outcome, cmd);
+      // After the replay: a redelivery answers its record whatever instant it carries.
+      if (atEnAvance(body)) return enAvanceRefuse();
       if (prior.kind === 'conflict') {
         return Response.json({ ok: false, reason: 'command_id_reused_with_other_content' }, { status: 409 });
       }
@@ -4030,6 +4156,8 @@ export class CustodyDO {
         await this.reviveLostRow();
         return this.replayOutcome(prior.outcome, cmd);
       }
+      // After the replay: a redelivery answers its record whatever instant it carries.
+      if (atEnAvance(body)) return enAvanceRefuse();
       if (prior.kind === 'conflict') {
         return Response.json({ ok: false, reason: 'command_id_reused_with_other_content' }, { status: 409 });
       }

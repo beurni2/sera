@@ -41,17 +41,21 @@ export const PATTERNS = [
   /* As words. Between the two words, a space is any white space (in
      JavaScript `\s` already covers the tab and the raw no-break spaces U+00A0
      and U+202F), or the same space written as an escape (\u00a0, \u202f,
-     \u0020, \xa0, \x20) the way catalogs and source write it, or as an HTML
-     entity (&nbsp;, &#160;, &#xA0;, &#8239;, &#x202F;). Before the first word
+     \u0020, \xa0, \x20) the way catalogs and source write it, or a line
+     break or tab written as an escape (\n, \r, \t, \u000a, \u000d,
+     \u0009: the words still stand side by side on the screen), or as an HTML
+     entity (&nbsp;, &#160;, &#32;, &#x20;, &#xA0;, &#8239;, &#x202F;), or the
+     way source code wraps a label: a JSX space ({' '}, {" "}), a string closed
+     and continued (' + '), or a tag between the words (<strong>). Before the first word
      comes no letter, or an escape that ends in a letter (\n, \r, \t, \u202f):
      its last character belongs to the escape, not to a word. */
   /* A capital B is the brand; « ma boutique » with a small b is ordinary
      French and stays legal. */
-  { name: 'retired brand, words (Ma Boutique)', regex: /(?:(?<![A-Za-zÀ-ÿ])|(?<=\\[nrt]|\\u202[fF]))[Mm][Aa](?:\s|\\u(?:00[aA]0|202[fF]|0020)|\\x(?:20|[aA]0)|&(?:nbsp|#160|#[xX][aA]0|#8239|#[xX]202[fF]);)+(Boutique|BOUTIQUE)/ },
+  { name: 'retired brand, words (Ma Boutique)', regex: /(?:(?<![A-Za-zÀ-ÿ])|(?<=\\[nrt]|\\u202[fF]))[Mm][Aa](?:\s|\\[nrt]|\\u(?:00[aA]0|202[fF]|0020|000[9aAdD])|\\x(?:20|[aA]0)|&(?:nbsp|#160|#32|#[xX]20|#[xX][aA]0|#8239|#[xX]202[fF]);|\{\s*(?:'\s*'|\"\s*\"|`\s*`)\s*\}|['\"`]\s*\+\s*['\"`]|<\/?[A-Za-z][^<>]*>)+(Boutique|BOUTIQUE)/ },
   /* « Mon shop » in any case is the retired name. « mon Shop+ » is the canon
      name with a possessive, and « mon shopping » is ordinary French: a `+` or
      a letter after the word keeps it legal. */
-  { name: 'retired brand, words (Mon Shop)', regex: /(?:(?<![A-Za-zÀ-ÿ])|(?<=\\[nrt]|\\u202[fF]))[Mm][Oo][Nn](?:\s|\\u(?:00[aA]0|202[fF]|0020)|\\x(?:20|[aA]0)|&(?:nbsp|#160|#[xX][aA]0|#8239|#[xX]202[fF]);)+[Ss][Hh][Oo][Pp](?![+A-Za-zÀ-ÿ])/ },
+  { name: 'retired brand, words (Mon Shop)', regex: /(?:(?<![A-Za-zÀ-ÿ])|(?<=\\[nrt]|\\u202[fF]))[Mm][Oo][Nn](?:\s|\\[nrt]|\\u(?:00[aA]0|202[fF]|0020|000[9aAdD])|\\x(?:20|[aA]0)|&(?:nbsp|#160|#32|#[xX]20|#[xX][aA]0|#8239|#[xX]202[fF]);|\{\s*(?:'\s*'|\"\s*\"|`\s*`)\s*\}|['\"`]\s*\+\s*['\"`]|<\/?[A-Za-z][^<>]*>)+[Ss][Hh][Oo][Pp](?![+A-Za-zÀ-ÿ])/ },
   /* As identifiers, anywhere in a longer name (getMaBoutique, isMonShop). */
   { name: 'retired brand, PascalCase identifier (MaBoutique)', regex: /MaBoutique/ },
   { name: 'retired brand, PascalCase identifier (MonShop)', regex: /MonShop/ },
@@ -144,11 +148,17 @@ function runRetiredNamesGate({ patterns }) {
       continue;
     }
     scanned += 1;
-    buf.toString('utf8').split('\n').forEach((line, i) => {
-      for (const { name, regex } of patterns) {
-        if (regex.test(line)) hits.push({ file, lineNo: i + 1, pattern: name, line: line.trim().slice(0, 200) });
+    /* The whole text, not line by line: a label wrapped over two lines, or a
+       template literal, renders the two words side by side all the same. A
+       hit names the line its first word sits on. */
+    const text = buf.toString('utf8');
+    const lines = text.split('\n');
+    for (const { name, regex } of patterns) {
+      for (const match of text.matchAll(new RegExp(regex.source, `${regex.flags}g`))) {
+        const lineNo = text.slice(0, match.index).split('\n').length;
+        hits.push({ file, lineNo, pattern: name, line: lines[lineNo - 1].trim().slice(0, 200) });
       }
-    });
+    }
   }
 
   const summary = `${scanned} text file(s) read, ${binary} binary skipped, ${unreadable} unreadable`;

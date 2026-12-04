@@ -254,11 +254,11 @@
   "retired-names": [
     {
       "name": "retired brand, words (Ma Boutique)",
-      "regex": "/(?:(?<![A-Za-zÀ-ÿ])|(?<=\\\\[nrt]|\\\\u202[fF]))[Mm][Aa](?:\\s|\\\\u(?:00[aA]0|202[fF]|0020)|\\\\x(?:20|[aA]0)|&(?:nbsp|#160|#[xX][aA]0|#8239|#[xX]202[fF]);)+(Boutique|BOUTIQUE)/"
+      "regex": "/(?:(?<![A-Za-zÀ-ÿ])|(?<=\\\\[nrt]|\\\\u202[fF]))[Mm][Aa](?:\\s|\\\\[nrt]|\\\\u(?:00[aA]0|202[fF]|0020|000[9aAdD])|\\\\x(?:20|[aA]0)|&(?:nbsp|#160|#32|#[xX]20|#[xX][aA]0|#8239|#[xX]202[fF]);|\\{\\s*(?:'\\s*'|\\\"\\s*\\\"|`\\s*`)\\s*\\}|['\\\"`]\\s*\\+\\s*['\\\"`]|<\\/?[A-Za-z][^<>]*>)+(Boutique|BOUTIQUE)/"
     },
     {
       "name": "retired brand, words (Mon Shop)",
-      "regex": "/(?:(?<![A-Za-zÀ-ÿ])|(?<=\\\\[nrt]|\\\\u202[fF]))[Mm][Oo][Nn](?:\\s|\\\\u(?:00[aA]0|202[fF]|0020)|\\\\x(?:20|[aA]0)|&(?:nbsp|#160|#[xX][aA]0|#8239|#[xX]202[fF]);)+[Ss][Hh][Oo][Pp](?![+A-Za-zÀ-ÿ])/"
+      "regex": "/(?:(?<![A-Za-zÀ-ÿ])|(?<=\\\\[nrt]|\\\\u202[fF]))[Mm][Oo][Nn](?:\\s|\\\\[nrt]|\\\\u(?:00[aA]0|202[fF]|0020|000[9aAdD])|\\\\x(?:20|[aA]0)|&(?:nbsp|#160|#32|#[xX]20|#[xX][aA]0|#8239|#[xX]202[fF]);|\\{\\s*(?:'\\s*'|\\\"\\s*\\\"|`\\s*`)\\s*\\}|['\\\"`]\\s*\\+\\s*['\\\"`]|<\\/?[A-Za-z][^<>]*>)+[Ss][Hh][Oo][Pp](?![+A-Za-zÀ-ÿ])/"
     },
     {
       "name": "retired brand, PascalCase identifier (MaBoutique)",

@@ -19,7 +19,7 @@ import { __modeChargement } from './doubles/expo-audio';
  * way on stays in reach · « Préparer le retour » is present, pressable and
  * reaches the sandals' own ledger · the rider reaches the two keys and
  * « Revenir en service ». The buyer who comes back after the window passed
- * (« Le client est là ») is walked on that package and on a course of one
+ * (« La cliente est là ») is walked on that package and on a course of one
  * pay-at-door order (`seul`: the session carries no package, as the real
  * Worker answers it): custody asks that visit's own accord before her code,
  * so the walks read each inspection's command id off the wire.
@@ -56,7 +56,18 @@ import { __modeChargement } from './doubles/expo-audio';
  * `openReturn` opens only on a valid refusal, a ladder ended on `return`, or
  * the founder's decision applied to THAT order (`no_valid_rejection`
  * otherwise) and only with the course's return seal; `completeReturnHandover`
- * only on an open return and the pair armed on THAT file. What it does NOT
+ * only on an open return and the pair armed on THAT file. What custody
+ * answers again (custody-do): the window's end sent again while nothing has
+ * closed its road since — not delivered, not going home, no founder's return
+ * over it — is the end it recorded, `duplicate: true`, logging nothing; a
+ * window's end on a delivered order is `order_already_delivered`, before any
+ * other refusal (custody-spine `escalateExpiredWindow`:
+ * « if (this.eligibilityEmittedForOrder.has(this.chain.order_id)) { return { ok: false, reason: 'order_already_delivered' }; } »); a
+ * return opens once — the same seal again answers `return_opened` with
+ * `duplicate: true`, another seal `return_in_progress`; after the handover the
+ * same two keys answer it as recorded, `duplicate: true`, logging nothing,
+ * other keys `return_not_open`; a proof sent while the return is decided or
+ * open is `return_in_progress`, after the held-proof answer. What it does NOT
  * model: the wires between the two Workers — the logistics seam test owns them.
  */
 
@@ -202,6 +213,8 @@ interface Ledger {
   /** The ONE §6.4 window on this order, by its reason. */
   ladder: string | null;
   expiredInto: 'return' | 'reschedule' | null;
+  /** The window's end custody answered 200 on THIS order — what it answers again while the road stands. */
+  fin: { status: number; json: Record<string, unknown> } | null;
   /** The founder's « Renvoyer au vendeur » landed on THIS order's file. */
   returnDecided: boolean;
   returnOpen: boolean;
@@ -220,7 +233,7 @@ interface World {
 
 const freshLedger = (): Ledger => ({
   pickupUsed: false, verified: false, sealed: false, arrivee: false, evidence: false, inspection: null, faute: null, doorPaid: false,
-  ladder: null, expiredInto: null, returnDecided: false, returnOpen: false, cles: null, returned: false, delivered: false,
+  ladder: null, expiredInto: null, fin: null, returnDecided: false, returnOpen: false, cles: null, returned: false, delivered: false,
 });
 const freshWorld = (): World => ({ ledgers: { [A]: freshLedger(), [B]: freshLedger() }, recorded: new Map(), expired: false });
 
@@ -264,6 +277,10 @@ function custody(world: World): Route {
     if (porte && !l.arrivee) return { status: 409, json: { ok: false, reason: 'not_arrived' } };
     if (path === '/rider/delivery/evidence') {
       if (l.evidence) return commit({ status: 409, json: { ok: false, reason: 'evidence_already_submitted' } });
+      // A parcel going home takes no delivery proof; a proof already held answers as held, first.
+      if (l.inspection === 'valid_rejection' || l.returnOpen || l.expiredInto === 'return' || l.returnDecided) {
+        return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
       const bundle = body?.['bundle'] as Record<string, unknown> | undefined;
       if (bundle?.['taskId'] !== TASK || bundle?.['packageId'] !== `pkg-${orderId}` || bundle?.['custodySealId'] !== SEAL) {
         return commit({ status: 409, json: { ok: false, reason: 'evidence_chain_mismatch' } });
@@ -308,6 +325,12 @@ function custody(world: World): Route {
       });
     }
     if (path === '/rider/door/expire') {
+      // The end sent again while nothing has closed its road: the end on record, nothing logged.
+      if (l.fin !== null && !l.delivered && l.inspection !== 'valid_rejection' && !l.returnOpen && !l.returnDecided) {
+        return { status: 200, json: { ...l.fin.json, duplicate: true } };
+      }
+      // A delivered order's window has nothing left to end: custody says so first.
+      if (l.delivered) return commit({ status: 409, json: { ok: false, reason: 'order_already_delivered' } });
       if (l.inspection === 'valid_rejection' || l.returnOpen) return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
       if (l.ladder === null) return commit({ status: 409, json: { ok: false, reason: 'no_buyer_fault_refusal' } });
       if (l.expiredInto !== null || l.returnDecided) return commit({ status: 409, json: { ok: false, reason: 'attempt_out_of_sequence' } });
@@ -316,10 +339,11 @@ function custody(world: World): Route {
       l.expiredInto = family;
       // custody-spine: a reschedule ends this attempt — the next passage gets its own one inspection.
       if (family === 'reschedule') l.inspection = null;
-      return commit({
+      l.fin = {
         status: 200,
         json: { ok: true, kind: 'window_expired', outcome: { family, reasonCode: l.ladder, faultClass: l.ladder === 'provider_failure' ? 'payment_provider' : 'buyer', attempt: { number: 2 } } },
-      });
+      };
+      return commit(l.fin);
     }
     if (path === '/rider/delivery/drop') {
       if (l.inspection === 'valid_rejection' || l.returnOpen || l.returnDecided) return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
@@ -330,13 +354,22 @@ function custody(world: World): Route {
       return commit({ status: 200, json: { ok: true, status: 'custody_with_customer' } });
     }
     if (path === '/rider/return/open') {
-      if (l.returnOpen) return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      // A return opens once (only ever with the course's seal): the same seal again is the opening on record; another is refused.
+      if (l.returnOpen) {
+        return commit(body?.['returnSealId'] === RETSEAL
+          ? { status: 200, json: { ok: true, kind: 'return_opened', duplicate: true } }
+          : { status: 409, json: { ok: false, reason: 'return_in_progress' } });
+      }
       if (l.inspection !== 'valid_rejection' && l.expiredInto !== 'return' && !l.returnDecided) return commit({ status: 409, json: { ok: false, reason: 'no_valid_rejection' } });
       if (body?.['returnSealId'] !== RETSEAL) return commit({ status: 409, json: { ok: false, reason: 'return_seal_refused' } });
       l.returnOpen = true;
       return commit({ status: 200, json: { ok: true, kind: 'return_opened' } });
     }
     if (path === '/rider/return/handover') {
+      // The same two keys after the return closed: the handover on record, nothing logged.
+      if (l.returned && l.cles !== null && body?.['sellerKey'] === l.cles.seller && body?.['riderKey'] === l.cles.rider) {
+        return { status: 200, json: { ok: true, kind: 'returned_to_supplier', duplicate: true } };
+      }
       if (!l.returnOpen || l.returned) return commit({ status: 409, json: { ok: false, reason: 'return_not_open' } });
       if (l.cles === null || body?.['sellerKey'] !== l.cles.seller || body?.['riderKey'] !== l.cles.rider) {
         return commit({ status: 409, json: { ok: false, reason: 'return_two_key_refused' } });
@@ -443,13 +476,16 @@ async function accordDuDeuxiemePassage(s: Awaited<ReturnType<typeof mountRider>>
  * the return bag at her door, the sandals kept, their payment failing at the
  * provider, the window passing. Answers the screen, the wire and the worlds.
  */
-async function jusquALAttente() {
+async function jusquALAttente(reseau?: () => void) {
   const state: CourseState = {
     status: 'active_unacknowledged', etapes: 'ramassage', etats: { [A]: 'en_cours', [B]: 'en_cours' },
     codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null, retourDecideAt: null, closed: false,
   };
   const world = freshWorld();
-  const w = wire([logistics(state), custody(world)]);
+  const routes = [logistics(state), custody(world)];
+  const w = wire(routes);
+  // The ports take `fetch` when the app starts: a lost answer is set before it.
+  reseau?.();
   const s = await mountRider();
   await s.type(CODE);
   await s.press('Entrer');
@@ -494,7 +530,22 @@ async function jusquALAttente() {
   await s.press('Le temps est passé');
   expect(world.ledgers[B]!.expiredInto).toBe('reschedule');
   const attente = s.texts();
-  return { s, w, state, world, attente };
+  return { s, w, state, world, attente, routes };
+}
+
+/** The phone loses the answer to the first act on `path` for `orderId`: custody recorded it, the phone never hears back. */
+function perdreReponse(path: string, orderId: string): { perdue: boolean } {
+  const reel = globalThis.fetch;
+  const etat = { perdue: false };
+  (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit) => {
+    const res = await reel(input, init);
+    if (!etat.perdue && new URL(input, 'http://sera.test').pathname === path && (JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)['orderId'] === orderId) {
+      etat.perdue = true;
+      throw new TypeError('Network request failed');
+    }
+    return res;
+  };
+  return etat;
 }
 
 describe('every article of the bag has a road on the rider’s screen', () => {
@@ -505,7 +556,7 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     expect(s.shows(NON_REPASSE), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows(GARDEZ_TOUT)).toBe(true);
     expect(s.shows('On repasse un autre jour.'), 'no next passage is promised').toBe(false);
-    expect(s.shows('Le client garde sa commande.'), 'no outcome is promised for the sandals').toBe(false);
+    expect(s.shows('La cliente garde sa commande.'), 'no outcome is promised for the sandals').toBe(false);
 
     // THE WAIT: the founder has not decided yet, and the session does not move
     // (the real Worker answers it unchanged). Minutes pass; the tree stands,
@@ -555,10 +606,51 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     expect(s.shows('Préparer le retour')).toBe(false);
     expect(s.texts().length > 0, 'the tree survived to the waiting state').toBe(true);
   }, 20_000);
-  it('pay at the door: while the pagne rides home and the sandals wait, the buyer comes back → « Le client est là » → the sandals get this visit\'s own inspection, her payment is confirmed, her code hands them over → the pagne still goes home on the two keys → back in service', async () => {
+  it('the founder sends the sandals home, « Préparer le retour » lands, its answer is lost and the phone is killed: on the relaunched phone the same seal is answered as recorded — never a refusal — and the road home goes on to the two keys and back to service', async () => {
+    let perte = { perdue: false };
+    const first = await jusquALAttente(() => {
+      perte = perdreReponse('/rider/return/open', B);
+    });
+    const { state, world, routes } = first;
+    world.ledgers[B]!.returnDecided = true;
+    state.retourDecideAt = DECIDE_AT;
+    state.etapes = 'retour';
+    await first.s.poll();
+    expect(first.s.canPress('Préparer le retour'), `on screen: ${JSON.stringify(first.s.texts())}`).toBe(true);
+    await first.s.press('Préparer le retour');
+    expect(perte.perdue, 'the answer was lost').toBe(true);
+    expect(world.ledgers[B]!.returnOpen, 'custody re-sealed the sandals for home').toBe(true);
+    const premiere = actes(first.w.calls, '/rider/return/open').find((f) => f.orderId === B)?.body?.['command_id'];
+
+    const { s, w } = await relance(first.s, routes);
+    expect(s.texts().length > 0, 'the tree survived the relaunch').toBe(true);
+    expect(s.canPress('Préparer le retour'), `the road home is still in reach — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Préparer le retour');
+    expect(s.texts().length > 0, 'the tree survived the tap').toBe(true);
+    const ouverture = actes(w.calls, '/rider/return/open').filter((f) => f.orderId === B);
+    expect(ouverture.map((f) => f.body?.['returnSealId']), 'the same seal, on the sandals\' own ledger').toEqual([RETSEAL]);
+    expect(ouverture[0]?.body?.['command_id'], 'a relaunched phone sends under a fresh id').not.toBe(premiere);
+    expect(actes(w.calls, '/rider/return/open').filter((f) => f.orderId === A), 'the pagne is never re-sealed again').toEqual([]);
+    expect(s.shows('Séra a refusé.'), `never a refusal for a return custody already opened — on screen: ${JSON.stringify(s.texts())}`).toBe(false);
+
+    // Logistics hears the bag; the supplier confirms and the seller key arrives.
+    state.etats = { [A]: 'en_retour', [B]: 'en_retour' };
+    await s.poll();
+    state.retourConfirmeAt = '2026-12-01T10:30:00.000Z';
+    state.codeRetourFournisseur = CLE_VENDEUR;
+    world.ledgers[A]!.cles = { rider: CLE_COURSIER, seller: CLE_VENDEUR };
+    world.ledgers[B]!.cles = { rider: CLE_COURSIER, seller: CLE_VENDEUR };
+    await s.poll();
+    expect(s.canPress('Échanger les deux codes'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Échanger les deux codes');
+    expect(world.ledgers[A]!.returned && world.ledgers[B]!.returned, `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    state.closed = true;
+    expect(s.canPress('Revenir en service'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+  }, 20_000);
+  it('pay at the door: while the pagne rides home and the sandals wait, the buyer comes back → « La cliente est là » → the sandals get this visit\'s own inspection, her payment is confirmed, her code hands them over → the pagne still goes home on the two keys → back in service', async () => {
     const { s, w, state, world } = await jusquALAttente();
-    expect(s.canPress('Le client est là'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press('Le client est là');
+    expect(s.canPress('La cliente est là'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('La cliente est là');
     // The window ended this attempt: custody asks for this visit's own accord
     // before her payment and her code (custody-spine, rule 2). So the sandals
     // are shown to her again, and her « yes » reaches their ledger.
@@ -635,7 +727,7 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     expect(s.shows(NON_REPASSE), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows(GARDEZ_TOUT)).toBe(true);
     expect(s.shows('On repasse un autre jour.'), 'no next passage is promised').toBe(false);
-    expect(s.shows('Le client garde sa commande.'), 'no outcome is promised for the sandals').toBe(false);
+    expect(s.shows('La cliente garde sa commande.'), 'no outcome is promised for the sandals').toBe(false);
     const attente = s.texts();
 
     // The late word lands: the screen already said it.
@@ -644,9 +736,9 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     state.etapes = 'livraison_retour';
     await s.poll();
     expect(s.texts(), 'the same lines once logistics has heard').toEqual(attente);
-    expect(s.canPress('Le client est là') || s.canPress('SOS'), `a way on — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.canPress('La cliente est là') || s.canPress('SOS'), `a way on — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   }, 20_000);
-  it('pay at the door, one order: she says yes, her payment fails and the window passes → « Le client est là » → her accord is asked again and reaches custody as this visit\'s own act → she steps away and comes back once more: that visit gets its own act too → her payment is confirmed, her code hands it over', async () => {
+  it('pay at the door, one order: she says yes, her payment fails and the window passes → « La cliente est là » → her accord is asked again and reaches custody as this visit\'s own act → she steps away and comes back once more: that visit gets its own act too → her payment is confirmed, her code hands it over', async () => {
     const state: CourseState = {
       status: 'active_unacknowledged', etapes: 'ramassage', etats: { [A]: 'en_cours' },
       codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null, retourDecideAt: null, closed: false, seul: true,
@@ -676,7 +768,7 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     expect(world.ledgers[A]!.inspection, 'the window ended the attempt and its inspection').toBeNull();
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
-    await s.press('Le client est là');
+    await s.press('La cliente est là');
     expect(s.canPress("La cliente est d'accord"), `this visit's accord is in reach — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press("La cliente est d'accord");
     let visites = inspectionsDe(w.calls, A);
@@ -688,9 +780,9 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     // She steps away and comes back on the same passage. Custody already holds
     // this attempt's accord (its one window is spent, so nothing clears it
     // again): the new visit's act is its own command, answered as recorded.
-    expect(s.canPress("Le client n'est pas là"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press("Le client n'est pas là");
-    await s.press('Le client est là');
+    expect(s.canPress("La cliente n'est pas là"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press("La cliente n'est pas là");
+    await s.press('La cliente est là');
     expect(s.canPress("La cliente est d'accord"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press("La cliente est d'accord");
     visites = inspectionsDe(w.calls, A);

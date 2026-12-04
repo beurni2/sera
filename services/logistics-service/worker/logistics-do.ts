@@ -287,6 +287,11 @@ const SNAP_COLIS_COURSES = 'snap:colis-courses:v1';
  * told is not decided here.
  */
 const SIZE_WATCH_BYTES = 1_048_576;
+
+/** The doors whose request leaves every hot value as it found it (see the
+ *  save after the route): no save unless a cold write waits. */
+const SANS_SAUVEGARDE: ReadonlySet<string> = new Set(['/verify/rider-code', '/produce/alerte', '/ops/expire-due']);
+
 /** persist()'s own refusal, told apart from any other throw so every door names it. */
 class SauvegardeRefusee extends Error {}
 const ALERTE_STOCKAGE = 'alerte-stockage:v1';
@@ -833,6 +838,23 @@ function journalService(id?: unknown): Logger {
   return createLogger({ service: SERVICE_NAME, correlationId: 'orderId' in ids ? `corr-${ids.orderId}` : crypto.randomUUID() });
 }
 
+export async function timingSafeEqual(a: string, b: string): Promise<boolean> {
+  const enc = new TextEncoder();
+  const keyBytes = crypto.getRandomValues(new Uint8Array(32));
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'HMAC', hash: 'SHA-256' }, false, [
+    'sign',
+  ]);
+  const [da, db] = await Promise.all([
+    crypto.subtle.sign('HMAC', key, enc.encode(a)),
+    crypto.subtle.sign('HMAC', key, enc.encode(b)),
+  ]);
+  const va = new Uint8Array(da);
+  const vb = new Uint8Array(db);
+  let diff = 0;
+  for (let i = 0; i < va.length; i += 1) diff |= (va[i] as number) ^ (vb[i] as number);
+  return diff === 0;
+}
+
 /** An error's class name only: its message can carry the very data it failed on. */
 export function nomErreur(e: unknown): string {
   return e instanceof Error ? e.name : 'non_error';
@@ -1099,9 +1121,17 @@ export class LogisticsDO {
       .sort((a, b) => Date.parse(a.since) - Date.parse(b.since) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   }
 
-  /** Custody began on one of the course's orders: its last word names a courier or the customer. */
+  /**
+   * Custody began on EVERY article of the course that has not already ended
+   * on it: each one's last word names a courier or the customer, or the
+   * course settled it (delivered, home, lost, left at the stall). A package
+   * is one job (SE3 « package accounted at close »): one article sealed does
+   * not cover another still at the stall.
+   */
   private custodieCommencee(course: { assignmentId: string; orderId: string }): boolean {
-    return this.ordresDeCourse(course).some((id) => {
+    const reglement = this.colisCourses[course.assignmentId]?.reglement ?? {};
+    return this.ordresDeCourse(course).every((id) => {
+      if (reglement[id] !== undefined) return true;
       const holder = this.custodyFacts[id]?.custodian;
       return holder === 'customer' || (holder?.startsWith('courier:') ?? false);
     });
@@ -1424,12 +1454,69 @@ export class LogisticsDO {
     }
   }
 
-  /** The record a refused order's facts moved to — one no course ever filled — while no fact of it is hot. */
+  /**
+   * The record a cancelled order's facts moved to with no road behind it —
+   * no course ever filled, or only offers that ended before the stall
+   * (declined, lapsed, taken back: see finirAnnulee) — while no fact of it
+   * is hot. An article of such a package is answered by its first order's
+   * record, which carries the task.
+   */
   private async refuseeRangee(orderId: string): Promise<CourseArchive | undefined> {
     if (this.fundingFacts[orderId] !== undefined) return undefined;
-    const fermee = await this.archiveDe(orderId);
-    const rangee = fermee !== undefined && fermee.tete === undefined && fermee.assignments.length === 0 && fermee.funding?.status === 'cancelled';
+    const fermee = await this.archiveDeCourse(orderId);
+    const rangee =
+      fermee !== undefined &&
+      fermee.funding?.status === 'cancelled' &&
+      fermee.assignments.every((a) => a.status !== 'delivered' && a.status !== 'returned' && a.status !== 'lost');
     return rangee ? fermee : undefined;
+  }
+
+  /**
+   * A CANCELLED ORDER'S WAITING TASK ENDS ON ITS OWN (SE-I02 « Only funded …
+   * non-cancelled tasks may enter the dispatch queue »). Once Shop+'s cancel
+   * is known for every order of its package and no live course carries any
+   * of them — composed and never offered, offered and declined or lapsed,
+   * accepted and taken back — its tasks and the offers that ended move to
+   * the order's own record, the way a closed course's do (archiverCourse,
+   * closed at this moment), so the founder's desk no longer carries her place
+   * and voice reference, and the 30-day rule takes them out of the record 30
+   * days after this end. « Retirer »'s two rules hold: a package custody
+   * places with a courier is not waiting and stays — custody's word read
+   * fresh for every article, as « Retirer » reads it, never this book's
+   * stored guess, and custody's silence ends nothing — and a pickup code
+   * still on its way to custody keeps its row, marked, until custody holds
+   * it. What does not end stays on the desk for « Retirer ».
+   */
+  private async finirAnnulee(orderId: string, now: string): Promise<void> {
+    const membres = this.colisDe[orderId]?.orderIds ?? [orderId];
+    const annulee = (id: string): boolean => this.retires[id] === true || this.fundingFacts[id]?.status === 'cancelled';
+    // Asked again once custody has answered: the object serves other requests while it waits.
+    const enAttente = (): Set<string> | null => {
+      if ((this.colisDe[orderId]?.orderIds ?? [orderId]).join('|') !== membres.join('|')) return null;
+      if (!membres.every(annulee)) return null;
+      if (membres.some((id) => this.courseDe(id) !== undefined || (this.custodyFacts[id]?.custodian?.startsWith('courier:') ?? false))) return null;
+      const tetes = new Set([
+        ...this.queue.snapshot().tasks.filter(([, q]) => membres.includes(q.orderId)).map(([, q]) => q.orderId),
+        ...this.book.snapshot().assignments.filter(([, r]) => this.ordresDeCourse(r).some((id) => membres.includes(id))).map(([, r]) => r.orderId),
+      ]);
+      // Nothing waits: a cancel with no task is rangerRefusee's to move.
+      return tetes.size === 0 ? null : tetes;
+    };
+    if (enAttente() === null) return;
+    for (const id of membres) if ((await this.readCustodian(id, now)) === 'unknown') return;
+    // A record already written answers 'known' without custody's word being kept.
+    for (const id of membres) if ((await this.archiveDe(id)) !== undefined) return;
+    const tetes = enAttente();
+    if (tetes === null) return;
+    const enRoute: [string, CustodyProduceRow][] = [];
+    for (const id of membres) {
+      const row = this.custodyOutbox[id];
+      if (row === undefined || row.phase !== 'arm') continue;
+      enRoute.push([id, row]);
+      delete this.custodyOutbox[id];
+    }
+    for (const tete of tetes) this.archiverCourse({ orderId: tete }, now);
+    for (const [id, row] of enRoute) this.custodyOutbox[id] = { ...row, retire: true };
   }
 
   /**
@@ -1439,9 +1526,9 @@ export class LogisticsDO {
    * drop or return proves it holds that chain. A package moves whole, at its
    * last article: no article leaves while the course still carries another.
    */
-  private archiverCourse(closed: AssignmentRecord, at: string): void {
+  private archiverCourse(closed: { orderId: string; assignmentId?: string }, at: string): void {
     const tete = closed.orderId;
-    const colis = this.colisCourses[closed.assignmentId];
+    const colis = closed.assignmentId === undefined ? undefined : this.colisCourses[closed.assignmentId];
     const membres = [...new Set([tete, ...(colis?.orderIds ?? []), ...(this.colisDe[tete]?.orderIds ?? [])])];
     const book = this.book.archiveOrder(tete);
     const queue = this.queue.archiveOrder(tete);
@@ -1495,7 +1582,7 @@ export class LogisticsDO {
     if (typeof taskId?.['id'] !== 'string') return null;
     const archive = await this.archiveParPointeur(POINTEUR_TACHE, taskId['id']);
     if (archive === undefined) return null;
-    // A refused order's record closed no course: the queue answers it, as it did while its facts were hot.
+    // A cancelled order's record with no road behind it: the queue answers it, by the cancel the record keeps.
     if ((await this.refuseeRangee(archive.orderId)) !== undefined) return null;
     const refus = (reason: string) => Response.json({ ok: false, admitted: false, reason }, { status: 422 });
     const parsed = PlatformEventSchema.safeParse(body);
@@ -1567,10 +1654,17 @@ export class LogisticsDO {
       if ((await this.archiveDe(orderId)) !== undefined) return 'known';
       const custodian = body['currentCustodian'];
       const packageId = body['packageId'];
+      // The pickup check-up time rides custody's same answer, kept as custody
+      // judged it (D20: recorded and console-surfaced only) — never re-judged here.
+      const controle = body['controleRamassage'] as Record<string, unknown> | null | undefined;
       this.custodyFacts[orderId] = {
         custodian: typeof custodian === 'string' ? custodian : null,
         packageId: typeof packageId === 'string' ? packageId : null,
         asOf: now,
+        controleRamassage:
+          typeof controle === 'object' && controle !== null && Number.isFinite(controle['dwellSec']) && typeof controle['withinTarget'] === 'boolean'
+            ? { dwellSec: controle['dwellSec'] as number, withinTarget: controle['withinTarget'] }
+            : null,
       };
       return 'known';
     } catch (e) {
@@ -2170,6 +2264,8 @@ export class LogisticsDO {
     const swept = await this.dispatch.expireDue(now);
     let moved = false;
     for (const ended of swept.requeued) moved = this.desarmer(ended) || moved;
+    // An offer of a cancelled order given back has nothing left to wait for.
+    for (const ended of swept.requeued) await this.finirAnnulee(ended.orderId, now);
     if (moved) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
     return swept;
   }
@@ -2255,7 +2351,13 @@ export class LogisticsDO {
       if (erreur instanceof SauvegardeRefusee) return Response.json({ ok: false, reason: 'persist_failed' }, { status: 500 });
       return Response.json({ ok: false, reason: 'internal_error' }, { status: 500 });
     }
-    if (request.method !== 'GET') {
+    // A save writes every hot value. Three doors change none on their own:
+    // a code check reads, a founder alert stores its own row, and an empty
+    // sweep moves nothing (the sweep door saves itself when it moves
+    // something). Each skips the save while no record waits in the cold
+    // writes; one that waits is stored by this request, as by any other.
+    const sansSauvegarde = SANS_SAUVEGARDE.has(new URL(request.url).pathname) && Object.keys(this.aEcrire).length === 0;
+    if (request.method !== 'GET' && !sansSauvegarde) {
       try {
         await this.persist();
       } catch (e) {
@@ -2422,7 +2524,10 @@ export class LogisticsDO {
           if (outcome.ok && !outcome.duplicate) this.archiverCourse(outcome.assignment, now);
         }
       }
-      if (status === 'cancelled') this.rangerRefusee(orderId, now);
+      if (status === 'cancelled') {
+        await this.finirAnnulee(orderId, now);
+        this.rangerRefusee(orderId, now);
+      }
       return Response.json({ ok: true, orderId, applied: true });
     }
     if (request.method === 'POST' && pathname === '/intake/readiness') {
@@ -2844,12 +2949,13 @@ export class LogisticsDO {
     if (request.method === 'GET' && pathname === '/ops/riders') {
       // Same `assignable` semantics as the board — one meaning, both doors.
       const carrying = this.ridersCarrying();
+      const portant = this.ridersPortantHorsCourse();
       const riders = this.registry
         .snapshot()
         .riders.map(([, record]) => ({
           ...record,
           shift: this.registry.shift(record.riderId),
-          assignable: this.registry.isAssignable(record.riderId) && !carrying.has(record.riderId),
+          assignable: this.registry.isAssignable(record.riderId) && !carrying.has(record.riderId) && !portant.has(record.riderId),
         }))
         .sort((a, b) => (a.riderId < b.riderId ? -1 : 1));
       return Response.json({ ok: true, riders });
@@ -2958,6 +3064,18 @@ export class LogisticsDO {
         return malformed();
       }
       /**
+       * A rider custody still places a package with, off any live course of
+       * his, is not given another (SE-I03, SE3 single-job): custody's word
+       * for his packages is read fresh first, the manifest's own read. An
+       * assign moves no custody, so a silent custody does not stop the door:
+       * the last word it gave stands. A live course of his is the book's own
+       * refusal below, under the same name.
+       */
+      await this.refreshCustody((body['riderId'] as string).trim(), now);
+      if (this.ridersPortantHorsCourse().has((body['riderId'] as string).trim())) {
+        return Response.json({ ok: false, reason: 'rider_already_has_active_assignment' }, { status: 409 });
+      }
+      /**
        * PORTE-DISPATCH (verifier MINOR, 2026-08-13) — the payment mode is
        * SNAPSHOTTED BEFORE the lease-authority hop. The DO's input gate
        * reopens across that await, so a purge landing in the window could
@@ -2965,8 +3083,9 @@ export class LogisticsDO {
        * write below — and the old `?? 'FULL_PREPAY'` default would then open
        * a DOOR order's custody file under the wrong mode, silently unarming
        * the SE-I11 door-payment gate at the drop. The snapshot predates any
-       * such race; the live read stays as second chance, the default as the
-       * final (unreachable on the admitted road) guard.
+       * such race; the live read stays as second chance. A mode still
+       * missing after both — unreachable on the admitted road — fails the
+       * request closed below: a payment mode is Shop+'s fact, never invented.
        */
       const teteAvantHop = this.queue.get((body['taskId'] as string).trim())?.orderId ?? '';
       /**
@@ -3046,13 +3165,23 @@ export class LogisticsDO {
           };
         }
         for (const id of ordres) {
+          // A payment mode is Shop+'s fact, never invented (SE-I11 rides on
+          // it at the drop). None here is a broken state: thrown, the wrapper
+          // drops this request's memory and stores nothing — no course, no
+          // custody file opened under a guessed mode.
+          const paymentMode = modesAvantHop[id] ?? this.fundingFacts[id]?.paymentMode;
+          if (paymentMode === undefined) {
+            const e = new Error('payment_mode_unknown');
+            e.name = 'payment_mode_unknown';
+            throw e;
+          }
           this.custodyOutbox[id] = {
             phase: 'open',
             rest: 'none',
             attempts: 0,
             taskId: this.custodyOutbox[id]?.taskId ?? outcome.assignment.taskId,
             assignmentId: outcome.assignment.assignmentId,
-            paymentMode: modesAvantHop[id] ?? this.fundingFacts[id]?.paymentMode ?? 'FULL_PREPAY',
+            paymentMode,
             code: this.codesVerification[outcome.assignment.assignmentId]!.code,
             ...(this.readinessFacts[id]?.supplierRef !== undefined
               ? { supplierRef: this.readinessFacts[id]!.supplierRef as string }
@@ -3169,6 +3298,8 @@ export class LogisticsDO {
       // blocking his end of service) if the assertion above was false.
       // COLIS-FOURNISSEUR-1 — every article of a package has its own word.
       for (const id of this.ordresDeCourse(outcome.assignment)) await this.readCustodian(id, now);
+      // A cancelled order's course taken back leaves nothing to wait for: it ends here.
+      if (!outcome.duplicate) await this.finirAnnulee(outcome.assignment.orderId, now);
       await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
       return Response.json({
         ok: true,
@@ -3573,6 +3704,8 @@ export class LogisticsDO {
               ([, queued]) => queued.status !== 'closed_rescheduled' && queued.status !== 'closed_taken_back',
             );
       if (ouverteFermee !== undefined) {
+        // A cancelled order's task that ended with no road behind it: the order is « cancelled », for any command, as the gate says.
+        if (rangee !== undefined) return Response.json({ ok: false, admitted: false, reason: 'order_cancelled' }, { status: 422 });
         if (ouverteFermee[1].admittedByCommandId === commandId) {
           return Response.json({ ok: true, admitted: true, duplicate: true, taskId: ouverteFermee[0] });
         }
@@ -3698,7 +3831,7 @@ export class LogisticsDO {
       const attendu = active === undefined ? undefined : this.ramassage[active.assignmentId]?.code;
       const donne = normaliseCodeRamassage(body['code'] as string);
       const verdict =
-        attendu !== undefined && donne !== '' && donne === normaliseCodeRamassage(attendu)
+        attendu !== undefined && donne !== '' && (await timingSafeEqual(donne, normaliseCodeRamassage(attendu)))
           ? 'confirme'
           : 'non_confirme';
       // MESSAGES-PARTAGES-1 — the answer is checked against its canon shape
@@ -3741,7 +3874,7 @@ export class LogisticsDO {
       const retour = active === undefined ? undefined : this.retours[active.assignmentId];
       const donne = normaliseCodeRamassage(body['code'] as string);
       const verdict =
-        retour !== undefined && donne !== '' && donne === normaliseCodeRamassage(retour.codeRetour)
+        retour !== undefined && donne !== '' && (await timingSafeEqual(donne, normaliseCodeRamassage(retour.codeRetour)))
           ? 'confirme'
           : 'non_confirme';
       // SAC-RETOUR-1 (canon 3.31.0, message 10) — « confirmé » names the bag
@@ -3805,6 +3938,9 @@ export class LogisticsDO {
       // tests and honest re-runs); default is the server's now.
       const sweepAt = (body?.['nowIso'] as string | undefined) ?? now;
       const swept = await this.balayer(sweepAt);
+      // The console calls this every minute and it usually finds nothing:
+      // only a sweep that moved something is saved (the board's own rule).
+      if (swept.expiredLeases.length > 0 || swept.requeued.length > 0) await this.persist();
       return Response.json({
         ok: true,
         expiredLeases: swept.expiredLeases,
@@ -4376,7 +4512,46 @@ export class LogisticsDO {
       };
       const active = this.courseDe(orderId);
       if (active === undefined) {
-        return (await dejaDeclare()) ?? Response.json({ ok: false, reason: 'no_active_course' }, { status: 409 });
+        const deja = await dejaDeclare();
+        if (deja !== null) return deja;
+        /**
+         * A parcel custody's last word places with a courier — or already
+         * with Séra's loss — that no live course carries: a course the desk
+         * took back or retired, or one an older build forgot, while the rider
+         * still holds it (the manifest's course-less row). It is still on the
+         * road (§6.5 « only while a courier is the current custodian »), so it
+         * is declared here, for this one order: custody's word is read fresh
+         * first, and silence moves nothing. Then the stored word follows
+         * custody's, so his inventory empties.
+         */
+        const dernier = this.custodyFacts[orderId]?.custodian ?? null;
+        if (dernier !== 'lost:sera' && !(dernier?.startsWith('courier:') ?? false)) {
+          return Response.json({ ok: false, reason: 'no_active_course' }, { status: 409 });
+        }
+        if (!couvre([orderId])) return Response.json({ ok: false, reason: 'montants_incomplets' }, { status: 400 });
+        if (custody === undefined || key === '') return Response.json({ ok: false, reason: 'custody_non_relie' }, { status: 503 });
+        if ((await this.readCustodian(orderId, now)) === 'unknown') {
+          return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+        }
+        const holder = this.custodyFacts[orderId]?.custodian ?? null;
+        if (holder !== 'lost:sera' && !(holder?.startsWith('courier:') ?? false)) {
+          return Response.json({ ok: false, reason: 'pas_chez_le_livreur' }, { status: 409 });
+        }
+        let res: Response;
+        try {
+          res = await relayer(orderId);
+        } catch {
+          return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
+        }
+        const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+        if (res.status >= 500) return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
+        if (!res.ok) {
+          if (answer?.['reason'] === 'custody_not_with_courier') return Response.json({ ok: false, reason: 'pas_chez_le_livreur' }, { status: 409 });
+          return Response.json({ ok: false, reason: 'custody_refused', detail: typeof answer?.['reason'] === 'string' ? answer['reason'] : 'refused' }, { status: 409 });
+        }
+        await this.readCustodian(orderId, now);
+        // Already lost by the word this book kept: a retry, told again (a resting message wakes) and changing nothing.
+        return Response.json({ ok: true, status: dernier !== 'lost:sera' && answer?.['status'] === 'declare' ? 'declare' : 'deja_declare' });
       }
       /**
        * Founder ruling 2026-12-01 — what the rider still holds is declared,
@@ -4411,17 +4586,37 @@ export class LogisticsDO {
       if (!tenus.every((id) => montantDe.has(id))) {
         return Response.json({ ok: false, reason: 'montants_incomplets' }, { status: 400 });
       }
+      /**
+       * §6.5 « The course closes, and the rider is freed, once every article
+       * it carries is delivered, back home or declared lost. » An article's
+       * own closing message can land while custody answers for another, so
+       * the package may be settled when an answer below stops this loop
+       * early: it closes then, by the final close's own rule, before that
+       * answer goes out — never left open with nothing left to end it.
+       */
+      const fermerSiRegle = async (): Promise<void> => {
+        const regle = this.colisCourses[active.assignmentId];
+        if (regle === undefined || this.courseDe(orderId)?.assignmentId !== active.assignmentId || !colisRegle(regle.orderIds, regle.reglement)) return;
+        const outcome = await this.fermerColis(active.orderId, regle, now);
+        if (outcome.ok && !outcome.duplicate) this.archiverCourse(outcome.assignment, now);
+        await this.persist();
+      };
       let declare = false;
       for (const id of tenus) {
         let res: Response;
         try {
           res = await relayer(id);
         } catch {
+          await fermerSiRegle();
           return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
         }
         const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-        if (res.status >= 500) return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
+        if (res.status >= 500) {
+          await fermerSiRegle();
+          return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
+        }
         if (!res.ok) {
+          await fermerSiRegle();
           if (answer?.['reason'] === 'custody_not_with_courier') {
             return Response.json({ ok: false, reason: 'pas_chez_le_livreur', ...(articles.length > 1 ? { orderIds: [id] } : {}) }, { status: 409 });
           }
@@ -4767,14 +4962,17 @@ export class LogisticsDO {
           return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
         }
         /**
-         * A course still in his hand on which custody never began — offered,
-         * or accepted and not yet picked up — keeps him on shift (SE1, SE2.3:
-         * an accepted course has no sweep to give it back). Custody began
-         * only where an order's custodian is a courier or the customer: a
-         * begin custody refused still writes the seller as holder, so the
-         * seller alone proves nothing. A course custody began on goes to the
-         * held-package law below, unchanged — so a drop whose closing message
-         * is still on its way does not keep him on shift.
+         * A course still in his hand with an article custody never began on —
+         * offered, or accepted and not yet picked up, or a package with one
+         * article still at the stall — keeps him on shift (SE1, SE2.3: an
+         * accepted course has no sweep to give it back; SE3: a package is one
+         * job). Custody began only where an order's custodian is a courier or
+         * the customer: a begin custody refused still writes the seller as
+         * holder, so the seller alone proves nothing. An article the course
+         * already settled needs no custody word. A course custody began on
+         * for every article goes to the held-package law below, unchanged —
+         * so a drop whose closing message is still on its way does not keep
+         * him on shift.
          */
         const enMain = this.book
           .snapshot()
@@ -4832,6 +5030,13 @@ export class LogisticsDO {
             const lease = this.leaseState.leases.find((l) => l.taskId === assignment.lease.taskId && l.status === 'active');
             return Response.json({ ok: true, status: 'acknowledged', pending: false, anchored: lease?.anchoredAt !== undefined, duplicate: true });
           }
+          // SE1 « certified + on-shift + server-confirmed before assignable »:
+          // a rider the founder un-certified after the offer does not accept
+          // it, by the assign door's own name. The offer stays unanswered and
+          // goes back to the queue by its own lease, as every unanswered one does.
+          if (this.registry.rider(riderId)?.certified !== true) {
+            return Response.json({ ok: false, reason: 'rider_not_assignable' }, { status: 409 });
+          }
           const outcome = await this.dispatch.acknowledge(assignmentId, 'server_confirmed', now);
           if (!outcome.ok) return Response.json(outcome, { status: 409 });
           return Response.json(outcome);
@@ -4839,6 +5044,8 @@ export class LogisticsDO {
         const outcome = await this.dispatch.decline(assignmentId, 'server_confirmed', now);
         if (!outcome.ok) return Response.json(outcome, { status: 409 });
         if (!outcome.pending && this.desarmer(assignment)) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+        // A cancelled order's offer declined has nothing left to wait for.
+        if (!outcome.pending) await this.finirAnnulee(assignment.orderId, now);
         return Response.json(outcome);
       }
       return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
@@ -4891,6 +5098,28 @@ export class LogisticsDO {
     return carrying;
   }
 
+  /**
+   * Riders custody's last word still places a package with that no live
+   * course of theirs carries — a course the desk took back or retired, or
+   * one an older build forgot, while the parcel stayed with him. He holds a
+   * job (SE-I03 one active manifest; SE3 single-job; SE-I04 the book's
+   * silence is not custody truth): the assign door refuses him by its own
+   * name, and `assignable` says so on the board and the roster. Read from the
+   * stored facts as last heard — no custody call.
+   */
+  private ridersPortantHorsCourse(): Set<string> {
+    const enCourse = new Set<string>();
+    for (const [, record] of this.book.snapshot().assignments) {
+      if (!ACTIVE_ASSIGNMENT_STATUSES.includes(record.status)) continue;
+      for (const id of this.ordresDeCourse(record)) enCourse.add(`${courierActor(record.riderId)}|${id}`);
+    }
+    const portant = new Set<string>();
+    for (const [orderId, fact] of Object.entries(this.custodyFacts)) {
+      if (fact.custodian?.startsWith('courier:') && !enCourse.has(`${fact.custodian}|${orderId}`)) portant.add(fact.custodian.slice('courier:'.length));
+    }
+    return portant;
+  }
+
   /** The dispatch board — queued tasks, the roster, live assignments. Reads
    * from the same snapshots the persistence layer uses; recomputes nothing.
    *
@@ -4926,12 +5155,13 @@ export class LogisticsDO {
       };
     });
     const carrying = this.ridersCarrying();
+    const portant = this.ridersPortantHorsCourse();
     const riders = this.registry
       .snapshot()
       .riders.map(([, record]) => ({
         ...record,
         shift: this.registry.shift(record.riderId),
-        assignable: this.registry.isAssignable(record.riderId) && !carrying.has(record.riderId),
+        assignable: this.registry.isAssignable(record.riderId) && !carrying.has(record.riderId) && !portant.has(record.riderId),
       }))
       .sort((a, b) => (a.riderId < b.riderId ? -1 : 1));
     const assignments = this.book
@@ -5035,7 +5265,12 @@ export class LogisticsDO {
        * one current stop, what the ledger places with him (as last heard),
        * and whether the desk authorized ending his service with it (SE3.2).
        */
-      manifest: this.manifestFor(riderId),
+      // The pickup check-up time is for the founder's board (D20 « console-
+      // surfaced only »): the rider's own read carries the minimum, without it.
+      manifest: (() => {
+        const m = this.manifestFor(riderId);
+        return { ...m, custodyReadings: m.custodyReadings.map(({ controleRamassage: _controle, ...lecture }) => lecture) };
+      })(),
       finDeServiceAutorisee: this.finDeServiceCouvre(riderId, this.manifestFor(riderId).custodyInventory) !== undefined,
       assignment:
         assignment === undefined

@@ -59,7 +59,7 @@ Every mock (Boutik+ handoff, Shop-Plus checkout/drop-code, eligibility consumer,
 |---|---|---|
 | **SE4.1 Hash-chained custody/evidence ledger** ⚠ | L | Append-only, tamper-evident; **one-current-custodian invariant at the store**. |
 | **SE4.2 Bounded pickup verification** ⚠ | L | Rider verifies **objective conformity only** (`PickupVerificationPolicy` versioned; order ref/identity/variant/colour/size-label/qty/damage/pieces/mfr-seal); **not authenticity/quality/hidden defects**; **dwell 2–4 min**; mismatch → **refuse custody, buyer refunded, no round-trip** (fund, `faultClass=seller`). **PackLab packs arrive kitting-sealed** — the kitting seal is treated as the external seal; broken/absent → refuse custody. **`HandlingClass` flag** (e.g. sharp-object) sets handling + safe at-door inspection; never a delivery ban. |
-| **SE4.3 Seal-after-verification custody** ⚠ | L | Rider applies/witnesses **custody seal → registers `custodySealId` + photos → custody begins**; single-use codes hashed; wrong package fails closed. **CI: custody only after verification + seal; buyerDropCode never in readiness evidence.** |
+| **SE4.3 Seal-after-verification custody** ⚠ | L | Rider applies/witnesses **custody seal → registers `custodySealId` (a package photo only when one of the pickup checks answers « non », founder 2026-08-10) → custody begins**; single-use codes hashed; wrong package fails closed. **CI: custody only after verification + seal; buyerDropCode never in readiness evidence.** |
 
 ### M5 — Doorstep payment + HandoffAuthorization + validation
 | **SE5.1 Delivery inspection + Option-B door payment** ⚠ | L | Buyer inspects (category matrix); **Option B: buyer pays product leg to aggregator merchant collection (never personal account) → authoritative provider confirmation**; insufficient-funds retry window → buyer-fault refusal + return-seal. Un refus valide à l'inspection porte le code `conformity_mismatch`. |
@@ -97,7 +97,7 @@ Device matrix (rider app offline through dead zones; app-kill mid-evidence/mid-d
 | Courier employment + insurance + accident response | M0/M7 · pilot | employee w/ full safety; *pending* |
 | Delivery fee table + zones + min-margin (`DeliveryFeeQuote`) | M1/M3 · pilot | high-floor zones; conservative capacity |
 | Dispatch hours + after-hours + SLA | M2 · pilot | staffed hours only |
-| Evidence bundle + validation owner + dispute hold by risk tier | M4/M5 | strongest bundle; longest safe hold |
+| Evidence bundle + validation owner + dispute hold by risk tier | M4/M5 | strongest bundle; longest safe hold *(Founder 2026-08-10: « for the door photo I want it gone » — no door photo is part of the bundle. Today every bundle bound to the ledger's chain and the parcel's seal is validated; the hold by risk tier stays open.)* |
 | Rider device + background-location + retention | M0 | minimal, on-shift only |
 | Motorcycle licensing/registration/permits | pilot (legal to operate) | do not operate until confirmed |
 

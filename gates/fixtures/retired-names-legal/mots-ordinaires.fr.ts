@@ -13,10 +13,27 @@ export const ordinaryFrench = [
   'Voilà ma boutique',
   'Personnaliser ma\u00a0boutique',
   'Je fais mon shopping au marché',
+  // The same words wrapped over two lines stay ordinary French.
+  `Personnaliser ma
+  boutique`,
+  'Personnaliser ma\nboutique',
+  `Je fais mon
+  shopping`,
+  'Personnaliser ma\tboutique',
+  'Personnaliser ma\u000aboutique',
+  // A label closed and continued on the next line.
+  'Personnaliser ma ' +
+    'boutique',
+  'Je fais mon ' +
+    'shopping',
 ];
 export const canonNameWithPossessive = [
   'Ouvrir mon Shop+',
+  `Ouvrir mon
+  Shop+`,
   'Mon Shop+ est prêt',
+  'Ouvrir mon ' +
+    'Shop+',
   'Boutik+ · Shop+ · Séra',
 ];
 export const otherNames = ['Ma Vitrine', 'Mon Cercle'];

@@ -19,7 +19,9 @@ import type { RouteManifest } from '@platform/contracts';
  *     rider's), and the one current stop is the head of the ordered stops;
  *   · the data model is batch-capable (arrays), while the pilot's single-job
  *     rule is enforced where it belongs — the assign door refuses a second
- *     live course;
+ *     live course, and a rider custody still places a package with when no
+ *     live course of his carries it (custody's word read fresh; silent, the
+ *     last word it gave stands);
  *   · « cancelled task can't leave custody inventory »: a course the desk
  *     took back or retired while the LEDGER still names this rider custodian
  *     stays in `custodyInventory` with no stop — the package is carried, the
@@ -64,20 +66,34 @@ export interface ManifestCourse {
   readonly enRetour?: readonly string[];
 }
 
+/** The pickup check-up time as custody said it: the accepted check's recorded
+ *  seconds and whether custody judged them within the target. */
+export interface ControleRamassage {
+  readonly dwellSec: number;
+  readonly withinTarget: boolean;
+}
+
 /** Custody's own answer for one order, as last heard, with when. */
 export interface CustodianFact {
   /** `courier:<riderId>` · `seller:<id>` · `customer` · null (chain open, nobody yet, or not open). */
   readonly custodian: string | null;
   readonly packageId: string | null;
   readonly asOf: string;
+  /** Custody's pickup check-up time with that answer; `null` while it said
+   *  none. Absent on a fact stored before custody said it, which reads `null`. */
+  readonly controleRamassage?: ControleRamassage | null;
 }
 
 export interface RiderManifestView extends RouteManifest {
   readonly stops: readonly ManifestStop[];
   /** SE-I03 — the ONE current stop: the head of `orderedStops`, or none. */
   readonly currentStop: ManifestStop | null;
-  /** Which courses were judged on a custody answer, and which on none. */
-  readonly custodyReadings: readonly { orderId: string; reading: 'coursier' | 'ailleurs' | 'inconnue'; asOf: string | null }[];
+  /** Which courses were judged on a custody answer, and which on none — with
+   *  the pickup check-up time custody gave with it (D20: recorded and
+   *  console-surfaced only). Absent while it gave none, as the board leaves
+   *  out every empty field: a reading with no check-up time keeps the shape
+   *  the recorded answers already hold. */
+  readonly custodyReadings: readonly { orderId: string; reading: 'coursier' | 'ailleurs' | 'inconnue'; asOf: string | null; controleRamassage?: ControleRamassage }[];
 }
 
 export const courierActor = (riderId: string): string => `courier:${riderId}`;
@@ -89,7 +105,7 @@ export function deriveManifest(
 ): RiderManifestView {
   const stops: ManifestStop[] = [];
   const inventory: string[] = [];
-  const readings: { orderId: string; reading: 'coursier' | 'ailleurs' | 'inconnue'; asOf: string | null }[] = [];
+  const readings: { orderId: string; reading: 'coursier' | 'ailleurs' | 'inconnue'; asOf: string | null; controleRamassage?: ControleRamassage }[] = [];
   let heldCount = 0;
   for (const course of courses) {
     const ordres = [course.orderId, ...(course.autres ?? [])];
@@ -101,6 +117,7 @@ export function deriveManifest(
         orderId,
         reading: fact === undefined ? 'inconnue' : held ? 'coursier' : 'ailleurs',
         asOf: fact?.asOf ?? null,
+        ...(fact?.controleRamassage ? { controleRamassage: fact.controleRamassage } : {}),
       });
       if (!held) continue;
       heldCount += 1;
