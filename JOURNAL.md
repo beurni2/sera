@@ -3,6 +3,18 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-04 · Batch 19 on Séra — fix merged, rider app published, custody re-released
+
+**Founder.** Card « Yes, merge and re-release » (15:40 UTC): merge the custody test fix, re-release custody with the same code, then the rider app publishes.
+
+**Merge.** PR #27 (ci 276 green) merged as `020eb13` (merge commit) at 15:57 UTC. On main: ci 277 green. expo-preview 192 green at 16:23 UTC: « publish allowed — 020eb13… is main's newest commit and ci is green on it », and the rider app update was published.
+
+**Custody re-released.** custody-deploy 40 from main, after his approval, green at 16:38 UTC: « release allowed — 020eb13… is main's newest commit, and ci passed on it », « PROVENANCE OK — live custody Worker is 020eb13… speaking canon 3.34.0 »; the delivery key left as it was. Logistics was not redeployed: its inputs did not change.
+
+**Live watch (run 8, dispatched on main).** custody live 020eb13 = main; logistics live 6575cc7, no difference from main in what it is built from. Both OK. Batch 19 is fully released on Séra.
+
+---
+
 ## 2026-12-04 · Batch 19 on Séra — DEPLOYED and MERGED; one custody test's time limit fixed before the rider app publishes
 
 **Founder.** « go and release it » (2026-12-04 04:33 UTC). Each deploy waited for his approval in the `production` environment.
