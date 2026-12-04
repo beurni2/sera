@@ -159,6 +159,14 @@ Real public money does not flow until **every** item is proven true:
 10. **Older supported mobile versions remain compatible.**
 11. **No unresolved severity-1 security issue exists** (security review passed; pen test scheduled/passed per E6).
 12. **No sandbox stand-in remains on the money route:** the sandbox tool that declares money received, and its key, are removed; a CI gate fails while either still sits beside a real provider.
+13. **Every carried item is proven true** (gathered on 2026-12-03 from the repositories' journals, where each was carried « to the Real-Money Gate »):
+    - payment messages are proven to come from the provider itself, not only by a shared key;
+    - a payment the provider first reports as taking nothing is never charged a second time;
+    - the door's « we could not check » state, when the provider is slow to answer, is designed and tested;
+    - the open forms (price quote, sign-up, gift lists) have limits on how often anyone can call them;
+    - a password change ends every other session, in every app that has passwords;
+    - Séra no longer accepts the sandbox payment sender;
+    - item 12's gate covers every repository that takes a payment message.
 
 ---
 

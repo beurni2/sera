@@ -17,7 +17,7 @@
 ## 1. Scope & boundaries
 - Shop+ MUST provide: reseller activation, opportunity discovery, commission-agreement acceptance, listing/markup, storefront, **deterministic** promotional composition, **signed** links/QR, **two-option buyer checkout (PWA)**, sales tracking, consented customer tools, **net** earnings views, reputation, support.
 - The MVP native app MUST be **reseller-first**; buyer pages/checkout/payment/tracking MUST be **lightweight web/PWA**, no install. **A buyer account is offered, never required** (founder ruling 2026-09-24): a boutique link opens on three doors — create an account, sign in, continue without one — and a buyer who continues without one buys exactly as before.
-- Shop+ MUST NOT expose a flat merged supplier-product marketplace; search MAY return **reseller stores with matching-item previews only**.
+- Shop+ MUST NOT expose a flat merged supplier-product marketplace; there is **no cross-reseller discovery**: a buyer reaches a store only through its signed link or QR (SP-I05, amended 2026-09-17).
 - Shop+ MUST NOT reveal supplier identity/pickup/base economics/contact beyond approved trust projections.
 - Shop+ MUST NOT hold funds, compute independent payouts, alter stock, create delivery evidence, or change locked attribution after confirmation.
 - Shop+ MUST provide, **behind the Cercle build gate (§12)**: the **Cercle** feature system (SP9) — one reseller-owned, consent-based member community per reseller; recipe campaigns funded from settled earnings allocated at the payment partner; verified-delivery social proof; single-level referrals.

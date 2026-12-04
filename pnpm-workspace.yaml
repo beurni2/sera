@@ -50,14 +50,12 @@ onlyBuiltDependencies:
 # covers. contracts, kernel-types, certification and ui-tokens move together
 # from c911164, as they rode it; i18n and recorded-answers keep theirs.
 # LIBRARY-WARNINGS (batch 19, founder's card 2026-12-03 « What runs on the
-# servers ») — the canon packages' zod is held at 4.6.7, the version canon
-# 3.34.0 declares, until the pin moves there. Scoped to the canon packages:
-# the build tools' own zod is out of this check's scope and keeps its version.
+# servers ») — re-pinned to canon 3.34.0 (sha 8e5b0fe): its packages declare
+# zod ^4.6.7, so the pin carries it and no zod hold is needed here. Every canon
+# package moves together, i18n and recorded-answers included. The build tools'
+# own zod is out of the library check's scope; pnpm picks it within their own
+# ranges (the EAS build-job tool's moved from 4.4.3 to 4.6.7 with this install).
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#fc6214dbab798174073e1e8ab3f9ab89c5ce3478&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#fc6214dbab798174073e1e8ab3f9ab89c5ce3478&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#fc6214dbab798174073e1e8ab3f9ab89c5ce3478&path:packages/ui-tokens"
-  "@platform/contracts>zod": "4.6.7"
-  "@platform/kernel-types>zod": "4.6.7"
-  "@platform/i18n>zod": "4.6.7"
-  "@platform/certification>zod": "4.6.7"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#8e5b0feac2c4f0902f2c660a265caae5552e9303&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#8e5b0feac2c4f0902f2c660a265caae5552e9303&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#8e5b0feac2c4f0902f2c660a265caae5552e9303&path:packages/ui-tokens"

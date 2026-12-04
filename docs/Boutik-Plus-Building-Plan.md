@@ -2,7 +2,7 @@
 ### Execution roadmap for the **`boutik-plus`** repo. Companion to the **Boutik+ Professional Build Specification (v3)** and the **Ecosystem Engineering Execution Contract**. The spec defines *what* must be true; this plan defines *how* and *in what order*, and *how each step is proven done*.
 **Status:** Execution baseline · **Version:** 3.0
 
-> **v3 alignment:** slices, DoD, and gates now encode the consolidated model — **canonical waterfall (5% seller fee), zero-deposit seller tiers, package-readiness gate, rider pickup verification + seal-after-verification custody, the capitalized Protection Fund, and settlement finality.**
+> **v3 alignment:** slices, DoD, and gates now encode the consolidated model — **canonical waterfall (5% seller fee, the target design; operating rate 0 since 2026-08-25), zero-deposit seller tiers, package-readiness gate, rider pickup verification + seal-after-verification custody, the capitalized Protection Fund, and settlement finality.**
 
 ---
 
@@ -64,10 +64,10 @@ Every mock (Séra handoff, Shop-Plus projection, provider) passes the **mock-cer
 ### M4 — Offer & commission (canonical waterfall) + supply projection
 | Slice | Size | DoD |
 |---|---|---|
-| **B4.1 Offer + commission (5.4 waterfall)** ⚠ | L | Seller sets **B + C**; sees **`sellerNet`** + receivable examples via the **reconciling waterfall (5% of B)**; floor block; **category floor ≥5,000**; versioned. **CI: reconciliation on every quote/offer preview.** |
+| **B4.1 Offer + commission (5.4 waterfall)** ⚠ | L | Seller sets **B + C**; sees **`sellerNet`** + receivable examples via the **reconciling waterfall (5% of B, the target design; operating rate 0 since 2026-08-25)**; floor block; **category floor ≥5,000**; versioned. **CI: reconciliation on every quote/offer preview.** |
 | **B4.2 Supply-to-reseller projection** ⚠ | M | Only approved active eligible; never contact/precise pickup/mutable amount; shape matches Shop+'s read. |
 
-**Decision:** platform-fee % is **set (5%)**; launch/prohibited categories + floor.
+**Decision:** platform-fee % is **set (5 %), operating at 0 since 2026-08-25 until the founder names a fee design**; launch/prohibited categories + floor.
 
 ### M5 — Inventory & stock truth
 | **B5.1 Atomic reservation (Durable Object)** ⚠ | L | Reserve/release atomic; no negative; concurrency test. |
