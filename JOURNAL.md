@@ -3,6 +3,31 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-04 · Batch 19 on Séra — DEPLOYED and MERGED; one custody test's time limit fixed before the rider app publishes
+
+**Founder.** « go and release it » (2026-12-04 04:33 UTC). Each deploy waited for his approval in the `production` environment.
+
+**Deployed from the branch at `6575cc7`** (PR #26, ci 273 green). custody-deploy 39 green at 14:47 UTC: « release allowed — 6575cc7… is the head of an open pull request into main, and ci passed on it », « PROVENANCE OK — live custody Worker is 6575cc7… speaking canon 3.34.0 »; the delivery key left as it was (input unticked). logistics-deploy 55 green at 14:51 UTC: health 200, live canon 3.34.0, release 6575cc7, « PROVENANCE OK — live logistics Worker is 6575cc7… speaking canon 3.34.0 ». The dispatch console has no deploy; its changes arrive with the merge.
+
+**Merge.** PR #26 merged as `a878c58` (merge commit; its tree is `6575cc7`'s). On main: ci 275 **red**, gates job, the « tests » gate only: in custody, « a riderId carrying control bytes is refused » stopped at vitest's default 5 s limit (« Test timed out in 5000ms »). The same test took 439 ms on the pull request's run and 378–491 ms on this machine; the other 11 tests of its file and 577 of 578 custody tests passed. Because ci was red, expo-preview 191 was skipped and the rider app was not published from `a878c58`.
+
+**Cause: the runner, not the service.** Every test in that file boots its own workerd and carried vitest's 5 s default, while most custody end-to-end files give each such test 60 s. On a busy runner one boot and its first calls took longer than 5 s.
+- *Proof.* With a 5.5 s stall put after the test's boot, the test fails with the same « Test timed out in 5000ms »; with the fix and the same stall it is green. The stall was removed afterwards.
+- *Fix (test only; no assertion, expectation or body changed).* Each of the file's 12 tests ends with `}, 60_000);`, and a three-line comment above `boot` says why (the limit only catches a hang, it checks no rule).
+
+**Evidence on this machine.** The file 12 / 12 green; the custody suite 54 files / 578 tests green; retired-names and secret-scan green. The custody typecheck does not cover test files, so it is no proof for this change.
+
+**The ONE fresh-context verifier pass** (given the rules, the diff, the cause and the definition of done; read-only) returned 0 blocker, 0 major, 0 minor, 2 notes. Handled once:
+- *(fixed)* the comment said « the other custody end-to-end files use » 60 s; not all do. It now says « most ».
+- *(journalled)* the typecheck claim is withdrawn as proof for a test file (above). The verifier also showed the limit is live: with a 300 ms global limit, all 12 tests of this file pass and a file without per-test limits fails.
+- *(journalled, older than this change)* a test that times out never reaches `mf.dispose()`, so its workerd keeps running until the run ends.
+
+**Still open (batch 20).** Twelve other custody end-to-end files still run their workerd tests on the 5 s default.
+
+**Release order from here.** Merge this fix after the founder's go. The live-watch counts every file under the custody service folder, tests included, so custody is redeployed from main after the merge (same code, new release stamp); main ci green then publishes the rider app. Logistics needs nothing: its inputs do not change.
+
+---
+
 ## 2026-12-04 · Batch 19 on Séra — canon 3.34.0 pinned, board green, release go · coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** « go and release it » (2026-12-04 04:33 UTC), on batch 19: the rule book first, then Séra; custody, then logistics, each waiting for his approval; the rider app after the merge.
