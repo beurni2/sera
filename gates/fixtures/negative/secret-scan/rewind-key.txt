@@ -1,0 +1,4 @@
+NEGATIVE FIXTURE (secret-scan) — a rewind key's value written into a file (a
+log, a note, a pasted command). Not a real key. The gate must refuse this file
+alone.
+RESTAURATION_CLE=Vb3Np8Kx2Qd7Rm5Tz9Wc

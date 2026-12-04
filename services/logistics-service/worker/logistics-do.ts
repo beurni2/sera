@@ -40,6 +40,7 @@ import {
 } from '../src/ready-queue.js';
 import { RescheduleBook, type RescheduleBookSnapshot } from '../src/reschedule.js';
 import { PREFIXE_RESTAURATION, repondreRestauration } from './restauration.js';
+import { CLE_REVEIL, PREFIXE_TROUVEUR, TRENTE_JOURS_MS, balayerAdresses, porteSesDonnees, prochainPassage, sansSesDonnees, trouveur } from './adresse-effacee.js';
 import { colisRegle, lireColis, memeColis, voyageurs, type ColisMembership, type Reglement } from '../src/colis.js';
 import {
   PRIVACY_NOTICE_VERSION,
@@ -303,7 +304,8 @@ export const SNAPSHOT_KEYS = [SNAP_QUEUE, SNAP_REGISTRY, SNAP_BOOK, SNAP_LEASE, 
  * Three small pointers find a record from an id that is not an order id.
  * Each is written ONCE, by the request that creates the id, so a close never
  * writes more than one record per order of its course: the largest batch is
- * the snapshots + the size alert + PACKAGE_ORDERS_MAX records, well inside
+ * the snapshots + the size alert + PACKAGE_ORDERS_MAX records + the finder of
+ * the one holding her place (persist) + the fleet's row and guard, well inside
  * the storage's 128 keys per write — one batch, never chunked, so the move
  * stays all-or-nothing.
  */
@@ -902,6 +904,8 @@ export class LogisticsDO {
   private reveilleAt: Record<string, number> = {};
   /** Records and pointers to store in the next persist batch (see COURSE_PREFIX). */
   private aEcrire: Record<string, unknown> = {};
+  /** The instant the 30-day sweep last set the alarm to (`CLE_REVEIL`, read at load). */
+  private reveilBalayage: number | null = null;
   private queue!: ReadyQueue;
   private reschedules!: RescheduleBook;
   private registry!: RiderRegistry;
@@ -1231,7 +1235,10 @@ export class LogisticsDO {
       book: this.book,
       reschedules: this.reschedules,
     });
+    this.reveilBalayage = (await this.state.storage.get<number>(CLE_REVEIL)) ?? null;
     this.loaded = true;
+    // Records stored before the 30-day rule are reached without waiting for other alarm work.
+    await this.armerBalayage();
   }
 
   private async persist(): Promise<void> {
@@ -1265,16 +1272,30 @@ export class LogisticsDO {
       // Same batch as the snapshots: the alert names exactly what was stored.
       values[ALERTE_STOCKAGE] = alertes;
     }
+    const lot: Record<string, unknown> = { ...values, ...this.aEcrire };
+    // ADRESSE-30-JOURS-1 — every course record is saved here, and saved under
+    // the 30-day rule: past its thirtieth day, without her place and voice;
+    // before it, with what finds it then. A copy held in memory since a
+    // refused save can never put back what the sweep took out.
+    for (const [cle, valeur] of Object.entries(this.aEcrire)) {
+      if (!cle.startsWith(COURSE_PREFIX) || !porteSesDonnees(valeur as CourseArchive)) continue;
+      const fiche = valeur as CourseArchive;
+      const orderId = cle.slice(COURSE_PREFIX.length);
+      if (Date.parse(fiche.closedAt) + TRENTE_JOURS_MS <= Date.now()) lot[cle] = sansSesDonnees(fiche);
+      else lot[trouveur(fiche.closedAt, orderId)] = orderId;
+    }
     try {
-      await this.state.storage.put({ ...values, ...this.aEcrire });
+      await this.state.storage.put(lot);
     } catch {
       throw new SauvegardeRefusee();
     }
+    const trouveurEcrit = Object.keys(lot).some((k) => k.startsWith(PREFIXE_TROUVEUR));
     // Cleared only once stored: a refused batch keeps its records with the
     // memory they belong to, so a request resuming after the refusal can
     // never store a course's move without the course's record. The reload
     // that drops that memory drops them too (ensureLoaded).
     this.aEcrire = {};
+    if (trouveurEcrit) await this.armerBalayage();
   }
 
   /** A closed course's record, by order id (an article's points to its package's first order). */
@@ -2090,7 +2111,7 @@ export class LogisticsDO {
    *  house recovery law (a redelivered act revives a stranded wire). */
   private async reviveCustodyProduce(): Promise<void> {
     if (!Object.values(this.custodyOutbox).some((r) => r.phase !== 'done')) return;
-    if ((await this.state.storage.getAlarm()) !== null) return;
+    if (this.horsBalayage(await this.state.storage.getAlarm()) !== null) return;
     await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
   }
 
@@ -2111,7 +2132,7 @@ export class LogisticsDO {
       return row !== undefined && row.phase !== 'done' && (this.reveilleAt[orderId] ?? 0) + 60_000 < nowMs;
     });
     if (dus.length === 0) return;
-    const reserve = await this.state.storage.getAlarm();
+    const reserve = this.horsBalayage(await this.state.storage.getAlarm());
     if (reserve !== null && reserve <= nowMs + 60_000) return;
     for (const [orderId, row] of Object.entries(this.custodyOutbox)) if (row.phase !== 'done') this.reveilleAt[orderId] = nowMs;
     await this.state.storage.setAlarm(nowMs).catch((e) => this.rearmeEchoue(e));
@@ -2153,6 +2174,55 @@ export class LogisticsDO {
     return swept;
   }
 
+  /**
+   * ═══ ADRESSE-30-JOURS-1 — THE 30-DAY SWEEP SHARES THE ALARM, NEVER ITS PACE ═══
+   *
+   * The sweep runs at the end of every alarm run, after the roads into
+   * custody, and sets the alarm only for itself: when the slot is empty or
+   * holds its own wake, and when no row those roads would try is waiting —
+   * so it never moves their next try, nor adds one. While their work is
+   * pending the sweep rides their runs.
+   */
+  private essaisEnAttente(): boolean {
+    if (this.env.CUSTODY === undefined || (this.env.SERA_PRODUCE_SECRET ?? '') === '') return false;
+    return (
+      Object.values(this.custodyOutbox).some((r) => r.phase !== 'done' && r.supplierRef !== undefined) ||
+      Object.values(this.retours).some((r) => r.armPhase !== 'done')
+    );
+  }
+
+  /** The alarm as the other work reads it: the sweep's own wake is no alarm of theirs. */
+  private horsBalayage(alarme: number | null): number | null {
+    return alarme !== null && alarme === this.reveilBalayage ? null : alarme;
+  }
+
+  /** Set the sweep's wake when it has work and the slot is its to set (see above). */
+  private async armerBalayage(): Promise<void> {
+    try {
+      if (this.essaisEnAttente()) return;
+      const alarme = await this.state.storage.getAlarm();
+      if (this.horsBalayage(alarme) !== null) return;
+      const prochain = await prochainPassage(this.state.storage, COURSE_PREFIX, Date.now());
+      if (prochain === null || prochain === alarme) return;
+      await this.state.storage.put(CLE_REVEIL, prochain);
+      this.reveilBalayage = prochain;
+      await this.state.storage.setAlarm(prochain).catch((e) => this.rearmeEchoue(e));
+    } catch (e) {
+      this.rearmeEchoue(e);
+    }
+  }
+
+  /** One run's erase. A refused write is said once and left for a later run: nothing is half-written, nothing re-arms for it. */
+  private async balayerAdresses(): Promise<boolean> {
+    try {
+      await balayerAdresses(this.state.storage, COURSE_PREFIX, Date.now());
+      return true;
+    } catch (e) {
+      journalService().error('course_erase_failed', { error: nomErreur(e) });
+      return false;
+    }
+  }
+
   async alarm(): Promise<void> {
     await this.ensureLoaded();
     const producePending = await this.flushCustodyProduce();
@@ -2167,6 +2237,7 @@ export class LogisticsDO {
       const at = Date.now() + backoffMs;
       await this.state.storage.setAlarm(deja === null ? at : Math.min(deja, at)).catch((e) => this.rearmeEchoue(e));
     }
+    if (await this.balayerAdresses()) await this.armerBalayage();
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -2441,17 +2512,20 @@ export class LogisticsDO {
       ]);
       // Additive, and only when there is something to say: a board with no
       // locked code and every word fresh keeps the exact form other apps'
-      // walks already copy.
-      return Response.json({
-        ok: true,
-        board: {
-          ...this.board(),
-          ...(codesBloques.length > 0 ? { codesBloques } : {}),
-          ...(verrousBloques.length > 0 ? { verrousBloques } : {}),
-          ...(codesBloquesPartiel ? { codesBloquesPartiel } : {}),
-          ...(gardiensPartiel ? { gardiensPartiel } : {}),
+      // walks already copy. Never kept by the browser: it carries her place.
+      return Response.json(
+        {
+          ok: true,
+          board: {
+            ...this.board(),
+            ...(codesBloques.length > 0 ? { codesBloques } : {}),
+            ...(verrousBloques.length > 0 ? { verrousBloques } : {}),
+            ...(codesBloquesPartiel ? { codesBloquesPartiel } : {}),
+            ...(gardiensPartiel ? { gardiensPartiel } : {}),
+          },
         },
-      });
+        { headers: { 'Cache-Control': 'private, no-store' } },
+      );
     }
     // The size watch's record, read-only (see SIZE_WATCH_BYTES).
     if (request.method === 'GET' && pathname === '/ops/stockage') {
@@ -3927,7 +4001,7 @@ export class LogisticsDO {
         // founder still decides the rest.
         if (this.horsDuSac(active).length === 0) this.reschedules.forgetOrder(active.orderId);
         await this.state.storage.put(SNAP_RETOURS, this.retours);
-        if ((await this.state.storage.getAlarm()) === null) {
+        if (this.horsBalayage(await this.state.storage.getAlarm()) === null) {
           await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
         }
         return Response.json({ ok: true, status: 'retour_complete' });
@@ -3948,7 +4022,7 @@ export class LogisticsDO {
       // the founder's decision (founder ruling 2026-12-01).
       if (this.horsDuSac(active).length === 0) this.reschedules.forgetOrder(active.orderId);
       await this.state.storage.put(SNAP_RETOURS, this.retours);
-      if ((await this.state.storage.getAlarm()) === null) {
+      if (this.horsBalayage(await this.state.storage.getAlarm()) === null) {
         await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
       }
       return Response.json({ ok: true, status: 'retour_ouvert' });
@@ -4580,7 +4654,8 @@ export class LogisticsDO {
         // …and a pending exception the fresh word no longer covers is dropped
         // here, on his own read — never a standing permission.
         if (this.pruneFinDeService(riderId)) await this.state.storage.put(SNAP_FIN_DE_SERVICE, this.finDeService);
-        return Response.json({ ok: true, rider: this.riderView(riderId) });
+        // Never kept by the phone: his accepted course carries her place and voice note.
+        return Response.json({ ok: true, rider: this.riderView(riderId) }, { headers: { 'Cache-Control': 'private, no-store' } });
       }
       /**
        * The buyer's voice note, for HER accepted rider only (Séra Build Spec

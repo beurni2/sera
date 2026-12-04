@@ -34,6 +34,22 @@
  * · THE QUALITY IS ANDROID'S TOO (`ImageManipulatorModule.kt` l.116):
  *   `(compress * 100).toInt()`, and only a quality with a measured cell may be
  *   asked for — any other THROWS, so a drifted quality list cannot pass.
+ * · THE CONTAINER IS ARMED, NEVER GUESSED (`conteneur`). Unarmed, a save is the
+ *   bare frame above. Armed `'telephone'`, the SAME priced picture comes back
+ *   wrapped the way a phone's camera stack writes a JPEG: APP0 (JFIF), APP1
+ *   (Exif, whose IFD0 points to a GPS IFD), APP2 (an ICC profile header),
+ *   APP13 (IPTC in a Photoshop 3.0 resource) and a COM before the frame; the
+ *   frame PROGRESSIVE (SOF2, two scans) with an APP1 (XMP) and a COM between
+ *   its scans; and bytes after EOI. Armed `'illisible'`, the save is one no
+ *   walk can finish: the picture's scans, then an APP1 (Exif) whose declared
+ *   length runs past the last byte, and no EOI — a save cut short. Every value in them is a zero or a test string — the GPS
+ *   block holds 0° 0′ 0″ only, never a place — and they claim nothing about
+ *   any one phone's layout, only that these segments, in these positions, are
+ *   what a phone's file can carry. `test/manipulator-conteneurs.test.ts`
+ *   certifies each container carries what it claims.
+ * · THE PRICE IS THE PICTURE'S, NOT THE CONTAINER'S: the measured bound below
+ *   is the length of the picture alone (what `imagesManipulateur()` hands
+ *   back, SOI to EOI); the container's segments come on top of it.
  *
  * ═══ THE BOUND — bits per pixel, by long edge and quality ═══
  * (length = ⌈width × height × bpp × densite / 8⌉)
@@ -147,13 +163,18 @@ type Entree =
   | readonly ['release', number, number]
   | readonly ['release-context', number];
 
+/** How a save comes back around its picture: bare (unarmed), as a phone writes it, or unwalkable. */
+export type Conteneur = 'nu' | 'telephone' | 'illisible';
+
 let arme: {
   readonly source: { readonly width: number; readonly height: number };
   readonly densite: number;
   readonly renduRefuse: number | null;
+  readonly conteneur: Conteneur;
 } | null = null;
 let journal: Entree[] = [];
 let sauvegardes: Uint8Array[] = [];
+let images: Uint8Array[] = [];
 let numero = 0;
 let contextes = 0;
 let rendus = 0;
@@ -169,13 +190,15 @@ export function armerManipulateur(
     readonly source: { readonly width: number; readonly height: number };
     readonly densite?: number;
     readonly renduRefuse?: number;
+    readonly conteneur?: Conteneur;
   } | null,
 ): void {
   const densite = options?.densite ?? 1;
   if (!(densite >= 1)) throw new Error(`densite ${densite} < 1 would be kinder than the measured encoder`);
-  arme = options === null ? null : { source: options.source, densite, renduRefuse: options.renduRefuse ?? null };
+  arme = options === null ? null : { source: options.source, densite, renduRefuse: options.renduRefuse ?? null, conteneur: options.conteneur ?? 'nu' };
   journal = [];
   sauvegardes = [];
+  images = [];
   numero = 0;
   contextes = 0;
   rendus = 0;
@@ -189,6 +212,90 @@ export function journalManipulateur(): readonly Entree[] {
 /** Every save's bytes, in the order they were made. */
 export function sauvegardesManipulateur(): readonly Uint8Array[] {
   return sauvegardes;
+}
+
+/** Every save's PICTURE alone (SOI to EOI, no container segment), in the order they were made. */
+export function imagesManipulateur(): readonly Uint8Array[] {
+  return images;
+}
+
+const ascii = (t: string): number[] => [...Buffer.from(t, 'latin1')];
+const segment = (marker: number, body: readonly number[]): number[] => [0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 0xff, ...body];
+const le16 = (n: number): number[] => [n & 0xff, (n >> 8) & 0xff];
+const le32 = (n: number): number[] => [n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff, (n >>> 24) & 0xff];
+
+/**
+ * An Exif APP1 body: `Exif\0\0`, a little-endian TIFF header, IFD0 with one
+ * entry (GPSInfo, 0x8825) pointing at a GPS IFD of four entries — latitude
+ * and longitude, each « N »/« E » and three RATIONALs, every one 0/1.
+ */
+function exifAvecGps(): number[] {
+  const ifd0 = 8;
+  const gps = ifd0 + 2 + 12 + 4; // 26
+  const rationnels = gps + 2 + 4 * 12 + 4; // 80
+  const entree = (tag: number, type: number, count: number, value: readonly number[]): number[] => [...le16(tag), ...le16(type), ...le32(count), ...value];
+  const tiff = [
+    0x49, 0x49, 0x2a, 0x00, ...le32(ifd0),
+    ...le16(1), ...entree(0x8825, 4, 1, le32(gps)), ...le32(0),
+    ...le16(4),
+    ...entree(0x0001, 2, 2, [0x4e, 0, 0, 0]),
+    ...entree(0x0002, 5, 3, le32(rationnels)),
+    ...entree(0x0003, 2, 2, [0x45, 0, 0, 0]),
+    ...entree(0x0004, 5, 3, le32(rationnels + 24)),
+    ...le32(0),
+    ...Array.from({ length: 6 }, () => [...le32(0), ...le32(1)]).flat(),
+  ];
+  return [...ascii('Exif\0\0'), ...tiff];
+}
+
+/** The priced picture, progressive: SOI · DQT · SOF2 · DHT · SOS (DC) · data · DHT · SOS (AC) · data · EOI, `total` bytes. */
+function progressifDeTaille(width: number, height: number, total: number): { readonly avant: number[]; readonly scan1: Uint8Array; readonly scan2: Uint8Array } {
+  const avant = [
+    0xff, 0xd8,
+    ...segment(0xdb, [0x00, ...Array.from({ length: 64 }, (_, i) => (i % 16) + 1)]),
+    ...segment(0xc2, [8, height >> 8, height & 0xff, width >> 8, width & 0xff, 1, 1, 0x11, 0]),
+    ...segment(0xc4, [0x00, ...Array.from({ length: 16 }, () => 0), 0x05]),
+  ];
+  const sos1 = segment(0xda, [1, 1, 0, 0, 0, 0]);
+  const dht2 = segment(0xc4, [0x10, ...Array.from({ length: 16 }, () => 0), 0x05]);
+  const sos2 = segment(0xda, [1, 1, 0, 1, 63, 0]);
+  const donnees = total - avant.length - sos1.length - dht2.length - sos2.length - 2;
+  if (donnees < 2) throw new Error(`a ${total}-byte progressive JPEG cannot hold its own header`);
+  const d1 = Math.floor(donnees / 2);
+  // Never 0xFF in the data: no marker hides in the filler.
+  const scan1 = new Uint8Array([...sos1, ...new Array<number>(d1).fill(0x12)]);
+  const scan2 = new Uint8Array([...dht2, ...sos2, ...new Array<number>(donnees - d1).fill(0x12), 0xff, 0xd9]);
+  return { avant, scan1, scan2 };
+}
+
+/** A save as `conteneur` says, around a picture of `total` bytes: the file, and the picture alone. */
+export function jpegEnConteneur(width: number, height: number, total: number, conteneur: Conteneur): { readonly fichier: Uint8Array; readonly image: Uint8Array } {
+  if (conteneur === 'nu') {
+    const nu = jpegDeTaille(width, height, total);
+    return { fichier: nu, image: nu };
+  }
+  const { avant, scan1, scan2 } = progressifDeTaille(width, height, total);
+  const image = new Uint8Array([...avant, ...scan1, ...scan2]);
+  const jfif = segment(0xe0, [...ascii('JFIF\0'), 1, 1, 0, 0, 1, 0, 1, 0, 0]);
+  if (conteneur === 'illisible') {
+    // The save ends inside an Exif APP1 written after the last scan: its
+    // declared length runs 64 bytes past the last byte, and no EOI follows.
+    const corps = ascii('Exif\0\0');
+    const declare = 2 + corps.length + 64;
+    const app1 = [0xff, 0xe1, declare >> 8, declare & 0xff, ...corps];
+    return { fichier: new Uint8Array([0xff, 0xd8, ...jfif, ...avant.slice(2), ...scan1, ...scan2.subarray(0, scan2.length - 2), ...app1]), image };
+  }
+  const icc = segment(0xe2, [...ascii('ICC_PROFILE\0'), 1, 1, ...Array.from({ length: 36 }, () => 0), ...ascii('acsp'), ...Array.from({ length: 88 }, () => 0)]);
+  const iptc = [0x1c, 0x02, 0x05, 0x00, 0x05, ...ascii('essai')];
+  const app13 = segment(0xed, [...ascii('Photoshop 3.0\0'), ...ascii('8BIM'), 0x04, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, iptc.length, ...iptc, ...(iptc.length % 2 === 1 ? [0] : [])]);
+  const com = segment(0xfe, ascii('commentaire-essai'));
+  const xmp = segment(0xe1, [...ascii('http://ns.adobe.com/xap/1.0/\0'), ...ascii('<x:xmpmeta xmlns:x="adobe:ns:meta/" exif:GPSLatitude="0,0.0N" exif:GPSLongitude="0,0.0E"/>')]);
+  const apresFin = ascii('octets-apres-fin-essai');
+  const fichier = new Uint8Array([
+    0xff, 0xd8, ...jfif, ...segment(0xe1, exifAvecGps()), ...icc, ...app13, ...com,
+    ...avant.slice(2), ...scan1, ...xmp, ...segment(0xfe, ascii('entre-deux-passes')), ...scan2, ...apresFin,
+  ]);
+  return { fichier, image };
 }
 
 class ImageRefDouble {
@@ -212,9 +319,10 @@ class ImageRefDouble {
     // not land on a measured quality is a quality nobody measured.
     const qualite = Math.trunc(compress * 100);
     if (qualite / 100 !== compress) throw new Error(`compress ${compress} reaches the encoder as ${qualite} — not a measured quality`);
-    const octets = jpegDeTaille(this.width, this.height, octetsBornes(this.width, this.height, compress, arme!.densite));
+    const { fichier: octets, image } = jpegEnConteneur(this.width, this.height, octetsBornes(this.width, this.height, compress, arme!.densite), arme!.conteneur);
     journal.push(['save', this.width, this.height, compress, octets.byteLength]);
     sauvegardes.push(octets);
+    images.push(image);
     numero += 1;
     return {
       uri: `file:///data/user/0/cache/ImageManipulator/save-${numero}.jpg`,

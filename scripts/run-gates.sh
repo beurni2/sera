@@ -267,6 +267,30 @@ capture no-expo-token-leak-positive pass node scripts/gates/no-expo-token-leak.m
 log "gate: no-expo-token-leak — NEGATIVE FIXTURE (committed token literal, must fail)"
 capture no-expo-token-leak-negative fail node scripts/gates/no-expo-token-leak.mjs gates/fixtures/negative/no-expo-token-leak
 
+# ═══ SECRET SCAN — every tracked text file and zip member, the rewind key's name included ═══
+log "gate: secret-scan — every tracked text file and zip member (must pass)"
+capture secret-scan-positive pass node scripts/gates/secret-scan.mjs
+
+log "gate: secret-scan — POSITIVE FIXTURE (names, references and placeholders only, must pass)"
+capture secret-scan-legal pass node scripts/gates/secret-scan.mjs gates/fixtures/secret-scan-legal
+
+for fx in gates/fixtures/negative/secret-scan/*; do
+  n="$(basename "$fx")"
+  log "gate: secret-scan — NEGATIVE FIXTURE ALONE ($n, must fail)"
+  capture "secret-scan-negative-$n" fail node scripts/gates/secret-scan.mjs "$fx"
+done
+
+# A GitHub token and a private-key block are never committed, not even as
+# fixtures (GitHub's own push protection reads them): they are written at run
+# time from split literals, scanned alone, and deleted.
+SECRET_TMP="$(mktemp -d)"
+node -e 'const fs=require("fs");const d=process.argv[1];fs.writeFileSync(d+"/notes.md","token: gh"+"p_"+"A1b2C3d4E5".repeat(4)+"\n");fs.writeFileSync(d+"/deploy.pem","-----BEGIN "+"RSA PRIVATE KEY-----\nMIIB\n-----END "+"RSA PRIVATE KEY-----\n");' "$SECRET_TMP"
+log "gate: secret-scan — NEGATIVE (a GitHub token, written at run time, must fail)"
+capture secret-scan-negative-github-token fail node scripts/gates/secret-scan.mjs "$SECRET_TMP/notes.md"
+log "gate: secret-scan — NEGATIVE (a private-key block, written at run time, must fail)"
+capture secret-scan-negative-private-key fail node scripts/gates/secret-scan.mjs "$SECRET_TMP/deploy.pem"
+rm -rf "$SECRET_TMP"
+
 log "gate: no-ssh-lockfile-urls — the root lockfile carries only https git URLs (must pass)"
 capture no-ssh-lockfile-urls-positive pass node scripts/gates/no-ssh-lockfile-urls.mjs
 

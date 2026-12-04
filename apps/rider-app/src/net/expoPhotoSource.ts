@@ -1,4 +1,5 @@
 import { bytesFromBase64, type PhotoSource } from './evidence-capture';
+import { assertExifFree, stripJpegMetadata } from './jpeg-metadata';
 import { EVIDENCE_MAX_EDGE, resizeForEvidence, saveWithinEvidenceBudget } from './photo-bounds';
 
 /**
@@ -114,7 +115,7 @@ export const expoPhotoSource: PhotoSource = {
     // the legibility floor it leaves anyway (`saveWithinEvidenceBudget`).
     let current = rendered;
     try {
-      return await saveWithinEvidenceBudget(
+      const bytes = await saveWithinEvidenceBudget(
         rendered,
         async (image, compress) => {
           const saved = await image.saveAsync({
@@ -132,7 +133,12 @@ export const expoPhotoSource: PhotoSource = {
 
           const encoded = saved.base64;
           if (typeof encoded !== 'string' || encoded === '') return null;
-          return bytesFromBase64(encoded);
+          const decoded = bytesFromBase64(encoded);
+          // Only the picture leaves the phone: what the encoder wrote around
+          // it (Exif and its GPS, XMP, IPTC, ICC, comments, bytes after the
+          // end) is dropped here, before the budget, the upload and the hash
+          // see it (`jpeg-metadata.ts`). A save it cannot read throws.
+          return decoded === null ? null : stripJpegMetadata(decoded);
         },
         async (image, step) => {
           // From the image already rendered, never the camera's original again.
@@ -150,6 +156,9 @@ export const expoPhotoSource: PhotoSource = {
           return smaller;
         },
       );
+      // Checked on the very bytes this returns, whichever save the ladder kept.
+      if (bytes !== null) assertExifFree(bytes);
+      return bytes;
     } finally {
       current.release();
     }

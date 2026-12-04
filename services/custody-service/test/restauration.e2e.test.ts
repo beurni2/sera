@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -44,6 +45,8 @@ const REFUS = { error: 'unauthorized' };
 const INTROUVABLE = { ok: false, reason: 'not_found' };
 const JOUR = 24 * 60 * 60 * 1000;
 const SERVICE = 'custody-service';
+/** The object's fingerprint, as the door must give it: SHA-256 of `<classe>:<nom>` in UTF-8, lowercase hex. */
+const empreinte = (classe: string, nom: string): string => createHash('sha256').update(`${classe}:${nom}`, 'utf8').digest('hex');
 
 const O = 'ord-restauration-custody';
 const PKG = `pkg-${O}`;
@@ -204,7 +207,7 @@ describe('the key — one value, for one run; unset, it opens nothing', () => {
     const refuse = await porte(w, jumeau, { classe: 'CUSTODY', nom: O, action: 'regarder' });
     expect(refuse.status).toBe(401);
     expect(refuse.json).toEqual(REFUS);
-    expect(await porte(w, CLE, { classe: 'CUSTODY', nom: O, action: 'regarder' })).toEqual({ status: 200, json: { ok: true, maintenant: ZERO } });
+    expect(await porte(w, CLE, { classe: 'CUSTODY', nom: O, action: 'regarder' })).toEqual({ status: 200, json: { ok: true, maintenant: ZERO, empreinte: empreinte('CUSTODY', O) } });
   }, 60_000);
 
   it('only POST: a GET with the key is not the door', async () => {
@@ -270,7 +273,7 @@ describe('every field is checked before any object is touched', () => {
   }, 60_000);
 
   it('a name of exactly 200 characters is a name', async () => {
-    expect(await porte(m, CLE, { ...base, nom: 'n'.repeat(200) })).toEqual({ status: 200, json: { ok: true, maintenant: ZERO } });
+    expect(await porte(m, CLE, { ...base, nom: 'n'.repeat(200) })).toEqual({ status: 200, json: { ok: true, maintenant: ZERO, empreinte: empreinte('CUSTODY', 'n'.repeat(200)) } });
   }, 60_000);
 
   it('none of the refused bodies reached an object: the custody file and the claim are as they were (asked of the ledger)', async () => {
@@ -287,7 +290,7 @@ describe('the door reaches the real object and its real storage API (call sites,
     expect(CLASSES_RESTAURATION.length).toBeGreaterThan(0);
     for (const classe of CLASSES_RESTAURATION) {
       // A name never looked at: the file above has been looked at by every count before this.
-      expect(await porte(m, CLE, { classe, nom: `${O}-neuf`, action: 'regarder' }), classe).toEqual({ status: 200, json: { ok: true, maintenant: ZERO } });
+      expect(await porte(m, CLE, { classe, nom: `${O}-neuf`, action: 'regarder' }), classe).toEqual({ status: 200, json: { ok: true, maintenant: ZERO, empreinte: empreinte(classe, `${O}-neuf`) } });
     }
   }, 60_000);
 
@@ -307,13 +310,13 @@ describe('the door reaches the real object and its real storage API (call sites,
 
   it('redemarrer → 202, and the custody file is still there afterwards — asked of the ledger', async () => {
     const vu = await compte(m);
-    expect(await porte(m, CLE, { classe: 'CUSTODY', nom: O, action: 'redemarrer' })).toEqual({ status: 202, json: { ok: true, redemarre: true } });
+    expect(await porte(m, CLE, { classe: 'CUSTODY', nom: O, action: 'redemarrer' })).toEqual({ status: 202, json: { ok: true, redemarre: true, empreinte: empreinte('CUSTODY', O) } });
     const apres = await dossier(m);
     expect(apres).toEqual(avant);
     expect(apres[1]!.json).toMatchObject({ headMatches: true });
     // The object started again and answers its door. Every inside look moves miniflare's bookmark by one and the
     // restart does not move it, so the first look after the restart reads exactly the next value.
-    expect(await porte(m, CLE, { classe: 'CUSTODY', nom: O, action: 'regarder' })).toEqual({ status: 200, json: { ok: true, maintenant: marque(vu + 1) } });
+    expect(await porte(m, CLE, { classe: 'CUSTODY', nom: O, action: 'regarder' })).toEqual({ status: 200, json: { ok: true, maintenant: marque(vu + 1), empreinte: empreinte('CUSTODY', O) } });
   }, 60_000);
 
   it('the package claim object carries the same check, on the object itself: zero bookmark, 501, and a restart that keeps its claim', async () => {
@@ -394,7 +397,7 @@ describe('the door\'s list is exactly the stored classes, less the one named exc
   });
 });
 
-describe('the log names the route, the class, the act and the status — never the name, never the key', () => {
+describe('the log names the route, the class, the act, the fingerprint and the status — never the name, never the key', () => {
   // In the order shape Shop+ mints, the one shape the custody line would name: the door must still not.
   const NOM = 'ord-quote-0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
   const journal: string[] = [];
@@ -432,11 +435,11 @@ describe('the log names the route, the class, the act and the status — never t
     ...extra,
   });
 
-  it('one line per call: the act and its class once the body is good, nothing a refused caller chose', async () => {
+  it('one line per call: the act, its class and the fingerprint once the body is good, nothing a refused caller chose', async () => {
     const appels: [string, string | null, Json, number, string, Json][] = [
-      ['corr-rst-regarder', CLE, { classe: 'CUSTODY', nom: NOM, action: 'regarder' }, 200, 'info', { classe: 'CUSTODY', action: 'regarder' }],
-      ['corr-rst-restaurer', CLE, { classe: 'CUSTODY', nom: NOM, action: 'restaurer', marque: MARQUE }, 501, 'error', { classe: 'CUSTODY', action: 'restaurer' }],
-      ['corr-rst-redemarrer', CLE, { classe: 'CUSTODY', nom: NOM, action: 'redemarrer' }, 202, 'info', { classe: 'CUSTODY', action: 'redemarrer' }],
+      ['corr-rst-regarder', CLE, { classe: 'CUSTODY', nom: NOM, action: 'regarder' }, 200, 'info', { classe: 'CUSTODY', action: 'regarder', empreinte: empreinte('CUSTODY', NOM) }],
+      ['corr-rst-restaurer', CLE, { classe: 'CUSTODY', nom: NOM, action: 'restaurer', marque: MARQUE }, 501, 'error', { classe: 'CUSTODY', action: 'restaurer', empreinte: empreinte('CUSTODY', NOM) }],
+      ['corr-rst-redemarrer', CLE, { classe: 'CUSTODY', nom: NOM, action: 'redemarrer' }, 202, 'info', { classe: 'CUSTODY', action: 'redemarrer', empreinte: empreinte('CUSTODY', NOM) }],
       ['corr-rst-refuse', CLE, { classe: 'PACKAGE_CLAIM', nom: NOM, action: 'regarder' }, 400, 'info', {}],
       ['corr-rst-cle', 'test-autre-valeur-restauration', { classe: 'CUSTODY', nom: NOM, action: 'regarder' }, 401, 'warn', {}],
     ];
