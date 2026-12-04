@@ -3,6 +3,25 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-04 · Batch 18 on Séra (RESTAURATION-TRACE-1 + ADRESSE-30-JOURS-1 + canon 3.33.0) — DEPLOYED and MERGED
+
+**Founder.** « Go for batch 18 » (2026-12-03 23:12 UTC) on the batch 18 report: push, open the pull requests and release in order, each deploy waiting for his approval in the `production` environment. He approved both deploys.
+
+**Canon first.** platform-contracts PR #12 merged as `132e9e3` (merge commit, so the pinned `fc6214d` stays on its main).
+
+**Deployed from the pull request head `beb8911`** (its ci green):
+- logistics-deploy 54 (id 47227909763) green at 00:26 UTC: « PROVENANCE OK — live logistics Worker is beb89112fd8b1d72306a5fa53ba86aaeedc12262 speaking canon 3.33.0. », « RESTAURATION_CLE: not on logistics-service ».
+- custody-deploy 38 (id 47227913754, the delivery key left as it was) green at 00:26 UTC: « release allowed — beb89112fd8b1d72306a5fa53ba86aaeedc12262 is the head of an open pull request into main, and ci passed on it (newest run green) », « PROVENANCE OK — live custody Worker is beb89112fd8b1d72306a5fa53ba86aaeedc12262 speaking canon 3.33.0. », « RESTAURATION_CLE: not on custody-service ».
+- Before, logistics was live at `c38d969` and custody at `57234d6`.
+
+**Merge.** PR #25 merged as `2c5acf7` (merge commit) at 00:27 UTC, after both services were live. Main's ci 272 green on its first attempt; expo-preview 189 green on `2c5acf7` (the rider app, with the stall photo stripped of camera data). Boutik+'s photo-and-sound service went live first (00:23 UTC), Shop+'s shop service after (00:28 UTC).
+
+**Not checked.** The live services were not called from here; each deploy's own health poll and provenance line is the evidence above.
+
+**Still open.** As named in the slice entry below.
+
+---
+
 ## 2026-12-03 · RESTAURATION-TRACE-1 + ADRESSE-30-JOURS-1 + canon 3.33.0 — a rewind leaves a trace, and a buyer's exact place and voice note leave Séra's records 30 days after her course ends · lanes S36, S37 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** Batch 18 « You can start building the next batch » (2026-12-03 08:10 UTC). His card « 30 days after it ends » (08:15 UTC): a buyer's phone, map pin, landmark and voice note are erased everywhere 30 days after delivery or a closed refund; amounts and order history stay for the books; an open refund keeps them until it closes. His « Ok » on the rule-book items (12:06 UTC) gave canon 3.33.0. This work stays on this machine until he answers the batch report.
