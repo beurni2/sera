@@ -3,6 +3,20 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-04 · Batch 19 on Séra — canon 3.34.0 pinned, board green, release go · coordinator · on the branch, NOT merged, NOT deployed
+
+**Founder.** « go and release it » (2026-12-04 04:33 UTC), on batch 19: the rule book first, then Séra; custody, then logistics, each waiting for his approval; the rider app after the merge.
+
+**What changed since the batch was reported.**
+- Main `2c5acf7` and batch 18's release journal are merged in (`793d711`).
+- Canon pin: every canon package (contracts, kernel-types, certification, ui-tokens, recorded-answers and i18n) moves to canon 3.34.0, `8e5b0fe`, which is on canon main through platform-contracts #13 (`12ef54d`, ci 195 green). The twelve docs are copied from that commit and match its manifest. Canon 3.34.0 declares zod ^4.6.7 in its own packages, so the four zod holds in the workspace file are removed. In the lock, the EAS build tool's zod moved from 4.4.3 to 4.6.7 within its own range; another build tool keeps 4.4.3. Both are outside the library check's scope.
+
+**Board (coordinator), turbo forced, 0 cached of 23, at `dc81424`.** Frozen install clean; build green; logistics 81 files / 878, custody 54 / 578, rider app 79 / 741, dispatch console 15 / 153 and 61 browser walks, evidence 2 / 5, observability 1 / 3, commerce-core 1 / 7, flags-client 1 / 3; every gate green with every negative fixture failing as required; the library check green with no hold (no published warning in scope).
+
+**Release order, corrected.** The batch entry below names the dispatch console as a release step. No workflow in any repository deploys the dispatch console: its changes arrive with the merge, and there is no live copy to update. The releases are custody, then logistics (it reads custody's new check-up field; an older custody gives none and nothing is shown), then the rider app after the merge.
+
+---
+
 ## 2026-12-04 · Batch 18 on Séra (RESTAURATION-TRACE-1 + ADRESSE-30-JOURS-1 + canon 3.33.0) — DEPLOYED and MERGED
 
 **Founder.** « Go for batch 18 » (2026-12-03 23:12 UTC) on the batch 18 report: push, open the pull requests and release in order, each deploy waiting for his approval in the `production` environment. He approved both deploys.
