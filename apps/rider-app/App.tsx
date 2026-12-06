@@ -3798,7 +3798,9 @@ export default function App() {
                                       tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
                                       label={t(o.title)}
                                     />
-                                    {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
+                                    {/* On a later passage « Un souci ? » below already says to
+                                        call Séra: one call line, never two. */}
+                                    {o.hint === undefined || (ladderSpent && o.hint === 'acts.refused_hint') ? null : <FasoBody>{t(o.hint)}</FasoBody>}
                                   </>
                                 );
                               })()
@@ -3824,7 +3826,9 @@ export default function App() {
                                 dropPhase.kind === 'answered'
                                   ? (() => {
                                       const o = dropOutcome(dropPhase.answer);
-                                      return { title: t(o.title), hint: o.hint === undefined ? undefined : t(o.hint), tone: o.tone };
+                                      // Same law as the door's accord above: one call line on a later passage.
+                                      const hint = o.hint === undefined || (ladderSpent && o.hint === 'acts.refused_hint') ? undefined : t(o.hint);
+                                      return { title: t(o.title), hint, tone: o.tone };
                                     })()
                                   : undefined
                               }
@@ -3849,7 +3853,8 @@ export default function App() {
                                       tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
                                       label={t(o.title)}
                                     />
-                                    {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
+                                    {/* One call line on a later passage, as above. */}
+                                    {o.hint === undefined || (ladderSpent && o.hint === 'acts.refused_hint') ? null : <FasoBody>{t(o.hint)}</FasoBody>}
                                   </>
                                 );
                               })()
