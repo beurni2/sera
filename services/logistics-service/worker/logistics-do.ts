@@ -2583,7 +2583,7 @@ export class LogisticsDO {
         ready: body['ready'] as boolean,
         asOf: body['asOf'] as string,
         stale: (body['stale'] as boolean | undefined) ?? false,
-        ...(body['supplierRef'] !== undefined ? { supplierRef: (body['supplierRef'] as string).trim() } : {}),
+        ...(body['supplierRef'] !== undefined ? { supplierRef: body['supplierRef'] as string } : {}),
       };
       const fermee = await this.archiveDe(orderId);
       if (fermee !== undefined) {

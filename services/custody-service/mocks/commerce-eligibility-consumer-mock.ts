@@ -35,7 +35,7 @@ function eligibilitySequence(seed: string) {
     validation_id: `val_${seed}_${n}`,
     result: 'validated' as const,
     settlement_eligibility: true as const,
-    supplier_ref: `sup_${seed}`,
+    supplier_ref: `sup-${seed}`,
   });
   return [
     { name: 'delivery.validated.v1' as const, payload: payload(1) },
