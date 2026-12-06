@@ -345,6 +345,17 @@ const ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 const routeDe = (pathname: string): string => (ROUTES.has(pathname) ? pathname : 'unmatched');
+/**
+ * Every answer of this service but the liveness probe is private: no cache —
+ * a browser's, a proxy's, the phone's own — may keep it. Stamped here, once,
+ * so a door added later cannot forget it.
+ */
+function nePasGarder(res: Response, route: string): Response {
+  if (route === '/health') return res;
+  const garde = new Response(res.body, res);
+  garde.headers.set('Cache-Control', 'private, no-store');
+  return garde;
+}
 /** The restauration door's class, act and fingerprint — machine words from fixed lists and a hash, never the object's name. */
 const acteJournal = (r: { classe?: string; action?: string; empreinte?: string }): { classe: string; action: string; empreinte: string } | Record<string, never> =>
   r.classe !== undefined && r.action !== undefined && r.empreinte !== undefined ? { classe: r.classe, action: r.action, empreinte: r.empreinte } : {};
@@ -469,7 +480,7 @@ export default {
     const resolu: { orderId?: string; classe?: string; action?: string; empreinte?: string } = {};
     let res: Response;
     try {
-      res = await repondre(request, env, resolu);
+      res = nePasGarder(await repondre(request, env, resolu), route);
     } catch (e) {
       // Said once, then thrown on unchanged: the caller gets the runtime's own answer.
       createLogger({ service: SERVICE_NAME, correlationId: correlationIdFrom(request).slice(0, CORRELATION_ID_MAX) }).error('request', {
