@@ -115,4 +115,19 @@ describe('⚠ a live one-time code blocks every other act', () => {
     expect(failed.echec).toBe('revoke:mint');
     expect(failed.busy).toBeNull();
   });
+
+  it('a code change refused because the rider still carries says so, and only that refusal does', () => {
+    const porte = actSettled(actStart(CODES_IDLE, 'revoke:rider-issa') as never, 'revoke:rider-issa', { ok: false, reason: 'rider_carrying' });
+    expect(porte.echec).toBe('revoke:rider-issa');
+    expect(porte.porte).toBe(true);
+    expect(actSettled(actStart(CODES_IDLE, 'mint') as never, 'mint', { ok: false, reason: 'rider_carrying' }).porte).toBe(true);
+    expect(t('codes.porte_encore')).toBe('Ce coursier a encore une course ou un colis. Son code ne peut pas changer avant la fin.');
+    for (const reason of ['unknown_rider', undefined]) {
+      const autre = actSettled(actStart(CODES_IDLE, 'mint') as never, 'mint', { ok: false, reason });
+      expect(autre.echec).toBe('mint');
+      expect(autre.porte).toBeUndefined();
+    }
+    // The next act starts clean.
+    expect(actStart(porte, 'mint')?.porte).toBeUndefined();
+  });
 });

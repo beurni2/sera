@@ -708,6 +708,12 @@
     "screenClass": "status"
   },
   {
+    "key": "codes.porte_encore",
+    "fr": "Ce coursier a encore une course ou un colis. Son code ne peut pas changer avant la fin.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
     "key": "codes.pas_relie",
     "fr": "Cette console n'est pas reliée à Séra.",
     "register": "neutral",
