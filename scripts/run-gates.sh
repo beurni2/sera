@@ -533,8 +533,11 @@ capture release-guard-proof pass node scripts/gates/release-guard-proof.mjs
 log "gate: publish-decision — proof of the first step of every app publish (must pass)"
 capture publish-decision-proof pass node scripts/gates/publish-decision-proof.mjs
 
-log "gate: live-watch — proof of the daily « live runs main » watch (must pass)"
+log "gate: live-watch — proof of the « live runs main » watch, three times a day (must pass)"
 capture live-watch-proof pass node scripts/gates/live-watch-proof.mjs
+
+log "gate: watch-age — proof of the « last passed » line each watch prints first (must pass)"
+capture watch-age-proof pass node scripts/gates/watch-age-proof.mjs
 
 # LIBRARY WARNINGS (founder's card 2026-12-03, « What runs on the servers ») —
 # the libraries the services and the shared packages run carry no published

@@ -45,7 +45,11 @@ import { basename, join } from 'node:path';
  *   9. the custody release writes the delivery key (SHOP_PROGRESS_SECRET) onto
  *      the live Worker only when the person dispatching asks for it — a
  *      boolean input, default false — never on every run;
- *  10. ci.yml re-runs the board on a daily `schedule:`, not only on a push.
+ *  10. ci.yml re-runs the board on a `schedule:` three times a day (05:00,
+ *      11:00 and 17:00 UTC), not only on a push; and the live watch
+ *      (CONFIG.watch) runs half an hour after each of those runs, its first
+ *      step printing how long ago the board and the watch last passed
+ *      (scripts/watch-age.sh) — GitHub runs schedules late or not at all.
  * And over every workflow file again:
  *  11. KEYS STAY IN THEIR BOX: a job reads a secret only inside an
  *      environment that holds it. With no `environment:` (and anywhere outside
@@ -92,6 +96,7 @@ const CONFIG = {
     "input": "write_shop_progress_secret"
   },
   "ciSchedule": true,
+  "watch": "live-watch.yml",
   "pins": [
     [
       "services/custody-service/package.json",
@@ -472,6 +477,12 @@ for (const file of files) {
 
   if (name === 'ci.yml' && CONFIG.ciSchedule) {
     if (!hasLine(on, /^ {2}schedule:\s*$/) || !hasLine(on, /^\s+- cron:\s*'[^']+'/)) refused.push(`${file} runs the board only when someone pushes (no daily schedule:)`);
+    else if (!hasLine(on, /^\s+- cron:\s*'0 5,11,17 \* \* \*'\s*$/)) refused.push(`${file} does not run the board at 05:00, 11:00 and 17:00 UTC (want cron '0 5,11,17 * * *')`);
+  }
+  if (CONFIG.watch && name === CONFIG.watch) {
+    if (!hasLine(on, /^\s+- cron:\s*'30 5,11,17 \* \* \*'\s*$/)) refused.push(`${file} does not watch half an hour after each board run (want cron '30 5,11,17 * * *')`);
+    const ages = jobs.flatMap((job) => stepsOf(job)).filter((step) => has(step, /^\s*(?:-\s+)?run:\s*bash scripts\/watch-age\.sh /));
+    if (ages.length === 0) refused.push(`${file} never prints how long ago the board and this watch last passed (bash scripts/watch-age.sh)`);
   }
 
   // 11. KEYS STAY IN THEIR BOX.
@@ -564,7 +575,7 @@ for (const file of files) {
 }
 
 if (repoMode) {
-  const named = [...CONFIG.services, ...CONFIG.publishes, 'rollback.yml', ...(CONFIG.ciSchedule ? ['ci.yml'] : []), ...(CONFIG.keyWrite ? [CONFIG.keyWrite.file] : [])];
+  const named = [...CONFIG.services, ...CONFIG.publishes, 'rollback.yml', ...(CONFIG.ciSchedule ? ['ci.yml'] : []), ...(CONFIG.watch ? [CONFIG.watch] : []), ...(CONFIG.keyWrite ? [CONFIG.keyWrite.file] : [])];
   for (const n of new Set(named)) {
     if (!existsSync(join(dir, n))) refused.push(`${join(dir, n)} is missing (this gate names it)`);
   }
@@ -594,4 +605,4 @@ if (refused.length > 0) {
   for (const r of refused) console.error(`  - ${r}`);
   process.exit(1);
 }
-console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every service release starts with its guard, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back, every key read inside its environment${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs daily' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);
+console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every service release starts with its guard, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back, every key read inside its environment${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs three times a day' : ''}${CONFIG.watch ? ', the live watch follows each board and prints the age of the last passes' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);

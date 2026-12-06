@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 /**
- * PROOF of scripts/live-watch.sh — the daily « does live still run main? ».
+ * PROOF of scripts/live-watch.sh — « does live still run main? », three times a day.
  *
  * Drives the REAL script against a local git repository (its `main` stands in
  * for origin/main) and a local HTTP server standing in for a live Worker's
@@ -19,6 +19,10 @@ import { join, resolve } from 'node:path';
  *         release; a release that is no commit here; /health not 200;
  *         no address configured; an input that is not in main (a typo, a
  *         renamed folder), even when live is main's newest.
+ * Web pages (WATCH_PATH=/release.json, the file each page deploy writes):
+ *         green when the stamped release is main's newest; red when it lags
+ *         in its inputs, and red when the page has no release.json (deployed
+ *         before the stamp), so an unstamped page never reads « OK ».
  * And on every case: the output never carries the /health body (a marker
  * field in the fake body must never be printed). Exit 0 when every case
  * answers as it must, 1 otherwise, 2 when the proof could not set itself up.
@@ -56,7 +60,14 @@ const tip = commit('README.md', 'unrelated\n', 'docs only');
 
 let body = '{}';
 let status = 200;
+// The page's file is served only when a case writes it: an unstamped page is a 404.
+let page = null;
 const server = createServer((req, res) => {
+  if (req.url === '/release.json' && page !== null) {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(page);
+    return;
+  }
   if (req.url !== '/health') { res.writeHead(404); res.end(); return; }
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(body);
@@ -66,15 +77,18 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 const MARKER = 'BODY-MARKER-never-printed';
 const INPUTS = ['services/svc', 'pnpm-lock.yaml'];
-const run = (release, { code = 200, address = base, extra = {}, inputs = INPUTS } = {}) => {
+const run = (release, { code = 200, address = base, extra = {}, inputs = INPUTS, path, stamped = true } = {}) => {
   status = code;
   const fields = { ok: true, canon: '3.28.0', marker: MARKER, ...extra };
   if (release !== undefined) fields.release = release;
   body = JSON.stringify(fields);
+  // A page case serves the release from release.json and nothing from /health.
+  page = path === '/release.json' && stamped ? body : null;
+  if (path === '/release.json') body = JSON.stringify({ ok: true, release: tip, canon: '3.28.0' });
   return new Promise((done) => {
     const child = spawn('bash', [script, 'svc', address, ...inputs], {
       cwd: repo,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME ?? work, WATCH_MAIN: 'main' },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME ?? work, WATCH_MAIN: 'main', ...(path ? { WATCH_PATH: path } : {}) },
     });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -108,6 +122,11 @@ await expect('no address configured → red', run(tip, { address: '' }), 1, 'not
 await expect('a misspelled input, live = main → red', run(tip, { inputs: ['services/svc-typo', 'pnpm-lock.yaml'] }), 1, 'input services/svc-typo is not in main');
 await expect('a misspelled input beside real ones, a release that differs → red for the input', run(before, { inputs: [...INPUTS, 'tsconfig.base.jsn'] }), 1, 'input tsconfig.base.jsn is not in main');
 await expect('free text in the canon is never printed', run(tip, { extra: { canon: `${MARKER} x` } }), 0, 'canon=?');
+// /health answers main's newest in every page case, so only release.json can make them pass or fail.
+await expect("a page stamped with main's newest → green", run(tip, { path: '/release.json' }), 0, 'OK: live runs main');
+await expect('a page stamped with an older release that differs in its inputs → red', run(before, { path: '/release.json' }), 1, 'a deploy is owed');
+await expect('a page with no release.json (deployed before the stamp) → red', run(tip, { path: '/release.json', stamped: false }), 1, '/release.json answered 404');
+await expect('a page whose release.json names no release → red', run(undefined, { path: '/release.json' }), 1, 'names no release');
 
 server.close();
 rmSync(work, { recursive: true, force: true });
