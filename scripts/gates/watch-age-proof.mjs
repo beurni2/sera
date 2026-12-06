@@ -61,7 +61,7 @@ const runs = (file, list) => {
 const run = () => {
   const r = spawnSync('bash', [script, 'live-watch.yml'], {
     encoding: 'utf8',
-    env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/repo', GH_TOKEN: 'stand-in' },
+    env: { PATH: `${bin}:${process.env.PATH}`, GITHUB_REPOSITORY: 'owner/repo', GH_TOKEN: 'test-stand-in' },
   });
   return { exit: r.status, out: `${r.stdout}${r.stderr}` };
 };
