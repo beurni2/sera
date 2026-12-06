@@ -20,10 +20,9 @@ import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSessi
  * ends when the seal lands first — the course stays with the rider who
  * sealed, and the founder hears 409 `custody_begun`.
  *
- * And when the seal lands even later — its course question answered before
- * the take-back, its write after the take-back's last read — the rider holds
- * a parcel no course carries. The way out is the assign door: the rider who
- * holds a task's parcel may be given that task, and no other rider may.
+ * And when a rider holds a parcel no course carries, the way out is the
+ * assign door: the rider who holds a task's parcel may be given that task,
+ * and no other rider may.
  *
  * Both Workers run their shipped bundles behind each other's bindings. The
  * bindings only HOLD one answer on its way back — custody already answered,
@@ -288,13 +287,7 @@ const lectureDe = (orderId: string, n: number) => {
   return (path: string, _c: string, search: string) => path === '/produce/custodian' && search.includes(orderId) && (lus += 1) === n;
 };
 
-/**
- * The parcel no course carries: « Reprendre »'s first answer is held; meanwhile
- * custody asks logistics, for the rider's check and then for his seal sent
- * right behind it, whether the course is his — « yes » both times, both held
- * on their way back — and the take-back's fresh pickup code is slow on the
- * road too. The take-back finishes first; then his check and his seal land.
- */
+/** A rider who holds a parcel no course carries, as the ledger and the book then show it. */
 async function colisSansCourse(tag: string) {
   const b = banc();
   const X = `rider-${tag}-x`;
@@ -436,7 +429,7 @@ describe('« Reprendre » while the rider checks or seals: the race ends as if h
     expect((await ops(b, '/ops/assignment/take-back', { command_id: 'tb-r4-encore', assignmentId, custodyNotBegun: true })).json).toMatchObject({ ok: true, duplicate: true });
   }, 60_000);
 
-  it('the rider’s check and seal were both answered « your course » before the mark and written after « Reprendre » finished: he holds a parcel no course carries → another rider is refused that task (409 custody_begun), he alone may be given it, with the codes he sealed under, and his door proof is accepted', async () => {
+  it('a rider holds a parcel no course carries: another rider is refused that task (409 custody_begun), he alone may be given it, with the codes he sealed under, and his door proof is accepted', async () => {
     const { b, X, Y, codeX, O, scelle, chain } = await colisSansCourse('reprise-tard');
 
     // The founder composes the order again; the board shows the task.
@@ -505,8 +498,31 @@ describe('« Reprendre » while the rider checks or seals: the race ends as if h
   }, 60_000);
 });
 
+describe('« Confier » sent again after its rider sealed', () => {
+  it('the same command over the live course his seal now holds answers as the first did (duplicate, same course), and his course and codes are unchanged', async () => {
+    const b = banc();
+    const X = 'rider-confier-rejoue-x';
+    const code = await coursier(b, X);
+    const O = 'ord-confier-rejoue-1';
+    const { taskId, assignmentId, pickup, scelle } = await courseALEtal(b, O, X, code, 'confier-rejoue');
+    expect((await verifier(b, code, O, pickup, 'confier-rejoue')).status).toBe(200);
+    const scelleOk = await sceller(b, code, O, scelle, 'confier-rejoue');
+    expect(scelleOk.status, JSON.stringify(scelleOk.json)).toBe(200);
+    expect(await gardien(b, O)).toBe(`courier:${X}`);
+
+    const encore = await ops(b, '/ops/assign', { command_id: 'a-confier-rejoue', taskId, riderId: X });
+    expect(encore.status, JSON.stringify(encore.json)).toBe(200);
+    expect(encore.json).toMatchObject({ ok: true, duplicate: true, assignment: { assignmentId, riderId: X } });
+    expect((await tableau(b)).assignments.find((a) => a['assignmentId'] === assignmentId)).toMatchObject({ riderId: X, status: 'acknowledged' });
+    const apres = await ports(b).session.signIn(code);
+    if (!apres.ok) throw new Error('sign-in refused');
+    expect(apres.session.assignment).toMatchObject({ assignmentId, codeVerification: pickup, codeScelle: scelle });
+    expect(await gardien(b, O)).toBe(`courier:${X}`);
+  }, 60_000);
+});
+
 describe('a rider who holds a parcel no course carries keeps his code', () => {
-  it('straight after the race, with nothing else asked of logistics: « Retirer le code » and a new code are refused by name (409 rider_carrying) while the ledger places the parcel with him, and his code still opens his door', async () => {
+  it('with nothing else asked of logistics: « Retirer le code » and a new code are refused by name (409 rider_carrying) while the ledger places the parcel with him, and his code still opens his door', async () => {
     const { b, X, codeX } = await colisSansCourse('code-porte');
     expect(await ops(b, '/ops/rider-code/revoke', { riderId: X })).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
     expect(await ops(b, '/ops/rider-code/mint', { riderId: X })).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
@@ -523,6 +539,40 @@ describe('a rider who holds a parcel no course carries keeps his code', () => {
     expect(await ops(b, '/ops/rider-code/mint', { riderId: X })).toEqual({ status: 503, json: { ok: false, reason: 'custody_unverifiable' } });
     expect((await appel(b.logistics, 'logistics', VERIFY, '/verify/rider-code', { code: codeX })).status, 'his code untouched').toBe(200);
     expect(await ops(b, '/ops/rider-code/revoke', { riderId: X })).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
+  }, 60_000);
+
+  it('« Retirer le coursier » is refused by name too (409 rider_carrying), the bound asserted or not; custody silent: 503 custody_unverifiable; nothing is removed and his code still opens his door', async () => {
+    const { b, X, codeX, O } = await colisSansCourse('retrait-porte');
+    b.versCustody.couper((path, _c, search) => path === '/produce/custodian' && search.includes(O));
+    expect(await ops(b, '/ops/riders/remove', { riderId: X, custodyNotBegun: true })).toEqual({ status: 503, json: { ok: false, reason: 'custody_unverifiable' } });
+    expect(await ops(b, '/ops/riders/remove', { riderId: X, custodyNotBegun: true })).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
+    expect(await ops(b, '/ops/riders/remove', { riderId: X })).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
+    expect(((await tableau(b)).riders).some((r) => r['riderId'] === X), 'still on the roster').toBe(true);
+    expect((await appel(b.logistics, 'logistics', VERIFY, '/verify/rider-code', { code: codeX })).status, 'his code still opens his door').toBe(200);
+  }, 60_000);
+
+  it('a course given to him while custody answers about his taken-back one: « Retirer le code » hears 409 rider_carrying, and his code still opens his door', async () => {
+    const b = banc();
+    const X = 'rider-code-course-x';
+    const code = await coursier(b, X);
+    const O1 = 'ord-code-course-1';
+    await commande(b, O1);
+    const premiere = await ops(b, '/ops/assign', { command_id: 'a-code-course-1', taskId: await tache(b, O1, 'code-course-1'), riderId: X });
+    const course1 = (premiere.json['assignment'] as Json)['assignmentId'] as string;
+    expect((await ports(b).acts.accepterCourse(code, course1)).ok).toBe(true);
+    expect((await ops(b, '/ops/assignment/take-back', { command_id: 'tb-code-course-1', assignmentId: course1, custodyNotBegun: true })).json).toMatchObject({ ok: true });
+    const O2 = 'ord-code-course-2';
+    await commande(b, O2);
+    const T2 = await tache(b, O2, 'code-course-2');
+
+    const lecture = b.versCustody.retenir((path, _c, search) => path === '/produce/custodian' && search.includes(O1));
+    const retrait = ops(b, '/ops/rider-code/revoke', { riderId: X });
+    await lecture.arrivee();
+    const donnee = await ops(b, '/ops/assign', { command_id: 'a-code-course-2', taskId: T2, riderId: X });
+    expect(donnee.json, JSON.stringify(donnee.json)).toMatchObject({ ok: true });
+    lecture.lacher();
+    expect(await retrait).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
+    expect((await appel(b.logistics, 'logistics', VERIFY, '/verify/rider-code', { code })).status, 'his code still opens his door').toBe(200);
   }, 60_000);
 
   it('a rider who holds a parcel and has no code may be given one — it is how he finishes — and that code then stays while he holds it', async () => {

@@ -480,7 +480,7 @@ describe('« Le coursier ne revient pas »: a pickup checked and never sealed is
     expect(await gardien(b, O)).toBe(`courier:${Y}`);
   }, 90_000);
 
-  it('custody cancels the check and its answer is lost before the course is taken back: the founder hears 503 custody_unreachable; the same command again answers « already done » and moves nothing — his course still stands; « Reprendre » then takes it back, and another rider does the pickup', async () => {
+  it('custody cancels the check and its answer is lost before the course is taken back: the founder hears 503 custody_unreachable; the same command again finishes the act — his course is taken back with a fresh code — and another rider does the pickup; a third time moves nothing', async () => {
     const b = banc();
     const X = 'rider-perdu-x';
     const Y = 'rider-perdu-y';
@@ -496,13 +496,15 @@ describe('« Le coursier ne revient pas »: a pickup checked and never sealed is
     expect((await tableau(b)).assignments.find((a) => a['assignmentId'] === assignmentId), 'his course still stands').toMatchObject({ riderId: X });
 
     expect(await absent(b, 'abs-perdu', O), 'the same command again').toEqual({ status: 200, json: { ok: true, status: 'annule', orderIds: [O], duplicate: true } });
-    expect((await tableau(b)).assignments.find((a) => a['assignmentId'] === assignmentId), 'it did not take the course back').toMatchObject({ riderId: X });
-
-    const reprise = await ops(b, '/ops/assignment/take-back', { command_id: 'tb-perdu', assignmentId, custodyNotBegun: true });
-    expect(reprise.json, '« Reprendre » is the way out').toMatchObject({ ok: true, assignment: { assignmentId, status: 'taken_back_by_dispatch' } });
+    expect((await tableau(b)).assignments.some((a) => a['assignmentId'] === assignmentId), 'it finished taking his course back').toBe(false);
+    const livre = ligne(b.dossier, 'snap:book:v1') as unknown as { assignments: [string, Json][] };
+    expect(Object.fromEntries(livre.assignments)[assignmentId]).toMatchObject({ riderId: X, status: 'taken_back_by_dispatch' });
+    expect(((await ops(b, '/ops/a-preparer')).json['attente'] as Json[]).map((r) => r['orderId']), 'the order waits to be given again').toContain(O);
     await attendre(async () => rangee(b, O), (r) => r?.['phase'] === 'done' && r['armId'] === `arm-pickup-fin-${assignmentId}`, 'the fresh code never reached custody');
     expect(await sceller(b, codeX, O, scelle, 'perdu-apres'), 'his seal, after').toEqual(NON_ACCEPTEE);
     const y = await nouvelleCourse(b, O, await tache(b, O, 'perdu-bis'), Y, codeY, 'perdu-y');
+    expect(await absent(b, 'abs-perdu', O), 'a third time, over the course given since').toEqual({ status: 200, json: { ok: true, status: 'annule', orderIds: [O], duplicate: true } });
+    expect((await tableau(b)).assignments.find((a) => a['assignmentId'] === y.assignmentId), 'the course given since is not touched').toMatchObject({ riderId: Y });
     expect((await verifier(b, codeY, O, y.pickup, 'perdu-y')).status).toBe(200);
     expect((await sceller(b, codeY, O, y.scelle, 'perdu-y')).status).toBe(200);
     expect(await gardien(b, O)).toBe(`courier:${Y}`);

@@ -318,6 +318,16 @@ const COURSE_PREFIX = 'course:v1:';
 const POINTEUR_AFFECTATION = 'course-affectation:v1:';
 const POINTEUR_TACHE = 'course-tache:v1:';
 const POINTEUR_REPROGRAMMATION = 'course-reprog:v1:';
+/**
+ * « Le coursier ne revient pas » whose cancel custody may have written while
+ * its answer was lost: the course it named (or none), until the same command
+ * finishes it. Keyed by the command id's hash, so any id fits a key.
+ */
+const ABSENT_EN_SUSPENS = 'coursier-absent:v1:';
+interface AbsentEnSuspens {
+  assignmentId: string | null;
+  fini: boolean;
+}
 
 interface CourseArchive {
   orderId: string;
@@ -2742,27 +2752,30 @@ export class LogisticsDO {
       if (this.registry.rider(riderId) === undefined) {
         return Response.json({ ok: false, reason: 'unknown_rider' }, { status: 404 });
       }
-      if (this.ridersCarrying().has(riderId)) {
-        return Response.json({ ok: false, reason: 'rider_carrying' }, { status: 409 });
-      }
+      // The code desk's own question: a live course, or a parcel custody places with him off any course.
+      const porte = await this.porteEncore(riderId, now);
+      if (porte === 'muet') return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+      if (porte === 'porte') return Response.json({ ok: false, reason: 'rider_carrying' }, { status: 409 });
       /**
        * ⚠ THE BOUND OF THE GUARD ABOVE, STATED TRUTHFULLY (verifier blocker).
-       * `ridersCarrying()` reads the ASSIGNMENT BOOK, and SE-I04 says in the
-       * spec's own words: « task status alone MUST NOT be custody truth ». So
-       * that guard is real but it is NOT the whole answer, and an earlier
-       * version of this comment claimed it was. It is not, for one concrete
-       * reason on this very screen:
+       * The guard reads the ASSIGNMENT BOOK — his live courses, and custody
+       * asked fresh about the orders of the courses it keeps taken back — and
+       * SE-I04 says in the spec's own words: « task status alone MUST NOT be
+       * custody truth ». So that guard is real but it is NOT the whole answer,
+       * for one concrete reason on this very screen:
        *
        *   `/ops/order/retirer` — « Vider le tableau » on the Coursiers desk —
        *   DELETES the assignment row (`forgetOrder`, « every assignment …
        *   whatever its status ») while deliberately leaving custody open
        *   (« board yes, custody no »). One tap later the book no longer names
-       *   the rider, `ridersCarrying()` is blind, and a rider on the road with
-       *   a sealed parcel would sail through this door: row erased, code dead,
-       *   custody ledger naming a custodian who no longer exists.
+       *   the rider, the guard has no order to ask custody about, and a rider
+       *   on the road with a sealed parcel would sail through this door: row
+       *   erased, code dead, custody ledger naming a custodian who no longer
+       *   exists.
        *
-       * Logistics genuinely CANNOT see package custody — it is the custody
-       * Worker's ledger. (I first wrote a second check against
+       * Logistics cannot list what custody places with a rider — it is the
+       * custody Worker's ledger, asked here by order only. (I first wrote a
+       * second check against
        * `shift().heldPackageIds` and the typecheck refused it: that field is on
        * the SE3.2 end-shift DECLARATION, not on `ShiftState`. Guessing a field
        * into existence to look thorough is worse than one guard that is real.)
@@ -3117,8 +3130,13 @@ export class LogisticsDO {
        * « Reprendre » uses, and he may be given its task — with the codes of
        * the course he sealed it under, because a sealed parcel never gets
        * fresh ones (his seal is the one custody registered).
+       *
+       * Asked only of a task still waiting. A task already given can only be
+       * answered by the book as a repeat of the command that gave it, and its
+       * rider sealing on that course since does not change that answer.
        */
-      const ordresTache = this.ordresDeTache((body['taskId'] as string).trim());
+      const enAttente = this.queue.get((body['taskId'] as string).trim())?.status === 'queued';
+      const ordresTache = enAttente ? this.ordresDeTache((body['taskId'] as string).trim()) : [];
       await Promise.all(ordresTache.map((id) => this.readCustodian(id, now)));
       const tenus = ordresTache.filter((id) => this.custodyFacts[id]?.custodian?.startsWith('courier:') === true);
       const parUnAutre = tenus.filter((id) => this.custodyFacts[id]!.custodian !== courierActor((body['riderId'] as string).trim()));
@@ -3436,9 +3454,11 @@ export class LogisticsDO {
      * « Reprendre » does, which arms a fresh pickup code nobody holds, and
      * with no course the order's own row arms one. The next assign arms its own.
      *
-     * The same command id again: custody replays its record, and nothing
-     * more moves here — not even a course given since, which this act did
-     * not name.
+     * The same command id again: custody replays its record. If custody
+     * cancelled while its answer was lost, the repeat finishes this act's own
+     * half — the course it named is taken back if still live, or the order's
+     * row armed — once; nothing else moves, not even a course given since,
+     * which this act did not name.
      */
     if (request.method === 'POST' && pathname === '/ops/course/coursier-absent') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -3472,44 +3492,25 @@ export class LogisticsDO {
           return undefined;
         }
       };
-      if (verifies.length === 0) {
-        // Nothing checked now: this act may be done already, and custody's record says so.
-        const rejoues: string[] = [];
-        for (const id of articles) {
-          const r = await annuler(id);
-          if (r !== undefined && r.status === 200 && r.duplicate) rejoues.push(id);
-        }
-        if (rejoues.length > 0) return Response.json({ ok: true, status: 'annule', orderIds: rejoues, duplicate: true });
-        return Response.json({ ok: false, reason: 'pickup_not_verified' }, { status: 409 });
-      }
-      const annules: string[] = [];
-      for (const id of verifies) {
-        const r = await annuler(id);
-        if (r === undefined || r.status >= 500) return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
-        // Cancelled before under this id, and checked again since: a later check is not this act's.
-        if (r.status === 200 && r.duplicate) return Response.json({ ok: true, status: 'annule', orderIds: [id], duplicate: true });
-        if (r.status === 409 && r.reason === 'custody_begun') {
-          return Response.json({ ok: false, reason: 'custody_begun', orderIds: [id] }, { status: 409 });
-        }
-        if (r.status !== 200) {
-          return Response.json({ ok: false, reason: 'custody_refused', detail: typeof r.reason === 'string' ? r.reason : 'refused' }, { status: 409 });
-        }
-        annules.push(id);
-      }
-      const course = active !== undefined ? this.book.get(active.assignmentId) : undefined;
-      if (course !== undefined && ACTIVE_ASSIGNMENT_STATUSES.includes(course.status)) {
-        const outcome = await this.dispatch.takeBack(course.assignmentId, 'fondateur', now);
-        if (outcome.ok) {
-          if (!outcome.duplicate && this.desarmer(outcome.assignment)) {
-            await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+      const cleSuspens = `${ABSENT_EN_SUSPENS}${await sha256Hex(commandId)}`;
+      /** The course taken back as « Reprendre » does, if still live; else each order's row arms a fresh code. */
+      const finir = async (assignmentId: string | null, ids: readonly string[], armer: boolean): Promise<void> => {
+        const course = assignmentId !== null ? this.book.get(assignmentId) : undefined;
+        if (course !== undefined && ACTIVE_ASSIGNMENT_STATUSES.includes(course.status)) {
+          const outcome = await this.dispatch.takeBack(course.assignmentId, 'fondateur', now);
+          if (outcome.ok) {
+            if (!outcome.duplicate && this.desarmer(outcome.assignment)) {
+              await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+            }
+            for (const id of this.ordresDeCourse(outcome.assignment)) await this.readCustodian(id, now);
+            if (!outcome.duplicate) await this.finirAnnulee(outcome.assignment.orderId, now);
+            await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
           }
-          for (const id of this.ordresDeCourse(outcome.assignment)) await this.readCustodian(id, now);
-          if (!outcome.duplicate) await this.finirAnnulee(outcome.assignment.orderId, now);
-          await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
+          return;
         }
-      } else {
+        if (!armer) return;
         let arme = false;
-        for (const id of annules) {
+        for (const id of ids) {
           const row = this.custodyOutbox[id];
           // A course given while custody answered arms its own code.
           if (row === undefined || this.courseDe(id) !== undefined) continue;
@@ -3523,7 +3524,50 @@ export class LogisticsDO {
           arme = true;
         }
         if (arme) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+      };
+      const enSuspens = async (): Promise<AbsentEnSuspens | undefined> =>
+        (this.aEcrire[cleSuspens] as AbsentEnSuspens | undefined) ?? (await this.state.storage.get<AbsentEnSuspens>(cleSuspens));
+      if (verifies.length === 0) {
+        // Nothing checked now: this act may be done already, and custody's record says so.
+        const rejoues: string[] = [];
+        for (const id of articles) {
+          const r = await annuler(id);
+          if (r !== undefined && r.status === 200 && r.duplicate) rejoues.push(id);
+        }
+        if (rejoues.length > 0) {
+          // Custody cancelled under this id while its answer was lost: this act's own half, once.
+          const suspens = await enSuspens();
+          if (suspens !== undefined && !suspens.fini) {
+            await finir(suspens.assignmentId, rejoues, suspens.assignmentId === null);
+            this.aEcrire[cleSuspens] = { ...suspens, fini: true } satisfies AbsentEnSuspens;
+          }
+          return Response.json({ ok: true, status: 'annule', orderIds: rejoues, duplicate: true });
+        }
+        return Response.json({ ok: false, reason: 'pickup_not_verified' }, { status: 409 });
       }
+      const annules: string[] = [];
+      for (const id of verifies) {
+        const r = await annuler(id);
+        if (r === undefined || r.status >= 500) {
+          // Custody may have cancelled and its answer been lost: the same command finishes it.
+          if ((await enSuspens()) === undefined) {
+            this.aEcrire[cleSuspens] = { assignmentId: active?.assignmentId ?? null, fini: false } satisfies AbsentEnSuspens;
+          }
+          return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
+        }
+        // Cancelled before under this id, and checked again since: a later check is not this act's.
+        if (r.status === 200 && r.duplicate) return Response.json({ ok: true, status: 'annule', orderIds: [id], duplicate: true });
+        if (r.status === 409 && r.reason === 'custody_begun') {
+          return Response.json({ ok: false, reason: 'custody_begun', orderIds: [id] }, { status: 409 });
+        }
+        if (r.status !== 200) {
+          return Response.json({ ok: false, reason: 'custody_refused', detail: typeof r.reason === 'string' ? r.reason : 'refused' }, { status: 409 });
+        }
+        annules.push(id);
+      }
+      await finir(active?.assignmentId ?? null, annules, true);
+      const suspens = await enSuspens();
+      if (suspens !== undefined && !suspens.fini) this.aEcrire[cleSuspens] = { ...suspens, fini: true } satisfies AbsentEnSuspens;
       return Response.json({ ok: true, status: 'annule', orderIds: annules });
     }
     /**
@@ -5332,6 +5376,8 @@ export class LogisticsDO {
     }
     for (const id of lus) if ((await this.readCustodian(id, now)) === 'unknown') return 'muet';
     if (lus.size > 0) await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
+    // Asked again after custody answered: a course given to him meanwhile carries too.
+    if (this.ridersCarrying().has(riderId)) return 'porte';
     return this.ridersPortantHorsCourse().has(riderId) ? 'porte' : 'libre';
   }
 
