@@ -17,16 +17,16 @@
     "baseline-check": "node scripts/baseline-check.mjs"
   },
   "dependencies": {
-    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#508bb5a50df996633568c6d9ff8660f7169d2cfc&path:packages/contracts",
-    "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#508bb5a50df996633568c6d9ff8660f7169d2cfc&path:packages/kernel-types",
-    "@platform/i18n": "git+https://github.com/beurni2/platform-contracts.git#508bb5a50df996633568c6d9ff8660f7169d2cfc&path:packages/i18n",
-    "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#508bb5a50df996633568c6d9ff8660f7169d2cfc&path:packages/ui-tokens"
+    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#806efdf75d915f7409dd717fd8b4e621685e7a98&path:packages/contracts",
+    "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#806efdf75d915f7409dd717fd8b4e621685e7a98&path:packages/kernel-types",
+    "@platform/i18n": "git+https://github.com/beurni2/platform-contracts.git#806efdf75d915f7409dd717fd8b4e621685e7a98&path:packages/i18n",
+    "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#806efdf75d915f7409dd717fd8b4e621685e7a98&path:packages/ui-tokens"
   },
   "devDependencies": {
     "@types/node": "^22.20.1",
     "turbo": "^2.5.4",
     "typescript": "^5.9.2",
     "vitest": "^3.2.4",
-    "@platform/certification": "git+https://github.com/beurni2/platform-contracts.git#508bb5a50df996633568c6d9ff8660f7169d2cfc&path:packages/certification"
+    "@platform/certification": "git+https://github.com/beurni2/platform-contracts.git#806efdf75d915f7409dd717fd8b4e621685e7a98&path:packages/certification"
   }
 }

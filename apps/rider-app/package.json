@@ -11,8 +11,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#508bb5a50df996633568c6d9ff8660f7169d2cfc&path:packages/contracts",
-    "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#508bb5a50df996633568c6d9ff8660f7169d2cfc&path:packages/ui-tokens",
+    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#806efdf75d915f7409dd717fd8b4e621685e7a98&path:packages/contracts",
+    "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#806efdf75d915f7409dd717fd8b4e621685e7a98&path:packages/ui-tokens",
     "expo": "~57.0.20",
     "expo-audio": "~57.0.4",
     "expo-crypto": "~57.0.2",
@@ -30,7 +30,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
-    "@platform/i18n": "git+https://github.com/beurni2/platform-contracts.git#508bb5a50df996633568c6d9ff8660f7169d2cfc&path:packages/i18n",
+    "@platform/i18n": "git+https://github.com/beurni2/platform-contracts.git#806efdf75d915f7409dd717fd8b4e621685e7a98&path:packages/i18n",
     "@types/react": "~19.2.2",
     "@types/react-test-renderer": "^19.1.0",
     "babel-preset-expo": "~57.0.10",
