@@ -45,7 +45,7 @@ Every mock (Boutik+ projection, Séra delivery/handoff, provider) passes the **m
 | **SP1.3 Listing + markup (net preview) + storefront** ⚠ | L | Markup within cap (**≤~15–20% of B launch**); preview **customer price + `resellerNet`**; price change → new listing version; auto-hide on out-of-stock/blocked/expired; canonical assets enforced. |
 
 ### M2 — Marketing studio + attribution tokens
-| **SP2.1 Signed attribution tokens** ⚠ | M | Signed; tamper fails closed; rotatable keys. |
+| **SP2.1 Signed attribution tokens** ⚠ | M | Signed; tamper fails closed; rotatable keys. **Not built yet** (founder, 2026-12-06; Real-Money Gate, Execution Contract §8 item 13). |
 | **SP2.2 Deterministic studio** | M | Compose from price-free canonical assets; **customer card renders reseller price + CTA, no commission**; card **price-validity hint**; signed link/QR → one reseller. |
 | **SP2.3 Lazy slideshow + fallback** | S | Queued, cancellable, static fallback. |
 
@@ -72,7 +72,7 @@ Every mock (Boutik+ projection, Séra delivery/handoff, provider) passes the **m
 | **SP5.2 Store-name moderation** | S | Store-name moderation on create/rename. *(The « discoverable » toggle is retired with SP5.1: without a directory it decided nothing; the wire field stays as the published/en-ligne fact — and since 2026-10-02 (founder) a vitrine whose en-ligne fact is false is closed to buyers, Build-Spec §4.1.)* |
 
 ### M6 — Revenus, reputation, Clients + buyer/related-party risk
-| **SP6.1 Earnings read model (net)** | M | Projected/Locked/Eligible/Payable/Processing/Paid/Held/Adjusted (**net**, traced); **20% real from launch**; no withdrawal. |
+| **SP6.1 Earnings read model (net)** | M | Projected/Locked/Eligible/Payable/Processing/Paid/Held/Adjusted (**net**, traced); **20% real from launch**. The rate has been 0 since 2026-08-25 by the founder's order, until he names a fee design; the formula stands. No withdrawal. |
 | **SP6.2 Reputation (delivered-sales count)** | M | **Réputation = the exact count of delivered sales** (« N ventes livrées »), sourced from `delivery.validated.v1` attributed via the locked `Order.resellerId` (SP-I01); never a rank/score/comparison; shown from the first delivered sale (floor 1, founder-overridable); deterministic + explainable — the ultimate plain driver, no black-box score. See `docs/derivations/REPUTATION-LAW.md`. |
 | **SP6.3 Clients + buyer-refusal ladder + related-party tiers** ⚠ | M | Consent-scoped customers; **progressive refusal ladder (`PayAtDoorEligibility`)**; **tiered related-party** (auto-void on identity/phone/wallet; device/household = review, not auto-void). |
 

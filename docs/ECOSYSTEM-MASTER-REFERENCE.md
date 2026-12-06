@@ -104,7 +104,7 @@ platformRevenue = (0.05 × B) + (0.20 × (C + M))
 
 ## 2.4 What the reseller sees — **net, always** (SP-I04, SP-I12)
 
-She sees **2 000 FCFA**, never "2 500 FCFA gross (minus fees)". Gross-first display is *prohibited*. The 20% fee is real from launch and shown honestly. **Rationale:** a reseller who discovers a fee after the sale never trusts the platform again.
+She sees **2 000 FCFA**, never "2 500 FCFA gross (minus fees)". Gross-first display is *prohibited*. The 20% fee is real from launch and shown honestly. The rate has been 0 since 2026-08-25 by the founder's order, until he names a fee design; the formula stands. **Rationale:** a reseller who discovers a fee after the sale never trusts the platform again.
 
 ## 2.5 The two payment options (this is the buyer's real choice)
 
@@ -183,7 +183,7 @@ A photo, a GPS ping, a rider's declaration — **none of these release money**. 
 |---|---|---|
 | **Seller fault** (not ready, mismatch at pickup) | **Protection Fund** — *never the seller's balance* | `faultClass = seller` claim |
 | **Séra fault** (loss, damage in custody) | **Séra** | `CustodyLiabilityClaim` — a *separate* instrument, not the fund |
-| **Buyer fault** (refusal on a whim, no-show) | **The buyer** forfeits the delivery fee | Refusal ladder + `PayAtDoorEligibility` |
+| **Buyer fault** (refusal on a whim, no-show) | **The buyer** forfeits the delivery fee *(An absent buyer whose course goes back gets the delivery fee back — founder 2026-09-17, written 2026-12-06; Shop+ §6.1.)* | Refusal ladder + `PayAtDoorEligibility` |
 | **Provider fault** | The provider arrangement | Reconciliation case |
 | **Platform/system fault** | Platform loss account | — |
 
@@ -335,7 +335,7 @@ Every other participant has an account, an app, and a relationship with the plat
 ## 6.2 The client journey — screen by screen, option by option
 
 ### 1. Arrival (the signed link)
-She taps Aïcha's link. **The attribution token is decoded and locked to Aïcha** (SP-I09) — before she has done anything. A tampered token **fails closed**: it pays nobody and raises an alert; it never silently pays a different reseller.
+She taps Aïcha's link. **The attribution token is decoded and locked to Aïcha** (SP-I09) — before she has done anything. A tampered token **fails closed**: it pays nobody and raises an alert; it never silently pays a different reseller. *(Signed links are not built yet — Shop+ SP-I09, founder 2026-12-06.)*
 
 ### 2. The product page
 **She sees:** photos (canonical, price-free, never AI-generated) · the facts · **Aïcha's price — 11 500 FCFA** · « Livré par Séra » · « Paiement protégé » · « Vérifiez avant d'accepter ».
@@ -537,7 +537,7 @@ Solvency state, capitalization (funded **before** launch, never from float), and
 |---|---|
 | **Seller fault** (not ready, pickup mismatch) | Protection Fund · `faultClass = seller` · **the seller's balance is never debited** |
 | **Séra fault** (loss/damage in custody) | **`CustodyLiabilityClaim`** — Séra's own instrument, **separate from the fund** |
-| **Buyer fault** (whim refusal, no-show) | Buyer forfeits the delivery fee · refusal ladder updates |
+| **Buyer fault** (whim refusal, no-show) | Buyer forfeits the delivery fee · refusal ladder updates *(An absent buyer whose course goes back gets the delivery fee back — founder 2026-09-17, written 2026-12-06; Shop+ §6.1.)* |
 | **Provider fault** | Provider arrangement · reconciliation case |
 | **Platform/system fault** | Platform loss account |
 
@@ -614,7 +614,7 @@ A place where a human can: pay someone early · forgive a fee · fabricate a del
 | **Buyer refuses at the door — justified** (wrong item, damaged) | Buyer protected and refunded. Product returns under custody, two-key handoff to supplier. | **Protection Fund** (seller fault) | SE-I10 |
 | **Buyer refuses at the door — changed her mind** | Product returns. **Buyer forfeits the delivery fee** (Séra really did the work). Refusal is recorded on her `PayAtDoorEligibility`. | **Buyer** | Refusal ladder |
 | **Buyer can't pay at the door (Option B)** | **No handoff.** Custody stays with the rider. Structured reason → retry / reschedule / return. | Buyer forfeits delivery | **SE-I11** |
-| **Buyer no-show** | Explicit behavior: retry or return. Never a silent "failed". | Buyer | SE-I10 |
+| **Buyer no-show** | Explicit behavior: retry or return. Never a silent "failed". *(An absent buyer whose course goes back gets the delivery fee back — founder 2026-09-17, written 2026-12-06; Shop+ §6.1.)* | Buyer | SE-I10 |
 | **Repeat refuser** | **1st ordinary buyer-fault** → next order requires a higher delivery commitment or a small product deposit · **2nd** → `FULL_PREPAY` for the next 3 orders (`prepayOnlyUntil`) · **repeated abuse** → pay-at-door suspended · **fraud** → immediate restriction and review. | Buyer | `PayAtDoorEligibility` |
 | **Goods lost/damaged in custody** | **`CustodyLiabilityClaim`** — Séra's own instrument, *separate from the Protection Fund*. Buyer made whole regardless. | **Séra** | Fault routing |
 | **Rider goes offline mid-task** | Evidence queues. **Custody validation and money release stay pending** until server ack. Never auto-completed. | — | SE-I06 |

@@ -166,7 +166,8 @@ Real public money does not flow until **every** item is proven true:
     - the open forms (price quote, sign-up, gift lists) have limits on how often anyone can call them;
     - a password change ends every other session, in every app that has passwords;
     - Séra no longer accepts the sandbox payment sender;
-    - item 12's gate covers every repository that takes a payment message.
+    - item 12's gate covers every repository that takes a payment message;
+    - the reseller's share link is signed, as SP-I09 says (added 2026-12-06 by the founder's ruling: today it is her shop's address).
 
 ---
 
