@@ -449,6 +449,61 @@ describe('« Le coursier ne revient pas »: a pickup checked and never sealed is
     expect(await gardien(b, O)).toBe(`courier:${X}`);
   }, 90_000);
 
+  it('a parcel of two articles, its second checked while « Reprendre » took the course back: the cancel sent under the parcel’s first article (as the desk sends it) cancels the checked one, and another rider is given the parcel', async () => {
+    const b = banc();
+    const X = 'rider-colis-x';
+    const Y = 'rider-colis-y';
+    const codeX = await coursier(b, X);
+    const codeY = await coursier(b, Y);
+    const A = 'ord-colis-a';
+    const B = 'ord-colis-b';
+    const COLIS = { packageId: 'col-absent-1', orderIds: [A, B] };
+    for (const o of [A, B]) {
+      expect((await intake(b, '/intake/funding', { orderId: o, status: 'funded', paymentMode: 'FULL_PREPAY', asOf: T, package: COLIS })).status).toBe(200);
+      expect((await intake(b, '/intake/readiness', { orderId: o, ready: true, asOf: T, supplierRef: SUPPLIER })).status).toBe(200);
+    }
+    const T1 = await tache(b, A, 'colis');
+    const granted = await ops(b, '/ops/assign', { command_id: 'a-colis', taskId: T1, riderId: X });
+    expect(granted.json['ok'], JSON.stringify(granted.json)).toBe(true);
+    const assignmentId = (granted.json['assignment'] as Json)['assignmentId'] as string;
+    expect((await ports(b).acts.accepterCourse(codeX, assignmentId)).ok).toBe(true);
+    const s = await ports(b).session.signIn(codeX);
+    if (!s.ok) throw new Error('sign-in refused');
+    expect((await intake(b, '/intake/ramassage/verify', { command_id: 'ram-colis', orderId: A, code: s.session.assignment?.codeRamassage })).json).toEqual({ ok: true, verdict: 'confirme' });
+    for (const o of [A, B]) await attendre(() => appel(b.custody, 'custody', CUSTODY_OPS, `/ops/ledger?orderId=${o}`), (r) => r.status === 200, `the custody file of ${o} never opened`);
+    const { pickup } = await codesDe(b, codeX);
+
+    // The race, on the parcel's second article only (the first stays unchecked).
+    const premiere = b.versCustody.retenir(lectureDe(A, 1));
+    const reprise = ops(b, '/ops/assignment/take-back', { command_id: 'tb-colis', assignmentId, custodyNotBegun: true });
+    await premiere.arrivee();
+    const ouiCheck = b.versLogistique.retenir((path, corps) => path === '/verify/rider-code' && corps.includes(B));
+    const check = verifier(b, codeX, B, pickup, 'colis-b');
+    await ouiCheck.arrivee();
+    const rearme = b.versCustody.retenirDemande((path, corps) => path === '/produce/secrets/arm' && corps.includes(B) && corps.includes('pickup_verification_code'));
+    premiere.lacher();
+    expect((await reprise).json).toMatchObject({ ok: true, assignment: { assignmentId, status: 'taken_back_by_dispatch' } });
+    ouiCheck.lacher();
+    const verifie = await check;
+    expect(verifie.status, JSON.stringify(verifie.json)).toBe(200);
+    rearme.lacher();
+    await attendre(async () => rangee(b, B), (r) => r?.['phase'] === 'done' && r['armId'] === `arm-pickup-fin-${assignmentId}`, 'the take-back row never came to rest');
+    expect(await custodian(b, B), 'custody: X checked the second article, nobody sealed').toMatchObject({ pickupVerifiedBy: X, custodyBegun: false });
+    expect(await custodian(b, A), 'the first article was never checked').toMatchObject({ pickupVerifiedBy: null, custodyBegun: false });
+
+    const T2 = await tache(b, A, 'colis-bis');
+    expect(await ops(b, '/ops/assign', { command_id: 'a-colis-y-avant', taskId: T2, riderId: Y }), 'held by the check on its second article').toEqual({
+      status: 409,
+      json: { ok: false, reason: 'pickup_verified_not_sealed', orderIds: [B] },
+    });
+    // The desk names the parcel by its first article.
+    expect(await absent(b, 'abs-colis', A)).toEqual({ status: 200, json: { ok: true, status: 'annule', orderIds: [B] } });
+    expect(await custodian(b, B), 'the check on the second article is cancelled').toMatchObject({ pickupVerifiedBy: null, custodyBegun: false });
+    const y = await ops(b, '/ops/assign', { command_id: 'a-colis-y', taskId: T2, riderId: Y });
+    expect(y.status, JSON.stringify(y.json)).toBe(200);
+    expect((await actifs(b, A)).map((a) => a['riderId'])).toEqual([Y]);
+  }, 90_000);
+
   it('X checked on his live course and never came back: « Reprendre » is refused as before; the cancel takes his course back with a fresh code, his seal is refused, and another rider does the pickup', async () => {
     const b = banc();
     const X = 'rider-vivant-x';

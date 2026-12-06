@@ -3469,7 +3469,12 @@ export class LogisticsDO {
       const key = this.env.SERA_PRODUCE_SECRET ?? '';
       if (custody === undefined || key === '') return Response.json({ ok: false, reason: 'custody_non_relie' }, { status: 503 });
       const active = this.courseDe(orderId);
-      const articles = active !== undefined ? this.ordresDeCourse(active) : [orderId];
+      // With no live course, the parcel's own articles, as the assign reads its waiting task:
+      // the desk names a parcel by one article, and the check may sit on another.
+      const voyage = active === undefined ? this.voyageursDe(orderId) : undefined;
+      const articles = active !== undefined
+        ? this.ordresDeCourse(active)
+        : Array.isArray(voyage) && voyage.includes(orderId) ? voyage : [orderId];
       const verifies: string[] = [];
       const commencees: string[] = [];
       for (const id of articles) {
