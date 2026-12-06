@@ -717,3 +717,53 @@ describe('SAC-RETOUR-1 — the arm flush cannot keep a seller key the bag outgre
     ).toEqual({ [A]: { rider: cleCoursier, seller: cleVendeur2 }, [B]: { rider: cleCoursier, seller: cleVendeur2 } });
   }, 60_000);
 });
+
+/**
+ * ═══ THE SUPPLIER'S CONSOLE LOST THE ANSWER — ITS RETRY AFTER THE CLOSE ═══
+ *
+ * Boutik+ asks this door, then writes the return in its own book. If the
+ * answer is lost between the two (a crash, a cut line), its retry repeats
+ * the same command. Before the course closes the live course answers it
+ * again; after the course closes and moves to its record there is no live
+ * course left to judge, and the retry must still hear what was answered.
+ * So the command that confirmed a round, replayed with the same code, is
+ * answered from the closed course's record with the bag that round covered
+ * — and nothing else is: another code, an order that round did not cover,
+ * a command that confirmed nothing, all hear « non confirmé ».
+ */
+describe('a confirmation the supplier’s console lost is heard again after the course closed', () => {
+  it('each round’s confirming command, replayed with the same code once the course has closed, answers « confirmé » for the bag it covered; another code, another order, a later retype or an unknown command answers « non confirmé », and the closed course stays as it was', async () => {
+    const { c, cleCoursier, premiere } = await jusquAuRetourDeB('rj');
+    const { hold, code, A, B } = c;
+    expect(premiere, 'round 1 covered A').toEqual({ ok: true, verdict: 'confirme', orderIds: [A] });
+
+    const seconde = await intake(hold, '/intake/retour/verify', { command_id: 'sv2-rj', orderId: B, code: cleCoursier });
+    expect(seconde.json, 'round 2 covers the whole bag').toEqual({ ok: true, verdict: 'confirme', orderIds: [A, B] });
+    // He types it again while the course is live: the same word, but this
+    // command is not the one that confirmed the round.
+    const retape = await intake(hold, '/intake/retour/verify', { command_id: 'sv3-rj', orderId: B, code: cleCoursier });
+    expect(retape.json).toEqual({ ok: true, verdict: 'confirme', orderIds: [A, B] });
+    const reconfirme = await attendre(() => vue(hold, code), (x) => typeof x?.['codeRetourFournisseur'] === 'string', 'the new seller key was never released');
+    const rendB = await c.ports.custody.completeReturn({ commandId: id('h-b-rj'), orderId: B, sellerKey: reconfirme!['codeRetourFournisseur'] as string, riderKey: cleCoursier }, code);
+    expect(rendB).toMatchObject({ kind: 'recorded', body: { kind: 'returned_to_supplier' } });
+    await attendre(() => vue(hold, code), (x) => x === null, 'the package course never closed');
+    const ferme = async () => (await produit(hold, '/produce/course-retournee', { command_id: 'sonde-rj', orderId: A, at: T })).json;
+    const avant = await ferme();
+    expect(avant, 'the course is closed, by its own door’s word').toMatchObject({ ok: true, status: 'deja_retournee' });
+
+    const rejoue = (command_id: string, orderId: string, code: string) => intake(hold, '/intake/retour/verify', { command_id, orderId, code });
+    const un = await rejoue(`sv1-rj`, A, cleCoursier);
+    expect(un, 'round 1’s command, replayed: the bag it covered').toEqual({ status: 200, json: { ok: true, verdict: 'confirme', orderIds: [A] } });
+    expect(ReturnCheckAnswerV1Schema.parse(un.json)).toEqual(un.json);
+    const deux = await rejoue('sv2-rj', B, cleCoursier);
+    expect(deux, 'round 2’s command, replayed: the bag it covered').toEqual({ status: 200, json: { ok: true, verdict: 'confirme', orderIds: [A, B] } });
+    expect(ReturnCheckAnswerV1Schema.parse(deux.json)).toEqual(deux.json);
+
+    const non = { status: 200, json: { ok: true, verdict: 'non_confirme' } };
+    expect(await rejoue('sv1-rj', A, 'ZZZ-ZZZ'), 'another code').toEqual(non);
+    expect(await rejoue('sv1-rj', B, cleCoursier), 'an order round 1 did not cover').toEqual(non);
+    expect(await rejoue('sv3-rj', B, cleCoursier), 'a retype that confirmed nothing new').toEqual(non);
+    expect(await rejoue('sv-jamais-rj', A, cleCoursier), 'a command never heard').toEqual(non);
+    expect(await ferme(), 'a replay writes nothing').toEqual(avant);
+  }, 60_000);
+});

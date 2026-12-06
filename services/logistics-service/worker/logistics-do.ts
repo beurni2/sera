@@ -431,6 +431,14 @@ interface RetourRow {
   /** When the supplier confirmed the rider's code on his console. First-wins
    *  within one seller key; a later article joining clears it. */
   confirmeAt?: string;
+  /**
+   * The command that confirmed each seller key, and the bag its answer named.
+   * His console writes the return only after hearing the answer, so a lost
+   * answer comes back as the same command — after the course has closed too,
+   * when only the closed course's record is left to answer it. One per
+   * seller key, so never more than the bag's articles.
+   */
+  confirmations?: { commandId: string; orderIds: string[] }[];
   /** The two arms on custody: 'pending' until both answered ok. */
   armPhase: 'pending' | 'done';
   armAttempts: number;
@@ -3873,6 +3881,18 @@ export class LogisticsDO {
       const active = this.courseDe(orderId);
       const retour = active === undefined ? undefined : this.retours[active.assignmentId];
       const donne = normaliseCodeRamassage(body['code'] as string);
+      if (active === undefined && donne !== '') {
+        // The course closed: only the command that confirmed a round, with
+        // the same code, hears that round's answer again from the record.
+        const commandId = (body['command_id'] as string).trim();
+        for (const row of Object.values((await this.archiveDeCourse(orderId))?.retours ?? {})) {
+          const tour = row.confirmations?.find((t) => t.commandId === commandId && t.orderIds.includes(orderId));
+          if (tour === undefined || !(await timingSafeEqual(donne, normaliseCodeRamassage(row.codeRetour)))) continue;
+          const rejeu = { ok: true as const, verdict: 'confirme' as const, orderIds: tour.orderIds };
+          if (!ReturnCheckAnswerV1Schema.safeParse(rejeu).success) throw formeRefusee();
+          return Response.json(rejeu);
+        }
+      }
       const verdict =
         retour !== undefined && donne !== '' && (await timingSafeEqual(donne, normaliseCodeRamassage(retour.codeRetour)))
           ? 'confirme'
@@ -3888,7 +3908,8 @@ export class LogisticsDO {
           : { ok: true as const, verdict };
       if (!ReturnCheckAnswerV1Schema.safeParse(reponse).success) throw formeRefusee();
       if (verdict === 'confirme' && active !== undefined && retour !== undefined && retour.confirmeAt === undefined) {
-        this.retours[active.assignmentId] = { ...retour, confirmeAt: now };
+        const tour = { commandId: (body['command_id'] as string).trim(), orderIds: retour.orderIds ?? [retour.orderId] };
+        this.retours[active.assignmentId] = { ...retour, confirmeAt: now, confirmations: [...(retour.confirmations ?? []), tour] };
         await this.state.storage.put(SNAP_RETOURS, this.retours);
       }
       return Response.json(reponse);

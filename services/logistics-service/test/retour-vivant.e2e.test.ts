@@ -370,6 +370,11 @@ describe('RETOUR-VIVANT-1 — the road home crosses BOTH real Workers', () => {
     const probe = await produceDoor(logistics, '/produce/course-retournee', LIVREE_KEY, { orderId: O, command_id: 'probe-rv1', at: T_PLUS_16 });
     expect(probe.status).toBe(200);
     expect(probe.json).toMatchObject({ ok: true, status: 'deja_retournee', assignment: { assignmentId, orderId: O, riderId: RIDER, status: 'returned' } });
+    // His console lost the answer and retries after the close: the command
+    // that confirmed is answered from the closed course's record, the same
+    // word as before; the later retype confirmed nothing and hears no.
+    expect((await supplierTypes(logistics, INTAKE, { command_id: 'sv-2', orderId: O, code: codeRetour.toLowerCase().replace('-', ' ') })).json).toEqual({ ok: true, verdict: 'confirme', orderIds: [O] });
+    expect((await supplierTypes(logistics, INTAKE, { command_id: 'sv-3', orderId: O, code: codeRetour })).json).toEqual({ ok: true, verdict: 'non_confirme' });
     // …and a re-opened return for the same closed course settles by name too.
     const reouvert = await produceDoor(logistics, '/produce/retour-ouvert', LIVREE_KEY, { orderId: O, command_id: 'probe-rv1-o', at: T_PLUS_16 });
     expect(reouvert.json).toEqual({ ok: true, status: 'aucune_course' });
