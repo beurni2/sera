@@ -764,6 +764,18 @@ export type CustodyCommand =
       amount: number;
       attribution: 'founder_attested';
       at: string;
+    }
+  /**
+   * The founder cancels the accepted pickup check: the rider who checked the
+   * goods left before sealing them (« Le coursier ne revient pas »), relayed
+   * by logistics on its produce key. Custody never began, so nothing changes
+   * hands; the spent code is released so a new one can be armed.
+   */
+  | {
+      kind: 'void_pickup_verification';
+      command_id: string;
+      attribution: 'founder_attested';
+      at: string;
     };
 
 /**
@@ -1122,7 +1134,7 @@ export class CustodyDO {
    */
   private repeatedAcceptedCheck(cmd: Extract<CustodyCommand, { kind: 'verify_pickup' }>): RecordedOutcome | null {
     if (cmd.attribution !== 'rider_authenticated') return null;
-    const first = this.log.find(
+    const first = this.depuisAnnulation().find(
       (row) => row.cmd.kind === 'verify_pickup' && row.outcome.httpStatus === 200 && row.outcome.body['kind'] === 'accepted',
     );
     if (first === undefined) return null;
@@ -1171,11 +1183,22 @@ export class CustodyDO {
     return CustodyDO.memeEmpreinte(derniere.cmd.returnSealDigest, cmd.returnSealDigest) ? derniere.outcome : null;
   }
 
+  /** The log after the founder's last cancel of the pickup check: a check he
+   *  cancelled names nobody, so every reader of « who checked » starts here.
+   *  Only an accepted cancel is ever logged (a refused one writes nothing). */
+  private depuisAnnulation(): LoggedCommand[] {
+    let apres = 0;
+    this.log.forEach((row, i) => {
+      if (row.cmd.kind === 'void_pickup_verification') apres = i + 1;
+    });
+    return this.log.slice(apres);
+  }
+
   /** WHO verified this pickup, from this object's own log — `null` when no
    *  verification has been accepted (the spine refuses that case separately,
    *  with its own reason, so this never has to guess). */
   private acceptedVerificationRider(): string | null {
-    for (const row of this.log) {
+    for (const row of this.depuisAnnulation()) {
       if (row.cmd.kind !== 'verify_pickup') continue;
       if (row.outcome.httpStatus !== 200) continue;
       if (row.outcome.body['kind'] !== 'accepted') continue;
@@ -1375,6 +1398,8 @@ export class CustodyDO {
         };
       case 'declare_lost':
         return spine.declareLost(cmd.amount, cmd.at);
+      case 'void_pickup_verification':
+        return spine.voidPickupVerification(cmd.at);
     }
   }
 
@@ -2437,7 +2462,11 @@ export class CustodyDO {
        * before the code was armed — consumed it.
        */
       if (cmd.secretKind === 'pickup_verification_code') {
-        const consumed = this.log.some(
+        // Only a check AFTER this arm can have spent its code: once the
+        // founder cancels a check, a new code is armed, and the old check
+        // says nothing about it.
+        const propre = this.log.findIndex((row) => row.cmd.kind === 'arm_secret' && row.cmd.command_id === cmd.command_id);
+        const consumed = this.log.slice(propre + 1).some(
           (row) => row.cmd.kind === 'verify_pickup'
             && row.outcome.body['reason'] !== 'pickup_code_refused'
             && row.outcome.body['reason'] !== 'pickup_code_not_yet',
@@ -2809,7 +2838,7 @@ export class CustodyDO {
       // seconds, judged HERE, at the read, by the policy that check was taken
       // under — nothing judged earlier is stored, so a wake from the log says
       // the same. `null` while no check was accepted.
-      const controle = this.log.find((row) => row.cmd.kind === 'verify_pickup' && row.outcome.httpStatus === 200 && row.outcome.body['kind'] === 'accepted');
+      const controle = this.depuisAnnulation().find((row) => row.cmd.kind === 'verify_pickup' && row.outcome.httpStatus === 200 && row.outcome.body['kind'] === 'accepted');
       const jugement = controle?.cmd.kind === 'verify_pickup' ? runPickupVerification(controle.cmd.input) : null;
       return Response.json({
         ok: true,
@@ -4125,6 +4154,47 @@ export class CustodyDO {
     }
 
     /**
+     * « Le coursier ne revient pas » (founder ruling, batch 19): the rider who
+     * checked the goods at the supplier left before sealing them. The
+     * founder's console act, relayed by logistics on its produce key; never a
+     * rider's door. It cancels the accepted check (the ledger keeps the cancel
+     * as its own entry) and releases the spent code, so logistics can arm a
+     * new one and another rider can do the pickup. Custody never began, so
+     * nothing changes hands. A sealed parcel or no accepted check is refused
+     * with its reason and writes no row.
+     */
+    if (request.method === 'POST' && pathname === '/pickup/annuler') {
+      if (request.headers.get('X-Rider-Authenticated') !== null) {
+        return Response.json({ ok: false, reason: 'not_founder_door' }, { status: 409 });
+      }
+      const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+      if (body === null || !isBoundedStr(body['command_id'], MAX_ID) || (body['at'] !== undefined && !isIso(body['at']))) {
+        return malformed();
+      }
+      const cmd: CustodyCommand = {
+        kind: 'void_pickup_verification',
+        command_id: (body['command_id'] as string).trim(),
+        attribution: 'founder_attested',
+        at: (body['at'] as string | undefined) ?? new Date().toISOString(),
+      };
+      const prior = this.priorFor(cmd);
+      if (prior.kind === 'duplicate') return this.replayOutcome(prior.outcome, cmd);
+      if (atEnAvance(body)) return enAvanceRefuse();
+      if (prior.kind === 'conflict') {
+        return Response.json({ ok: false, reason: 'command_id_reused_with_other_content' }, { status: 409 });
+      }
+      const refus = this.spine.pickupVoidRefusal();
+      if (refus !== null) return Response.json({ ok: false, reason: refus }, { status: 409 });
+      if (this.tooLargeToCommit(cmd)) {
+        return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
+      }
+      this.apply(this.spine, cmd);
+      const recorded: RecordedOutcome = { httpStatus: 200, body: { ok: true, status: 'annule' } };
+      await this.commit(cmd, recorded);
+      return Response.json(recorded.body, { status: recorded.httpStatus });
+    }
+
+    /**
      * A parcel lost on the road (founder ruling 2026-11-27): the founder's
      * console act, relayed by logistics on its produce key for each article.
      * Never a rider's act, never Shop+'s. Final: once declared, any later
@@ -4322,7 +4392,7 @@ export class CustodyDO {
        */
       const DOOR_ACTS: ReadonlySet<CustodyCommand['kind']> = new Set([
         'delivery_evidence', 'confirm_drop', 'door_inspection', 'door_refusal', 'door_expire', 'open_return', 'return_handover',
-        'unlock_drop_code',
+        'unlock_drop_code', 'void_pickup_verification',
       ]);
       const doorActs = this.log
         .filter((row) => DOOR_ACTS.has(row.cmd.kind))

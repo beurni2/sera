@@ -1702,35 +1702,15 @@ export class LogisticsDO {
    * the course stays his (`custody_begun`, naming those articles).
    */
   private async refusSiVerifieNonScelle(orderIds: readonly string[], refuserSiCommencee = false): Promise<Response | null> {
-    const custody = this.env.CUSTODY;
-    const key = this.env.SERA_PRODUCE_SECRET ?? '';
     const muet = (): Response => Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
-    if (custody === undefined || key === '') return muet();
+    if (this.env.CUSTODY === undefined || (this.env.SERA_PRODUCE_SECRET ?? '') === '') return muet();
     const verifies: string[] = [];
     const commencees: string[] = [];
     for (const orderId of orderIds) {
-      try {
-        const res = await custody.fetch(
-          new Request(`https://custody/produce/custodian?orderId=${encodeURIComponent(orderId)}`, {
-            method: 'GET',
-            headers: { Authorization: `Bearer ${key}` },
-            signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
-          }),
-        );
-        const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-        if (!res.ok || body === null || body['ok'] !== true) return muet();
-        // No file yet: nothing was checked, nothing can be stranded.
-        if (body['open'] === false) continue;
-        if (body['open'] !== true) return muet();
-        const verifiePar = body['pickupVerifiedBy'];
-        const scelle = body['custodyBegun'];
-        // A custody that does not say both (one deploy behind) is not read as « not checked ».
-        if (typeof scelle !== 'boolean' || !(typeof verifiePar === 'string' || verifiePar === null)) return muet();
-        if (typeof verifiePar === 'string' && !scelle) verifies.push(orderId);
-        if (refuserSiCommencee && scelle) commencees.push(orderId);
-      } catch {
-        return muet();
-      }
+      const lu = await this.controleDe(orderId);
+      if (lu === 'muet') return muet();
+      if (lu.verifie && !lu.commencee) verifies.push(orderId);
+      if (refuserSiCommencee && lu.commencee) commencees.push(orderId);
     }
     if (verifies.length > 0) {
       return Response.json({ ok: false, reason: 'pickup_verified_not_sealed', orderIds: verifies }, { status: 409 });
@@ -1739,6 +1719,40 @@ export class LogisticsDO {
       return Response.json({ ok: false, reason: 'custody_begun', orderIds: commencees }, { status: 409 });
     }
     return null;
+  }
+
+  /**
+   * Custody's own word on one article, read fresh: has a rider's pickup
+   * check been accepted (and not cancelled by the founder), and has a
+   * courier ever sealed it? No file yet is « neither ». Silence (unbound,
+   * timeout, non-2xx, unreadable, or a custody one deploy behind that does
+   * not say both) is `muet`, never a guess.
+   */
+  private async controleDe(orderId: string): Promise<{ verifie: boolean; commencee: boolean } | 'muet'> {
+    const custody = this.env.CUSTODY;
+    const key = this.env.SERA_PRODUCE_SECRET ?? '';
+    if (custody === undefined || key === '') return 'muet';
+    try {
+      const res = await custody.fetch(
+        new Request(`https://custody/produce/custodian?orderId=${encodeURIComponent(orderId)}`, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${key}` },
+          signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
+        }),
+      );
+      const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (!res.ok || body === null || body['ok'] !== true) return 'muet';
+      // No file yet: nothing was checked, nothing can be stranded.
+      if (body['open'] === false) return { verifie: false, commencee: false };
+      if (body['open'] !== true) return 'muet';
+      const verifiePar = body['pickupVerifiedBy'];
+      const scelle = body['custodyBegun'];
+      // A custody that does not say both (one deploy behind) is not read as « not checked ».
+      if (typeof scelle !== 'boolean' || !(typeof verifiePar === 'string' || verifiePar === null)) return 'muet';
+      return { verifie: typeof verifiePar === 'string', commencee: scelle };
+    } catch {
+      return 'muet';
+    }
   }
 
   /**
@@ -3104,6 +3118,26 @@ export class LogisticsDO {
       if (tenus.length > 0 && codesScelles === undefined) {
         return Response.json({ ok: false, reason: 'custody_begun', orderIds: tenus }, { status: 409 });
       }
+      /**
+       * A pickup checked at the stall that no courier sealed (the rider who
+       * checked left): that check spent the order's only pickup code, so a
+       * new course could never arm its own and its road into custody would
+       * be refused for ever. Refused to anyone, the rider who checked
+       * included, until the founder cancels that check (« Le coursier ne
+       * revient pas »). Asked only of a task still waiting (a repeat over a
+       * live course replays as before); a silent custody does not stop the
+       * door, as above.
+       */
+      if (this.queue.get((body['taskId'] as string).trim())?.status === 'queued') {
+        const nonScelles: string[] = [];
+        for (const id of ordresTache) {
+          const lu = await this.controleDe(id);
+          if (lu !== 'muet' && lu.verifie && !lu.commencee) nonScelles.push(id);
+        }
+        if (nonScelles.length > 0) {
+          return Response.json({ ok: false, reason: 'pickup_verified_not_sealed', orderIds: nonScelles }, { status: 409 });
+        }
+      }
       if (this.ridersPortantHorsCourse(tenus).has((body['riderId'] as string).trim())) {
         return Response.json({ ok: false, reason: 'rider_already_has_active_assignment' }, { status: 409 });
       }
@@ -3373,6 +3407,115 @@ export class LogisticsDO {
           takenBackBy: outcome.assignment.takenBackBy ?? null,
         },
       });
+    }
+    /**
+     * ═══ « LE COURSIER NE REVIENT PAS » — THE FOUNDER CANCELS AN UNSEALED PICKUP CHECK ═══
+     *
+     * Founder ruling (batch 19 card « Yes, all of them »); the rule book:
+     * « If the rider who checked the goods at the supplier leaves before
+     * sealing them, the founder may cancel that check from his desk. Custody
+     * never began, so nothing changes hands; a new pickup code is made and
+     * another rider does the pickup. »
+     *
+     * By order: every article of the live course that carries it, or the
+     * order alone when no course does (the check landed as « Reprendre »
+     * took the course back). Custody's word on each article is read fresh
+     * first: silence moves nothing, a sealed article refuses the whole act
+     * (that parcel is the courier's), and nothing checked is refused by name.
+     * Custody cancels each check first (and refuses there itself if a seal
+     * landed meanwhile); then the course, if any, is taken back as
+     * « Reprendre » does, which arms a fresh pickup code nobody holds, and
+     * with no course the order's own row arms one. The next assign arms its own.
+     *
+     * The same command id again: custody replays its record, and nothing
+     * more moves here — not even a course given since, which this act did
+     * not name.
+     */
+    if (request.method === 'POST' && pathname === '/ops/course/coursier-absent') {
+      const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+      if (body === null || !isStr(body['command_id']) || !isStr(body['orderId'])) return malformed();
+      const commandId = (body['command_id'] as string).trim();
+      const orderId = (body['orderId'] as string).trim();
+      const custody = this.env.CUSTODY;
+      const key = this.env.SERA_PRODUCE_SECRET ?? '';
+      if (custody === undefined || key === '') return Response.json({ ok: false, reason: 'custody_non_relie' }, { status: 503 });
+      const active = this.courseDe(orderId);
+      const articles = active !== undefined ? this.ordresDeCourse(active) : [orderId];
+      const verifies: string[] = [];
+      const commencees: string[] = [];
+      for (const id of articles) {
+        const lu = await this.controleDe(id);
+        if (lu === 'muet') return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+        if (lu.commencee) commencees.push(id);
+        else if (lu.verifie) verifies.push(id);
+      }
+      if (commencees.length > 0) return Response.json({ ok: false, reason: 'custody_begun', orderIds: commencees }, { status: 409 });
+      const annuler = async (id: string): Promise<{ status: number; reason: unknown; duplicate: boolean } | undefined> => {
+        try {
+          const res = await custody.fetch(new Request('https://custody/produce/pickup/annuler', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+            body: JSON.stringify({ orderId: id, command_id: `absent-${commandId}`, at: now }),
+          }));
+          const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+          return { status: res.status, reason: answer?.['reason'], duplicate: answer?.['duplicate'] === true };
+        } catch {
+          return undefined;
+        }
+      };
+      if (verifies.length === 0) {
+        // Nothing checked now: this act may be done already, and custody's record says so.
+        const rejoues: string[] = [];
+        for (const id of articles) {
+          const r = await annuler(id);
+          if (r !== undefined && r.status === 200 && r.duplicate) rejoues.push(id);
+        }
+        if (rejoues.length > 0) return Response.json({ ok: true, status: 'annule', orderIds: rejoues, duplicate: true });
+        return Response.json({ ok: false, reason: 'pickup_not_verified' }, { status: 409 });
+      }
+      const annules: string[] = [];
+      for (const id of verifies) {
+        const r = await annuler(id);
+        if (r === undefined || r.status >= 500) return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
+        // Cancelled before under this id, and checked again since: a later check is not this act's.
+        if (r.status === 200 && r.duplicate) return Response.json({ ok: true, status: 'annule', orderIds: [id], duplicate: true });
+        if (r.status === 409 && r.reason === 'custody_begun') {
+          return Response.json({ ok: false, reason: 'custody_begun', orderIds: [id] }, { status: 409 });
+        }
+        if (r.status !== 200) {
+          return Response.json({ ok: false, reason: 'custody_refused', detail: typeof r.reason === 'string' ? r.reason : 'refused' }, { status: 409 });
+        }
+        annules.push(id);
+      }
+      const course = active !== undefined ? this.book.get(active.assignmentId) : undefined;
+      if (course !== undefined && ACTIVE_ASSIGNMENT_STATUSES.includes(course.status)) {
+        const outcome = await this.dispatch.takeBack(course.assignmentId, 'fondateur', now);
+        if (outcome.ok) {
+          if (!outcome.duplicate && this.desarmer(outcome.assignment)) {
+            await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+          }
+          for (const id of this.ordresDeCourse(outcome.assignment)) await this.readCustodian(id, now);
+          if (!outcome.duplicate) await this.finirAnnulee(outcome.assignment.orderId, now);
+          await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
+        }
+      } else {
+        let arme = false;
+        for (const id of annules) {
+          const row = this.custodyOutbox[id];
+          // A course given while custody answered arms its own code.
+          if (row === undefined || this.courseDe(id) !== undefined) continue;
+          this.custodyOutbox[id] = {
+            ...row,
+            phase: row.phase === 'open' ? 'open' : 'arm',
+            attempts: 0,
+            code: mintCodeVerification(),
+            armId: `arm-pickup-absent-${commandId}`,
+          };
+          arme = true;
+        }
+        if (arme) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+      }
+      return Response.json({ ok: true, status: 'annule', orderIds: annules });
     }
     /**
      * ═══ PURGE-ESSAI — THE FOUNDER RETIRES ONE TEST COURSE FROM THE BOARD ═══

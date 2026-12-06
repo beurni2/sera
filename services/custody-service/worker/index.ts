@@ -269,6 +269,9 @@ const PRODUCE_ROUTES: ReadonlySet<string> = new Set([
   'GET /drop-code/lock', 'POST /drop-code/unlock',
   // A parcel lost on the road: the founder's console act, relayed per article.
   'POST /colis/perdu',
+  // « Le coursier ne revient pas »: the founder cancels an unsealed pickup
+  // check, relayed per article. Never a rider's act, never Shop+'s.
+  'POST /pickup/annuler',
 ]);
 // COLIS-FOURNISSEUR-1 — a third act: Shop+ declares a package's door
 // collection reference to each article's file before the charge. It carries
@@ -327,7 +330,7 @@ const ROUTES_OBJET = [
   '/attestations', '/colis/perdu', '/custodian', '/custody/begin', '/delivery/decide', '/delivery/drop',
   '/delivery/evidence', '/door-reference', '/door-signal', '/door/expire', '/door/inspection', '/door/refusal',
   '/drop-code/lock', '/drop-code/unlock', '/events', '/ledger', '/ledger/verify', '/liability-claims',
-  '/order/open', '/return/apply', '/return/claim', '/return/handover', '/return/open', '/secrets/arm',
+  '/order/open', '/pickup/annuler', '/return/apply', '/return/claim', '/return/handover', '/return/open', '/secrets/arm',
   '/transit/arrive', '/transit/depart', '/verification', '/wires/reviver',
 ];
 const cheminsDe = (routes: ReadonlySet<string>): string[] => [...routes].map((r) => r.slice(r.indexOf(' ') + 1));
