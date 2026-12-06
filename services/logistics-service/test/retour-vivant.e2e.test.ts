@@ -57,6 +57,9 @@ interface Hold {
   logistics?: Miniflare;
   /** Custody's object store, so a test can read a stored row. */
   custodyDir?: string;
+  /** Set by a test that must know when logistics' pickup-code arms landed:
+   *  each arm's command and custody's status, read off the wire, never altered. */
+  armes?: { commandId: string; status: number }[];
 }
 
 function spawnCustody(hold: Hold): Miniflare {
@@ -90,7 +93,14 @@ function spawnLogistics(hold: Hold): Miniflare {
     durableObjects: { LOGISTICS: 'LogisticsDO' },
     durableObjectsPersist: mkdtempSync(join(tmpdir(), 'retour-vivant-logistics-')),
     serviceBindings: {
-      CUSTODY: (request: Request) => hold.custody!.dispatchFetch(request.url, request as never) as never,
+      CUSTODY: async (request: Request) => {
+        const arme = hold.armes !== undefined && new URL(request.url).pathname === '/produce/secrets/arm'
+          ? ((await request.clone().json()) as Json)['command_id'] as string
+          : undefined;
+        const res = await hold.custody!.dispatchFetch(request.url, request as never);
+        if (arme !== undefined) hold.armes!.push({ commandId: arme, status: res.status });
+        return res as never;
+      },
     },
     bindings: {
       SERA_OPS_SECRET: OPS,
@@ -611,7 +621,7 @@ describe('« Reprendre » follows custody\'s parcel record, and an opened return
   }, 120_000);
 
   it('custody says a return opened while no course carries the order: logistics does not answer it as settled, custody keeps the message, and once a course carries the order the next send opens the return', async () => {
-    const hold: Hold = {};
+    const hold: Hold = { armes: [] };
     spawnLogistics(hold);
     spawnCustody(hold);
     const logistics = hold.logistics!;
@@ -624,6 +634,29 @@ describe('« Reprendre » follows custody\'s parcel record, and an opened return
     await intake(logistics, '/intake/readiness', { orderId: O, ready: true, asOf: T, supplierRef: SUPPLIER });
     const composed = await ops(logistics, '/ops/task', { command_id: 'rsc-t', orderId: O, location: LOC, window: WIN });
     expect(composed['ok'], JSON.stringify(composed)).toBe(true);
+
+    // The rider who will hold the parcel had his own course on it, accepted
+    // and taken back before custody's file goes further: a sealed parcel's
+    // courier is given back only the codes of his own taken-back course.
+    await ops(logistics, '/ops/riders', { riderId: RIDER, displayName: RIDER, phoneAlias: 'rsc' });
+    await ops(logistics, '/ops/riders/certify', { riderId: RIDER, certified: true });
+    const code = (await ops(logistics, '/ops/rider-code/mint', { riderId: RIDER }))['code'] as string;
+    const { acts } = appPorts(logistics);
+    await acts.ackPrivacy(code);
+    expect((await acts.startShift(code)).ok).toBe(true);
+    const sienne = await ops(logistics, '/ops/assign', { command_id: 'rsc-a0', taskId: composed['taskId'], riderId: RIDER });
+    expect(sienne['ok'], JSON.stringify(sienne)).toBe(true);
+    const sienneId = (sienne['assignment'] as Json)['assignmentId'] as string;
+    expect((await acts.accepterCourse(code, sienneId)).ok).toBe(true);
+    expect(await ops(logistics, '/ops/assignment/take-back', { command_id: 'rsc-tb', assignmentId: sienneId, custodyNotBegun: true })).toMatchObject({ ok: true });
+    // The take-back arms a fresh pickup code on custody; the founder's arm
+    // below must land after it, or it would be replaced.
+    for (let i = 0; i < 80 && !hold.armes!.some((a) => a.commandId === `arm-pickup-fin-${sienneId}` && a.status === 200); i += 1) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(hold.armes!.filter((a) => a.commandId === `arm-pickup-fin-${sienneId}`).map((a) => a.status)).toEqual([200]);
+    const recomposed = await ops(logistics, '/ops/task', { command_id: 'rsc-t2', orderId: O, location: LOC, window: WIN });
+    expect(recomposed['ok'], JSON.stringify(recomposed)).toBe(true);
 
     // Custody's file reaches an opened return founder-attested, on the test harness's road to the object —
     // the chain exactly as logistics will open it.
@@ -649,13 +682,7 @@ describe('« Reprendre » follows custody\'s parcel record, and an opened return
     expect(await custodian(custody, O)).toBe(`courier:${RIDER}`);
 
     // A course now carries the order: custody's next send opens the return on it.
-    await ops(logistics, '/ops/riders', { riderId: RIDER, displayName: RIDER, phoneAlias: 'rsc' });
-    await ops(logistics, '/ops/riders/certify', { riderId: RIDER, certified: true });
-    const code = (await ops(logistics, '/ops/rider-code/mint', { riderId: RIDER }))['code'] as string;
-    const { acts } = appPorts(logistics);
-    await acts.ackPrivacy(code);
-    expect((await acts.startShift(code)).ok).toBe(true);
-    const granted = await ops(logistics, '/ops/assign', { command_id: 'rsc-a', taskId: composed['taskId'], riderId: RIDER });
+    const granted = await ops(logistics, '/ops/assign', { command_id: 'rsc-a', taskId: recomposed['taskId'], riderId: RIDER });
     expect(granted['ok'], JSON.stringify(granted)).toBe(true);
     expect(await attendreLigne(hold, (row) => row?.['status'] === 'delivered', 'the next send never opened the return', 150_000)).toMatchObject({ status: 'delivered' });
     const ouvert = await attendreMoi(logistics, code, (a) => a !== null && typeof a['codeRetour'] === 'string', 'the return never reached the course');

@@ -932,6 +932,14 @@ export class LogisticsDO {
    *  (`reveillerProduce`), on the revivals' own pace but apart from them: a
    *  wake never postpones a revival (in memory: a throttle, never a fact). */
   private reveilleAt: Record<string, number> = {};
+  /**
+   * The accepted courses « Reprendre » is deciding on, between custody's two
+   * reads (in memory only: a crash drops it, and the course is simply
+   * accepted again). While a course is here, custody hears it is not
+   * accepted, so no check or seal can start on it until the take-back has
+   * decided.
+   */
+  private reprisesEnCours = new Set<string>();
   /** Records and pointers to store in the next persist batch (see COURSE_PREFIX). */
   private aEcrire: Record<string, unknown> = {};
   /** The instant the 30-day sweep last set the alarm to (`CLE_REVEIL`, read at load). */
@@ -3080,7 +3088,23 @@ export class LogisticsDO {
        * refusal below, under the same name.
        */
       await this.refreshCustody((body['riderId'] as string).trim(), now);
-      if (this.ridersPortantHorsCourse().has((body['riderId'] as string).trim())) {
+      /**
+       * Custody's fresh word on this task's own articles. A parcel a courier
+       * holds goes on with him alone: any other rider is refused by the name
+       * « Reprendre » uses, and he may be given its task — with the codes of
+       * the course he sealed it under, because a sealed parcel never gets
+       * fresh ones (his seal is the one custody registered).
+       */
+      const ordresTache = this.ordresDeTache((body['taskId'] as string).trim());
+      await Promise.all(ordresTache.map((id) => this.readCustodian(id, now)));
+      const tenus = ordresTache.filter((id) => this.custodyFacts[id]?.custodian?.startsWith('courier:') === true);
+      const parUnAutre = tenus.filter((id) => this.custodyFacts[id]!.custodian !== courierActor((body['riderId'] as string).trim()));
+      if (parUnAutre.length > 0) return Response.json({ ok: false, reason: 'custody_begun', orderIds: parUnAutre }, { status: 409 });
+      const codesScelles = tenus.length > 0 ? this.codesDeLaCourseScellee((body['riderId'] as string).trim(), tenus) : undefined;
+      if (tenus.length > 0 && codesScelles === undefined) {
+        return Response.json({ ok: false, reason: 'custody_begun', orderIds: tenus }, { status: 409 });
+      }
+      if (this.ridersPortantHorsCourse(tenus).has((body['riderId'] as string).trim())) {
         return Response.json({ ok: false, reason: 'rider_already_has_active_assignment' }, { status: 409 });
       }
       /**
@@ -3148,7 +3172,7 @@ export class LogisticsDO {
           // ROUTE-DIRECTE — the pickup code and the seal are minted together,
           // in the same batch as the assignment, so a course can never exist
           // with a road into custody but no seal to travel it on.
-          this.codesVerification[outcome.assignment.assignmentId] = {
+          this.codesVerification[outcome.assignment.assignmentId] = codesScelles !== undefined ? { ...codesScelles } : {
             code: mintCodeVerification(),
             scelle: mintCodeScelle(),
             // RETOUR-VIVANT-1 — the NEW return seal (§6.4), minted with the
@@ -3184,7 +3208,8 @@ export class LogisticsDO {
             throw e;
           }
           this.custodyOutbox[id] = {
-            phase: 'open',
+            // A parcel he already sealed: its file is open and its pickup spent, nothing to send.
+            phase: tenus.includes(id) ? 'done' : 'open',
             rest: 'none',
             attempts: 0,
             taskId: this.custodyOutbox[id]?.taskId ?? outcome.assignment.taskId,
@@ -3280,15 +3305,38 @@ export class LogisticsDO {
       }
       // Only an accepted course can hold a checked pickup or a sealed parcel: the code reaches no one before.
       const enCours = this.book.get((body['assignmentId'] as string).trim());
-      if (enCours !== undefined && enCours.status === 'acknowledged') {
-        const refus = await this.refusSiVerifieNonScelle(this.ordresDeCourse(enCours), true);
+      const marquee = enCours !== undefined && enCours.status === 'acknowledged' ? enCours : undefined;
+      if (marquee !== undefined) {
+        const refus = await this.refusSiVerifieNonScelle(this.ordresDeCourse(marquee), true);
         if (refus !== null) return refus;
+        // Another « Reprendre » of this course is still deciding: no answer yet, ask again.
+        if (this.reprisesEnCours.has(marquee.assignmentId)) {
+          return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+        }
+        this.reprisesEnCours.add(marquee.assignmentId);
       }
-      const outcome = await this.dispatch.takeBack(
-        (body['assignmentId'] as string).trim(),
-        ((body['dispatcherId'] as string | undefined) ?? 'fondateur').trim(),
-        now,
-      );
+      let outcome: Awaited<ReturnType<LeasedDispatch['takeBack']>>;
+      try {
+        /**
+         * Custody's first answer may be late: the rider can check and seal
+         * while it travels. The course is marked first, so custody now hears
+         * it is not accepted and nothing new can start on it, then custody is
+         * asked again. What landed before the mark ends the race as if it
+         * had landed before « Reprendre »: the same refusals, the course
+         * untouched and still his.
+         */
+        if (marquee !== undefined) {
+          const encore = await this.refusSiVerifieNonScelle(this.ordresDeCourse(marquee), true);
+          if (encore !== null) return encore;
+        }
+        outcome = await this.dispatch.takeBack(
+          (body['assignmentId'] as string).trim(),
+          ((body['dispatcherId'] as string | undefined) ?? 'fondateur').trim(),
+          now,
+        );
+      } finally {
+        if (marquee !== undefined) this.reprisesEnCours.delete(marquee.assignmentId);
+      }
       if (!outcome.ok) {
         // The refusal carries its reason and nothing else — no orchestrator
         // internals riding along (verifier minor).
@@ -4009,7 +4057,8 @@ export class LogisticsDO {
       return Response.json({
         ok: true,
         riderId: record.riderId,
-        courseAcceptee: course !== undefined && course.riderId === record.riderId && course.status === 'acknowledged',
+        courseAcceptee:
+          course !== undefined && course.riderId === record.riderId && course.status === 'acknowledged' && !this.reprisesEnCours.has(course.assignmentId),
       });
     }
 
@@ -5128,7 +5177,7 @@ export class LogisticsDO {
    * name, and `assignable` says so on the board and the roster. Read from the
    * stored facts as last heard — no custody call.
    */
-  private ridersPortantHorsCourse(): Set<string> {
+  private ridersPortantHorsCourse(sauf: readonly string[] = []): Set<string> {
     const enCourse = new Set<string>();
     for (const [, record] of this.book.snapshot().assignments) {
       if (!ACTIVE_ASSIGNMENT_STATUSES.includes(record.status)) continue;
@@ -5136,9 +5185,33 @@ export class LogisticsDO {
     }
     const portant = new Set<string>();
     for (const [orderId, fact] of Object.entries(this.custodyFacts)) {
+      // `sauf`: the articles of the task the assign door is giving him.
+      if (sauf.includes(orderId)) continue;
       if (fact.custodian?.startsWith('courier:') && !enCourse.has(`${fact.custodian}|${orderId}`)) portant.add(fact.custodian.slice('courier:'.length));
     }
     return portant;
+  }
+
+  /** The articles a queued task carries: its order, or its package's. */
+  private ordresDeTache(taskId: string): string[] {
+    const tete = this.queue.get(taskId)?.orderId;
+    if (tete === undefined) return [];
+    const voyage = this.voyageursDe(tete);
+    return Array.isArray(voyage) && voyage.length > 1 && voyage[0] === tete ? [...voyage] : [tete];
+  }
+
+  /**
+   * The codes of the course this rider sealed these articles under: his
+   * latest course on them that « Reprendre » took back, still in the book.
+   */
+  private codesDeLaCourseScellee(riderId: string, orderIds: readonly string[]): { code: string; scelle?: string; scelleRetour?: string } | undefined {
+    const sienne = this.book
+      .snapshot()
+      .assignments.map(([, r]) => r)
+      .filter((r) => r.status === 'taken_back_by_dispatch' && r.riderId === riderId && this.codesVerification[r.assignmentId] !== undefined)
+      .filter((r) => this.ordresDeCourse(r).some((id) => orderIds.includes(id)))
+      .sort((a, b) => ((a.takenBackAt ?? '') < (b.takenBackAt ?? '') ? 1 : -1))[0];
+    return sienne === undefined ? undefined : this.codesVerification[sienne.assignmentId];
   }
 
   /** The dispatch board — queued tasks, the roster, live assignments. Reads
