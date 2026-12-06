@@ -222,6 +222,22 @@ capture no-route-ml-positive pass node scripts/gates/no-ml-libs.mjs
 log "gate: no-route-ML — NEGATIVE FIXTURE (ML dep + inference import, must fail)"
 capture no-route-ml-negative fail node scripts/gates/no-ml-libs.mjs gates/fixtures/negative/no-ml-libs
 
+# A run over the whole product reads the ROOT manifest too, and no fixture run
+# does. This builds a throwaway layout with stub product roots and a root
+# manifest carrying one banned dev dependency, and requires a refusal.
+log "gate: no-route-ML — a banned dependency in the ROOT manifest only (must fail)"
+NOML_TMP="$(mktemp -d)"
+cleanup_noml() { rm -rf "$NOML_TMP"; }
+trap cleanup_noml EXIT
+for dir in apps services packages; do
+  mkdir -p "$NOML_TMP/$dir"
+  printf 'export const stub = 0;\n' > "$NOML_TMP/$dir/stub.ts"
+done
+printf '{\n  "name": "root-manifest-probe",\n  "private": true,\n  "devDependencies": { "@tensorflow/tfjs": "4.22.0" }\n}\n' > "$NOML_TMP/package.json"
+capture no-route-ml-negative-root-manifest fail bash -c 'cd "$1" && node "$2/scripts/gates/no-ml-libs.mjs"' _ "$NOML_TMP" "$ROOT"
+cleanup_noml
+trap - EXIT
+
 log "gate: off-shift-location — repo source, shift-scoped module only (must pass)"
 capture off-shift-location-positive pass node scripts/gates/off-shift-location.mjs
 
