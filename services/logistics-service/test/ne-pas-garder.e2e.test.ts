@@ -101,4 +101,8 @@ describe('every answer of the logistics Worker but /health says Â« do not keep Â
   it('the liveness probe is left as it was', async () => {
     expect(await entete('/health', 'GET')).toEqual({ status: 200, cache: null });
   }, 60_000);
+
+  it('/health by any other method is stamped like every other answer', async () => {
+    for (const method of ['HEAD', 'POST', 'OPTIONS']) expect((await entete('/health', method)).cache, method).toBe(PRIVE);
+  }, 60_000);
 });
