@@ -1229,6 +1229,14 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
       opsDecide: { status: 404, json: { ok: false, reason: 'not_found' } },
       opsDrop: { status: 404, json: { ok: false, reason: 'not_found' } },
     });
+    // The decision is the object's own, after a proof: no door carries it, so
+    // the producer's key and the rider's own code are refused it the same way.
+    const produceDecide = await call('POST', '/produce/delivery/decide', auth(PRODUCE_KEY), { orderId: D_ORDER, command_id: 'cmd-liv-decide-prod', at: T });
+    const riderDecide = await call('POST', '/rider/delivery/decide', auth(RIDER_CODE), { orderId: D_ORDER, command_id: 'cmd-liv-decide-rider' });
+    expect({ produceDecide, riderDecide }).toEqual({
+      produceDecide: { status: 404, json: { ok: false, reason: 'not_found' } },
+      riderDecide: { status: 404, json: { ok: false, reason: 'not_found' } },
+    });
     expect(JSON.stringify((await call('GET', `/ops/ledger?orderId=${D_ORDER}`, opsAuth)).json)).toBe(avant);
 
     // ── the drop code, LAST, on the rider's road — wrong refused (and not burned), right transfers

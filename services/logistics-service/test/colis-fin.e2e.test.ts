@@ -845,6 +845,50 @@ describe('an article the rider refused at the stall ends « never picked up », 
     expect(await moi(logistics, code), 'no rider holds a course named by it').toBeNull();
   }, LONG);
 
+  it('the way out of that: pay at the door, the first article cancelled before any rider took the package; « Retirer » on it from the console, and the other two come back as one bag to « à préparer », are composed again and go to a rider', async () => {
+    const { logistics } = both();
+    const A = 'ord-cfin-ta';
+    const B = 'ord-cfin-tb';
+    const C = 'ord-cfin-tc';
+    const RIDER = 'rider-cfin-t';
+    const colis = { packageId: 'col-ct', orderIds: [A, B, C] };
+    for (const o of [A, B, C]) {
+      await intake(logistics, '/intake/funding', { orderId: o, status: 'funded', paymentMode: DOOR, asOf: T, package: colis });
+      await intake(logistics, '/intake/readiness', { orderId: o, ready: true, asOf: T, supplierRef: SUPPLIER });
+    }
+    const composed = await ops(logistics, '/ops/task', {
+      command_id: 'ct-t', orderId: A, location: LOC, window: WIN,
+      articles: [{ orderId: A, libelle: 'Article 1' }, { orderId: B, libelle: 'Article 2' }, { orderId: C, libelle: 'Article 3' }],
+    });
+    expect(composed.status, JSON.stringify(composed.json)).toBe(200);
+    await ops(logistics, '/ops/riders', { riderId: RIDER, displayName: 'Boss ct', phoneAlias: 'ct' });
+    await ops(logistics, '/ops/riders/certify', { riderId: RIDER, certified: true });
+    const code = (await ops(logistics, '/ops/rider-code/mint', { riderId: RIDER })).json['code'] as string;
+    const { acts } = appPorts(logistics);
+    await acts.ackPrivacy(code);
+    expect((await acts.startShift(code)).ok).toBe(true);
+    await annule(logistics, A, colis, DOOR);
+
+    // Stuck as the control above: the waiting course is not given, and the other two are not offered apart from it.
+    expect(await ops(logistics, '/ops/assign', { command_id: 'ct-a0', taskId: composed.json['taskId'], riderId: RIDER }))
+      .toEqual({ status: 409, json: { ok: false, stage: 'lease', reason: 'eligibility_not_attested' } });
+    const avant = ((await ops(logistics, '/ops/a-preparer')).json['attente'] as Json[]).map((l) => l['orderId']);
+    expect(avant.filter((o) => o === B || o === C), 'the other two wait under the cancelled first article').toEqual([]);
+
+    expect(await desk(logistics).retirer(A)).toEqual({ kind: 'ok', value: 'retire' });
+    const attente = (await ops(logistics, '/ops/a-preparer')).json['attente'] as Json[];
+    expect(attente.map((l) => [l['orderId'], l['colis']])).toEqual([[B, { packageId: 'col-ct', orderIds: [B, C] }]]);
+
+    const recompose = await ops(logistics, '/ops/task', {
+      command_id: 'ct-t2', orderId: B, location: LOC, window: WIN,
+      articles: [{ orderId: B, libelle: 'Article 2' }, { orderId: C, libelle: 'Article 3' }],
+    });
+    expect(recompose.json, JSON.stringify(recompose.json)).toMatchObject({ ok: true, admitted: true, colis: { orderIds: [B, C] } });
+    const granted = await ops(logistics, '/ops/assign', { command_id: 'ct-a', taskId: recompose.json['taskId'], riderId: RIDER });
+    expect(granted.json['ok'], JSON.stringify(granted.json)).toBe(true);
+    expect(await moi(logistics, code)).toMatchObject({ orderId: B, assignmentId: (granted.json['assignment'] as Json)['assignmentId'] });
+  }, LONG);
+
   it('control: every article refused at the stall: nothing closes by itself, and « Retirer le colis » ends the course as before', async () => {
     const { logistics, custody, hold } = both();
     const A = 'ord-cfin-xa';
