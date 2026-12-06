@@ -30,7 +30,7 @@ import { attemptReturnHandover } from './src/two-key-return';
 import { mintCommandId } from './src/offline/commandId';
 import { appendSosRaise, SOS_RAISE_KIND, type SosRaiseIntent } from './src/offline/sos';
 import { appendEvidence } from './src/offline/evidence';
-import { createDocumentActMemoryStore, createDocumentOutboxStore, createDocumentPhoneIdStore, onFileKeptAside } from './src/offline/documentStore';
+import { createDocumentActMemoryStore, createDocumentDerniereCourseStore, createDocumentOutboxStore, createDocumentPhoneIdStore, onFileKeptAside } from './src/offline/documentStore';
 import { createManualConnectivity, type Connectivity } from './src/offline/connectivity';
 import { bindDeviceConnectivity } from './src/offline/expoConnectivity';
 import { pendingCount, drainOnReconnect, stillPending } from './src/offline/backlog';
@@ -180,7 +180,7 @@ import {
   windowIsOpen,
   type ActPhase,
 } from './src/net/act-model';
-import { loadActMemory, rememberAct, type ActStage } from './src/net/act-memory';
+import { forgetDerniereCourse, loadActMemory, loadDerniereCourse, rememberAct, rememberDerniereCourse, type ActStage } from './src/net/act-memory';
 import { FasoActCode, FasoCheckAnswer } from './src/ui/faso-act-code';
 import { FpIn, FpPulseDot, QuoteRule as FasoQuoteRule, CornerTicks as FasoCornerTicks } from './src/ui/signature';
 import { C as FASO } from './src/ui/faso';
@@ -377,6 +377,7 @@ export default function App() {
    * killed app put the rider back on a spent pickup code.
    */
   const actMemoryStore = useMemo(() => createDocumentActMemoryStore(), []);
+  const derniereCourseStore = useMemo(() => createDocumentDerniereCourseStore(), []);
   // SERA-S4: connectivity is REAL, behind a port (expo-network on device); the
   // manual port also backs the demo toggle. `offline` is DERIVED from it — the
   // retired compile-time connectivity constant is gone. `backlog` is the REAL
@@ -1111,26 +1112,48 @@ export default function App() {
     returnDone(handoverPhase) ||
     (verifyPhase.kind === 'answered' && verifyPhase.answer.kind === 'recorded' && !maySeal(verifyPhase));
   const connecte = liveSession !== null;
+  const riderIdSession = liveSession?.riderId ?? null;
   const derniereCourse = useRef<{ code: string; orderId: string; tenue: boolean; finie: boolean } | null>(null);
   const [courseQuittee, setCourseQuittee] = useState<'fermee' | 'reprise' | null>(null);
+  // After a kill the memory above is empty: the phone's own record of the
+  // course it last carried says the card — for this rider only, by his id.
+  useEffect(() => {
+    if (!connecte || riderIdSession === null || dwellOrderId !== null) return;
+    let live = true;
+    void loadDerniereCourse(derniereCourseStore, riderIdSession).then(
+      (course) => {
+        if (live && course !== null && !course.finie) setCourseQuittee(course.tenue ? 'fermee' : 'reprise');
+      },
+      // Unreadable memory is no memory — never a crash on a rider's launch.
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [connecte, riderIdSession, dwellOrderId, derniereCourseStore]);
   useEffect(() => {
     // A sign-in under way empties the course for a moment: not the course leaving.
     if (riderCode === null || !connecte) return;
     const avant = derniereCourse.current;
     if (dwellOrderId !== null) {
       const meme = avant !== null && avant.code === riderCode && avant.orderId === dwellOrderId;
-      derniereCourse.current = {
+      const course = {
         code: riderCode,
         orderId: dwellOrderId,
         tenue: courseTenue || (meme && avant.tenue),
         finie: courseFinie || (meme && avant.finie),
       };
+      derniereCourse.current = course;
+      if (riderIdSession !== null) {
+        void rememberDerniereCourse(derniereCourseStore, { orderId: course.orderId, riderId: riderIdSession, tenue: course.tenue, finie: course.finie })
+          .catch(() => setPersistFailed(true));
+      }
       if (!meme) setCourseQuittee(null);
       return;
     }
     derniereCourse.current = null;
     if (avant !== null && avant.code === riderCode && !avant.finie) setCourseQuittee(avant.tenue ? 'fermee' : 'reprise');
-  }, [riderCode, connecte, dwellOrderId, courseTenue, courseFinie]);
+  }, [riderCode, connecte, dwellOrderId, courseTenue, courseFinie, riderIdSession, derniereCourseStore]);
   const colisGardes = liveSession?.manifest.custodyCount ?? 0;
   const finDeServiceAutorisee = liveSession?.manifest.finDeServiceAutorisee === true;
   // After the reset above, so a course that arrives already confirmed keeps its flag.
@@ -4067,7 +4090,13 @@ export default function App() {
                     <FasoCard>
                       <FasoBody>{t(courseQuittee === 'fermee' ? 'service.course_fermee' : 'service.course_reprise')}</FasoBody>
                       <FasoBody>{t('service.course_aide')}</FasoBody>
-                      <FasoGhostButton label={t('sos.close')} onPress={() => setCourseQuittee(null)} />
+                      <FasoGhostButton
+                        label={t('sos.close')}
+                        onPress={() => {
+                          setCourseQuittee(null);
+                          void forgetDerniereCourse(derniereCourseStore).catch(() => setPersistFailed(true));
+                        }}
+                      />
                     </FasoCard>
                   ) : null}
                   {/* Honest empty state — encouraging, truthful, never a fake count. */}

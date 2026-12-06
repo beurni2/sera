@@ -74,6 +74,8 @@ const ACCEPTEE = { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true };
 const SCELLEE = { ok: true, status: 'custody_with_courier', riderId: RIDER, chain: { task_id: TASK, package_id: PKG } };
 
 interface Monde {
+  /** The rider logistics names for the code typed (another rider on the same phone, for a control). */
+  qui: string;
   /** Does the book still give him the course? */
   course: boolean;
   shift: 'on_shift' | 'off_shift';
@@ -93,7 +95,7 @@ interface Monde {
 }
 
 const monde = (): Monde => ({
-  course: true, shift: 'on_shift', finAutorisee: false,
+  qui: RIDER, course: true, shift: 'on_shift', finAutorisee: false,
   verifiee: false, reponses: null, sceau: null, gardien: null, partie: false, arrivee: false, preuve: false, livree: false, vus: new Map(),
 });
 
@@ -115,10 +117,10 @@ function logistics(m: Monde): Route {
         json: {
           ok: true,
           rider: {
-            riderId: RIDER, displayName: 'Boss', certified: true, privacyAckOk: true,
+            riderId: m.qui, displayName: 'Boss', certified: true, privacyAckOk: true,
             shift: { status: m.shift },
             manifest: {
-              id: `man-${RIDER}`, riderId: RIDER, version: tenu ? 2 : 1,
+              id: `man-${m.qui}`, riderId: m.qui, version: tenu ? 2 : 1,
               status: stops.length === 0 && inventaire.length === 0 ? 'closed' : 'active',
               orderedStops: stops.map((s) => s.stopId),
               custodyInventory: inventaire,
@@ -361,5 +363,101 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     await s.press('Passer hors ligne');
     expect(finDeService(w)).toBe(1);
     s.unmount();
+  });
+});
+
+describe('the card outlives a kill: the phone remembers the course it last carried', () => {
+  /** Imported after the module reset, so the disk this test reads is the disk the app writes to. */
+  let disk: typeof import('./doubles/expo-file-system');
+  beforeEach(async () => {
+    disk = await import('./doubles/expo-file-system');
+  });
+
+  /** The phone is killed and opened again: only what is on its disk and the session survive. */
+  async function relancer(s: Screen, m: Monde, code = CODE) {
+    s.unmount();
+    const w = wire([logistics(m), custody(m)]);
+    const s2 = await mountRider();
+    await s2.type(code);
+    await s2.press('Entrer');
+    return { s: s2, w };
+  }
+
+  it('taken back at the stall while the app was killed: the relaunch says « Séra a repris cette course. » and the next step; « Fermer » clears it, and the launch after says nothing', async () => {
+    const m = monde();
+    const { s } = await ouvrir(m);
+    await s.press('Oui', 2);
+    m.course = false;
+
+    const r = await relancer(s, m);
+    expect(r.s.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
+    expect(r.s.shows(REPRISE), `the rider is told why the course left: ${ecran(r.s)}`).toBe(true);
+    expect(r.s.shows(AIDE), ecran(r.s)).toBe(true);
+    expect(r.s.shows(FERMEE) || r.s.shows(GARDE), 'one card, the one that is true').toBe(false);
+    await r.s.press('Fermer');
+    expect(r.s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(r.s.shows(REPRISE), 'the card closed').toBe(false);
+    expect(r.s.shows(AUCUNE), ecran(r.s)).toBe(true);
+
+    const r2 = await relancer(r.s, m);
+    expect(r2.s.shows(AUCUNE), ecran(r2.s)).toBe(true);
+    expect(r2.s.shows(REPRISE) || r2.s.shows(FERMEE), 'said once, and closed').toBe(false);
+    r2.s.unmount();
+  });
+
+  it('on the road, the package passed to another hand while the app was killed: the relaunch says « Séra a fermé cette course. »; the phone keeps no code, seal or pickup code', async () => {
+    const m = monde();
+    const { s } = await ouvrir(m);
+    await scelle(s, m);
+    await s.press('En route');
+    m.gardien = 'courier:rider-autre';
+    m.course = false;
+
+    const r = await relancer(s, m);
+    expect(r.s.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
+    expect(r.s.shows(FERMEE), `the rider is told why the course left: ${ecran(r.s)}`).toBe(true);
+    expect(r.s.shows(AIDE), ecran(r.s)).toBe(true);
+    expect(r.s.shows(REPRISE) || r.s.shows(GARDE), 'one card, the one that is true').toBe(false);
+    expect(r.s.canPress('Fermer'), ecran(r.s)).toBe(true);
+
+    const fichiers = disk.__files();
+    for (const nom of ['sera-act-memory.json', 'sera-derniere-course.json']) {
+      for (const secret of [CODE, PICKUP, SEAL, DROP]) expect(fichiers[nom] ?? '', `no secret on the phone: ${nom}`).not.toContain(secret);
+    }
+    const octets = fichiers['sera-derniere-course.json'] ?? '';
+    expect(Object.keys(JSON.parse(octets)['derniere-course.v1']).sort(), 'the course, the rider and two flags, nothing else').toEqual(['finie', 'orderId', 'riderId', 'tenue']);
+    r.s.unmount();
+  });
+
+  it('control — another rider signs in on the same phone after the kill: no card about a course that was not his', async () => {
+    const m = monde();
+    const { s } = await ouvrir(m);
+    await s.press('Oui', 2);
+    m.course = false;
+    m.qui = 'rider-autre-telephone';
+
+    const r = await relancer(s, m, 'SR-WXYZ-WXYZ-WXYZ');
+    expect(r.s.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
+    expect(r.s.shows(AUCUNE), ecran(r.s)).toBe(true);
+    expect(r.s.shows(REPRISE) || r.s.shows(FERMEE), `another rider's course is not said: ${ecran(r.s)}`).toBe(false);
+    r.s.unmount();
+  });
+
+  it('control — a course this phone handed to the buyer, then a kill: the relaunch shows no card', async () => {
+    const m = monde();
+    const { s } = await ouvrir(m);
+    await scelle(s, m);
+    await s.press('En route');
+    await s.press('Je suis arrivé');
+    await s.type(DROP);
+    await s.press('Confirmer la remise');
+    expect(m.livree).toBe(true);
+    m.course = false;
+
+    const r = await relancer(s, m);
+    expect(r.s.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
+    expect(r.s.shows(AUCUNE), ecran(r.s)).toBe(true);
+    expect(r.s.shows(FERMEE) || r.s.shows(REPRISE) || r.s.shows(GARDE), `no card after his own delivery: ${ecran(r.s)}`).toBe(false);
+    r.s.unmount();
   });
 });

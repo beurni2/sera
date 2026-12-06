@@ -179,3 +179,55 @@ export function forgetActs(store: ActMemoryStore): Promise<void> {
     await store.write(JSON.stringify(root));
   });
 }
+
+/**
+ * The course this phone last carried, as far as « Séra a repris / a fermé
+ * cette course » needs it: which order, which rider, whether custody had the
+ * package in his hands, and whether this phone saw the course end. Kept under
+ * its own key so the card outlives a kill. It names the rider by his id —
+ * never his code — and holds no secret.
+ */
+export interface DerniereCourse {
+  readonly orderId: string;
+  readonly riderId: string;
+  readonly tenue: boolean;
+  readonly finie: boolean;
+}
+
+const KEY_COURSE = 'derniere-course.v1';
+
+/** The last course this rider carried on this phone, or `null`. */
+export function loadDerniereCourse(store: ActMemoryStore, riderId: string): Promise<DerniereCourse | null> {
+  return inLane(store, async () => {
+    const parsed = await readRoot(store);
+    if (parsed === null) return null;
+    const held = parsed[KEY_COURSE];
+    if (held === null || typeof held !== 'object') return null;
+    const c = held as Record<string, unknown>;
+    // Another rider's course on a shared phone is not his to be told about.
+    if (c['riderId'] !== riderId || typeof c['orderId'] !== 'string') return null;
+    if (typeof c['tenue'] !== 'boolean' || typeof c['finie'] !== 'boolean') return null;
+    return { orderId: c['orderId'], riderId, tenue: c['tenue'], finie: c['finie'] };
+  });
+}
+
+export function rememberDerniereCourse(store: ActMemoryStore, course: DerniereCourse): Promise<void> {
+  return inLane(store, async () => {
+    const root = (await readRoot(store)) ?? {};
+    if (Array.isArray(root)) {
+      throw new Error('act-memory: refusing to write over a non-memory store');
+    }
+    root[KEY_COURSE] = { orderId: course.orderId, riderId: course.riderId, tenue: course.tenue, finie: course.finie };
+    await store.write(JSON.stringify(root));
+  });
+}
+
+/** « Fermer » on the card: the course is said, and nothing about it stays. */
+export function forgetDerniereCourse(store: ActMemoryStore): Promise<void> {
+  return inLane(store, async () => {
+    const root = await readRoot(store);
+    if (root === null) return;
+    delete root[KEY_COURSE];
+    await store.write(JSON.stringify(root));
+  });
+}

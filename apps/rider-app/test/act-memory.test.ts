@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { forgetActs, loadActMemory, rememberAct, type ActMemoryStore } from '../src/net/act-memory';
+import { forgetActs, forgetDerniereCourse, loadActMemory, loadDerniereCourse, rememberAct, rememberDerniereCourse, type ActMemoryStore, type DerniereCourse } from '../src/net/act-memory';
 import { append, restore, type OutboxEntry, type OutboxStore } from '../src/offline/outbox';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -183,5 +183,54 @@ describe('⚠ THE ACT MEMORY DOES NOT LIVE IN THE OUTBOX\'S FILE (blocker A1)', 
     await append(outbox, sos);
     expect((await restore(outbox)).map((e) => e.commandId)).toEqual(['cmd-sos-1']);
     expect((await loadActMemory(memory as ActMemoryStore, 'ord-1'))?.stage).toBe('verification_accepted');
+  });
+});
+
+describe('the course this phone last carried, for the card that outlives a kill', () => {
+  const course = { orderId: 'ord-1', riderId: 'rider-a', tenue: true, finie: false };
+
+  it('is given back to the rider who carried it, and to no other', async () => {
+    const store = fakeStore();
+    await rememberDerniereCourse(store, course);
+    expect(await loadDerniereCourse(store, 'rider-a')).toEqual(course);
+    expect(await loadDerniereCourse(store, 'rider-b')).toBeNull();
+  });
+
+  it('lives beside the act stage without touching it, and stays when the acts are forgotten', async () => {
+    const store = fakeStore('{"other":"kept"}');
+    await rememberAct(store, { orderId: 'ord-1', stage: 'custody_taken' });
+    await rememberDerniereCourse(store, course);
+    expect((await loadActMemory(store, 'ord-1'))?.stage).toBe('custody_taken');
+    await forgetActs(store);
+    expect(await loadDerniereCourse(store, 'rider-a')).toEqual(course);
+    expect(JSON.parse(store.bytes() ?? '{}')['other']).toBe('kept');
+  });
+
+  it('« Fermer » forgets it, and nothing else', async () => {
+    const store = fakeStore('{"other":"kept"}');
+    await rememberAct(store, { orderId: 'ord-1', stage: 'custody_taken' });
+    await rememberDerniereCourse(store, course);
+    await forgetDerniereCourse(store);
+    expect(await loadDerniereCourse(store, 'rider-a')).toBeNull();
+    expect((await loadActMemory(store, 'ord-1'))?.stage).toBe('custody_taken');
+    expect(JSON.parse(store.bytes() ?? '{}')['other']).toBe('kept');
+  });
+
+  it('a record that is not whole is no record', async () => {
+    for (const held of [{ orderId: 'ord-1', riderId: 'rider-a', tenue: 'oui', finie: false }, { riderId: 'rider-a', tenue: true, finie: false }, 'texte']) {
+      const store = fakeStore(JSON.stringify({ 'derniere-course.v1': held }));
+      expect(await loadDerniereCourse(store, 'rider-a')).toBeNull();
+    }
+  });
+
+  it('holds no secret: the order, the rider id and two flags, nothing else', async () => {
+    const store = fakeStore();
+    // Handed more than it keeps, it still writes the four fields only.
+    await rememberDerniereCourse(store, { ...course, code: RIDER_CODE, pickupCode: PICKUP_CODE, sealId: SEAL_ID } as DerniereCourse);
+    const bytes = store.bytes() ?? '';
+    expect(bytes).not.toContain(PICKUP_CODE);
+    expect(bytes).not.toContain(SEAL_ID);
+    expect(bytes).not.toContain(RIDER_CODE);
+    expect(Object.keys(JSON.parse(bytes)['derniere-course.v1']).sort()).toEqual(['finie', 'orderId', 'riderId', 'tenue']);
   });
 });

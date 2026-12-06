@@ -43,6 +43,11 @@ const ACT_MEMORY_FILE = 'sera-act-memory.json';
  *  rider is signed in (`phoneId.ts`). Its own file, like the two above. */
 const PHONE_ID_FILE = 'sera-telephone.txt';
 
+/** The course this phone last carried (`act-memory.ts`, for the card that
+ *  outlives a kill). Its own file: the act memory stays unwritten until
+ *  custody answers an act. */
+const DERNIERE_COURSE_FILE = 'sera-derniere-course.json';
+
 const keptAsideListeners = new Set<() => void>();
 
 /** Hear about every file kept aside, so the rider can be told. Returns the way
@@ -106,6 +111,7 @@ function documentFile(name: string): OutboxStore {
 let outboxStore: OutboxStore | null = null;
 let actMemoryStore: OutboxStore | null = null;
 let phoneIdStore: OutboxStore | null = null;
+let derniereCourseStore: OutboxStore | null = null;
 
 export function createDocumentOutboxStore(): OutboxStore {
   return (outboxStore ??= documentFile(OUTBOX_FILE));
@@ -121,4 +127,8 @@ export function createDocumentActMemoryStore(): OutboxStore {
  *  a reboot), same torn-write-safe I/O, its own file. */
 export function createDocumentPhoneIdStore(): OutboxStore {
   return (phoneIdStore ??= documentFile(PHONE_ID_FILE));
+}
+
+export function createDocumentDerniereCourseStore(): OutboxStore {
+  return (derniereCourseStore ??= documentFile(DERNIERE_COURSE_FILE));
 }
