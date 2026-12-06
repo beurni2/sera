@@ -65,6 +65,10 @@ afterAll(() => {
  * production events that make a cross-object call reject: a deploy terminating
  * in-flight DO calls, a transient stub failure, an overloaded claim object.
  */
+// Each test boots its own workerd. On a busy runner that boot alone can take
+// seconds, so every test here carries a limit: the storms their 120 s, the two
+// throwing objects the 60 s most custody end-to-end files use. The limit only
+// catches a hang; it checks no rule.
 function bootWithThrowingClaims(dir: string): Miniflare {
   const wrapper = `
     import worker, { CustodyDO, PackageClaimDO } from './worker.mjs';
@@ -416,7 +420,7 @@ describe('a claim object that throws is answered, not crashed through', () => {
     });
     expect(again.status).toBe(200);
     await healthy.dispose();
-  });
+  }, 60_000);
 });
 
 /**
@@ -453,5 +457,5 @@ describe('a custody object that escapes its own catch is still answered by the d
     expect(health.status).toBe(200);
     await health.text();
     await mf.dispose();
-  });
+  }, 60_000);
 });

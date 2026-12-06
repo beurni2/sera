@@ -94,7 +94,9 @@ function fichiers(dir: string): { valeurs: string[]; meta: string[] } {
 function lignes(dir: string): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
   for (const p of fichiers(dir).valeurs) {
-    const db = new DatabaseSync(p, { readOnly: true });
+    // The Worker keeps writing this file while the test reads it; without a
+    // busy wait a read that lands on a write throws « database is locked ».
+    const db = new DatabaseSync(p, { readOnly: true, timeout: 2_000 });
     try {
       for (const row of db.prepare('SELECT key, value FROM _cf_KV').all() as { key: string; value: Uint8Array }[]) {
         out.set(row.key, Buffer.from(row.value));
@@ -114,7 +116,9 @@ function lu<T>(dir: string, key: string): T | undefined {
 /** The instant the platform holds the object's alarm for (ms), or null when none is set. */
 function alarme(dir: string): number | null {
   for (const p of fichiers(dir).meta) {
-    const db = new DatabaseSync(p, { readOnly: true });
+    // The Worker keeps writing this file while the test reads it; without a
+    // busy wait a read that lands on a write throws « database is locked ».
+    const db = new DatabaseSync(p, { readOnly: true, timeout: 2_000 });
     try {
       const q = db.prepare('SELECT scheduled_time FROM _cf_ALARM');
       q.setReadBigInts(true);

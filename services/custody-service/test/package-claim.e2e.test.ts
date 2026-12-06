@@ -105,7 +105,9 @@ function storedKeys(dir: string): string[] {
   const keys: string[] = [];
   for (const file of filesUnder(dir)) {
     if (!file.endsWith('.sqlite') || file.includes('metadata')) continue;
-    const db = new DatabaseSync(file);
+    // The Worker keeps writing this file while the test reads it; without a
+    // busy wait a read that lands on a write throws « database is locked ».
+    const db = new DatabaseSync(file, { timeout: 2_000 });
     try {
       for (const row of db.prepare('select key from _cf_KV').all() as unknown as { key: Uint8Array }[]) {
         keys.push(Buffer.from(row.key).toString('latin1'));

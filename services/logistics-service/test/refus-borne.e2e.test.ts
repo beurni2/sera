@@ -119,7 +119,9 @@ function stored(dir: string): Map<string, Uint8Array> {
       const p = join(d, f);
       if (statSync(p).isDirectory()) walk(p);
       else if (f.endsWith('.sqlite') && f !== 'metadata.sqlite') {
-        const db = new DatabaseSync(p, { readOnly: true });
+        // The Worker keeps writing this file while the test reads it; without a
+        // busy wait a read that lands on a write throws « database is locked ».
+        const db = new DatabaseSync(p, { readOnly: true, timeout: 2_000 });
         for (const row of db.prepare('SELECT key, value FROM _cf_KV').all() as { key: string; value: Uint8Array }[]) out.set(row.key, row.value);
         db.close();
       }

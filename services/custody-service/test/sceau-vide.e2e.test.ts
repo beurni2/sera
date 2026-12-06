@@ -38,6 +38,9 @@ afterAll(() => {
   for (const d of dirs) rmSync(d, { recursive: true, force: true });
 });
 
+// Each test boots its own workerd. On a busy runner that boot alone can take
+// seconds, so every test here carries the 60 s limit most custody end-to-end
+// files use; the limit only catches a hang, it checks no rule.
 function boot(): Miniflare {
   const dir = mkdtempSync(join(tmpdir(), 'custody-sceau-vide-'));
   dirs.push(dir);
@@ -120,6 +123,6 @@ describe('a blank seal is refused at the route, and custody does not move (SE-I0
       const led = await hit(mf, 'GET', `/ops/ledger?orderId=${orderId}`);
       expect(led.json['currentCustodian']).toBe(`courier:${RIDER}`);
       await mf.dispose();
-    });
+    }, 60_000);
   }
 });

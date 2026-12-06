@@ -323,7 +323,9 @@ function lu<V>(dir: string, key: string): V | undefined {
         const v = walk(p);
         if (v !== undefined) return v;
       } else if (e.name.endsWith('.sqlite') && e.name !== 'metadata.sqlite') {
-        const db = new DatabaseSync(p, { readOnly: true });
+        // The Worker keeps writing this file while the test reads it; without a
+        // busy wait a read that lands on a write throws « database is locked ».
+        const db = new DatabaseSync(p, { readOnly: true, timeout: 2_000 });
         try {
           for (const row of db.prepare('SELECT key, value FROM _cf_KV').all() as { key: string; value: Uint8Array }[]) {
             if (row.key === key) return deserialize(Buffer.from(row.value)) as V;

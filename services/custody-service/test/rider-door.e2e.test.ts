@@ -82,6 +82,9 @@ function logisticsStub(opts: { known: Map<string, string>; mode?: 'ok' | 'throw'
   };
 }
 
+// Each test boots its own workerd. On a busy runner that boot alone can take
+// seconds, so every test here carries the 60 s limit most custody end-to-end
+// files use; the limit only catches a hang, it checks no rule.
 function boot(dir: string, stub: (r: Request) => Promise<Response>, opts: { wired?: boolean } = {}): Miniflare {
   const wired = opts.wired !== false;
   return new Miniflare({
@@ -156,7 +159,7 @@ describe('the rider takes custody with his own code', () => {
     expect(taken).toHaveLength(1);
     expect(taken[0]).toMatchObject({ riderId: RIDER, attribution: 'rider_authenticated' });
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('IGNORES a riderId in the body — the identity is logistics answer, never the caller words', async () => {
     const dir = freshDir('no-smuggle');
@@ -176,7 +179,7 @@ describe('the rider takes custody with his own code', () => {
     expect(led.json).toMatchObject({ currentCustodian: `courier:${RIDER}` });
     expect(String(led.json['currentCustodian'])).not.toContain('SOMEONE-ELSE');
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('a code logistics does not know is the one uniform 401, and moves nothing', async () => {
     const dir = freshDir('unknown');
@@ -200,7 +203,7 @@ describe('the rider takes custody with his own code', () => {
     expect(String((await call(mf, 'GET', `/ops/ledger?orderId=${ORDER}`, OPS)).json['currentCustodian'] ?? ''))
       .not.toContain('courier');
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('a revoked code stops working here the moment it stops working there', async () => {
     const dir = freshDir('revoked');
@@ -219,7 +222,7 @@ describe('the rider takes custody with his own code', () => {
     expect(String((await call(mf, 'GET', `/ops/ledger?orderId=${ORDER}`, OPS)).json['currentCustodian'] ?? ''))
       .not.toContain('courier');
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('an unwired custody Worker refuses the rider door, indistinguishably', async () => {
     const dir = freshDir('unwired');
@@ -231,7 +234,7 @@ describe('the rider takes custody with his own code', () => {
     expect(res.status).toBe(401);
     expect(res.json).toMatchObject({ error: 'unauthorized' });
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('logistics unreachable is said plainly, not mistaken for a bad code', async () => {
     const dir = freshDir('down');
@@ -245,7 +248,7 @@ describe('the rider takes custody with his own code', () => {
     // No stack trace reaches the rider's phone (the round-3 door lesson).
     expect(JSON.stringify(res.json)).not.toContain('unreachable');
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('an ok answer that names no rider is a refusal — corroborated, not counted', async () => {
     const dir = freshDir('nameless');
@@ -258,7 +261,7 @@ describe('the rider takes custody with his own code', () => {
     expect(String((await call(mf, 'GET', `/ops/ledger?orderId=${ORDER}`, OPS)).json['currentCustodian'] ?? ''))
       .not.toContain('courier');
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('a course answer naming another rider than the code did is a refusal: the uniform 401, nothing written', async () => {
     const dir = freshDir('other-rider');
@@ -271,7 +274,7 @@ describe('the rider takes custody with his own code', () => {
     expect(String((await call(mf, 'GET', `/ops/ledger?orderId=${ORDER}`, OPS)).json['currentCustodian'] ?? ''))
       .not.toContain('courier');
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('the rider door does not open the founder rooms, and his key does not open the rider door', async () => {
     const dir = freshDir('separation');
@@ -289,7 +292,7 @@ describe('the rider takes custody with his own code', () => {
     });
     expect(asRider.status).toBe(401);
     await mf.dispose();
-  });
+  }, 60_000);
 });
 
 /**
@@ -346,7 +349,7 @@ describe('a valid rider code opens the two rider acts and nothing else', () => {
       expect(res.json['reason']).toBe('not_found');
     }
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('cannot substitute the four secrets: the founder’s armed code still verifies, the rider’s does not', async () => {
     const dir = freshDir('secrets');
@@ -376,7 +379,7 @@ describe('a valid rider code opens the two rider acts and nothing else', () => {
     expect(withReal.status).toBe(200);
     expect(withReal.json['kind']).toBe('accepted');
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('cannot squat a package claim and lock the honest order out forever', async () => {
     const dir = freshDir('squat');
@@ -397,7 +400,7 @@ describe('a valid rider code opens the two rider acts and nothing else', () => {
     });
     expect(honest.status).toBe(200);
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('cannot read another order’s custody file', async () => {
     const dir = freshDir('crossread');
@@ -415,7 +418,7 @@ describe('a valid rider code opens the two rider acts and nothing else', () => {
       expect(Object.keys(res.json).sort()).toEqual(['ok', 'reason']);
     }
     await mf.dispose();
-  });
+  }, 60_000);
 });
 
 /**
@@ -456,7 +459,7 @@ describe('a verification names the hand that actually presented the code', () =>
     // The blanket response-level label is gone: there is no single true value.
     expect(att['attribution']).toBeUndefined();
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('still records the founder’s own door as his attestation', async () => {
     const dir = freshDir('a2-ops');
@@ -469,5 +472,5 @@ describe('a verification names the hand that actually presented the code', () =>
     expect(rows[0]?.['riderId']).toBe(RIDER);
     expect(rows[0]?.['attribution']).toBe('founder_attested');
     await mf.dispose();
-  });
+  }, 60_000);
 });

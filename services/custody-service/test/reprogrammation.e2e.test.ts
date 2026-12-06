@@ -91,6 +91,9 @@ function logisticsStub(world: LogisticsWorld) {
   };
 }
 
+// Each test boots its own workerd. On a busy runner that boot alone can take
+// seconds, so every test here carries the 60 s limit most custody end-to-end
+// files use; the limit only catches a hang, it checks no rule.
 function boot(dir: string, world: LogisticsWorld): Miniflare {
   return new Miniflare({
     modules: true,
@@ -242,7 +245,7 @@ describe('REPROGRAMMATION-1 — the reschedule reaches logistics, and the 2e pas
     expect(await ledgerCustodian(mf, O)).toBe('customer');
     await attendreProduce(world, '/produce/course-livree', O);
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('REPROGRAMMATION-2 — the DISPATCHER applies the return on a rescheduled course (logistics’ produce key, never the rider’s door): the ladder advances to `return` with NO fee → the rider opens the return with the seal → the keys → the two-key handover → custody with the seller → the course goes home; the reviver answers the state', async () => {
     const world: LogisticsWorld = { produce: [] };
@@ -313,7 +316,7 @@ describe('REPROGRAMMATION-1 — the reschedule reaches logistics, and the 2e pas
     expect(await ledgerCustodian(mf, O)).toBe(`seller:${SUPPLIER}`);
     await attendreProduce(world, '/produce/course-retournee', O);
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('the escalating arm arms NO reprogrammation wire: insufficient_balance expires into RETURN, and only the return wires fire', async () => {
     const world: LogisticsWorld = { produce: [] };
@@ -331,5 +334,5 @@ describe('REPROGRAMMATION-1 — the reschedule reaches logistics, and the 2e pas
     await attendreProduce(world, '/produce/retour-ouvert', O);
     expect(world.produce.some((p) => p.path === '/produce/reprogrammation')).toBe(false);
     await mf.dispose();
-  });
+  }, 60_000);
 });
