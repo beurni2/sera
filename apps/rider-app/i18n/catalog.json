@@ -1447,7 +1447,7 @@
   },
   {
     "key": "delivery.preuve_bloquee",
-    "fr": "Séra n'a pas pu noter votre arrivée. Appelez Séra pour finir la remise.",
+    "fr": "Séra n'a pas pu enregistrer la preuve. Gardez le colis et appelez Séra pour finir la remise.",
     "register": "neutral",
     "screenClass": "status"
   },

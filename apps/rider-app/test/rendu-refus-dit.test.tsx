@@ -102,8 +102,8 @@ describe('a refusal custody names says what to do next', () => {
     expect(w.calls.some((c) => c.path === '/rider/delivery/evidence'), 'the bundle reached custody').toBe(true);
     const ecran = JSON.stringify(s.texts());
     expect(s.shows('Séra a refusé.'), ecran).toBe(true);
-    expect(s.shows('Appelez Séra pour finir la remise.'), `the card's own way out: ${ecran}`).toBe(true);
-    expect(s.texts().filter((t) => t.includes('Appelez Séra')), `one call-Séra line: ${ecran}`).toHaveLength(1);
+    expect(s.shows("Séra n'a pas pu enregistrer la preuve. Gardez le colis et appelez Séra pour finir la remise."), `the card's own way out: ${ecran}`).toBe(true);
+    expect(s.texts().filter((t) => /appelez séra/i.test(t)), `one call-Séra line: ${ecran}`).toHaveLength(1);
     expect(s.canPress('SOS'), 'a way out').toBe(true);
     s.unmount();
   });

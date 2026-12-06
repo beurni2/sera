@@ -241,7 +241,7 @@
   },
   {
     "key": "console.bg_state_operator_verifying",
-    "fr": "L'opérateur vérifie",
+    "fr": "Vérification du paiement à la main",
     "register": "neutral",
     "screenClass": "label"
   },
@@ -295,7 +295,7 @@
   },
   {
     "key": "console.bg_reason_demo",
-    "fr": "Le réseau n'a pas confirmé à temps. L'opérateur vérifie le paiement à la main.",
+    "fr": "Le réseau n'a pas confirmé à temps. Le paiement est vérifié à la main.",
     "register": "money",
     "screenClass": "status"
   },
@@ -313,7 +313,7 @@
   },
   {
     "key": "console.bg_maker_checker",
-    "fr": "L'autorisation est donnée par l'opérateur de paiement, jamais ici.",
+    "fr": "L'autorisation est donnée par la personne qui vérifie les paiements, jamais ici.",
     "register": "money",
     "screenClass": "status"
   },
@@ -517,7 +517,7 @@
   },
   {
     "key": "codes.cle_titre",
-    "fr": "Votre clé d'opérateur",
+    "fr": "Votre clé de la console",
     "register": "neutral",
     "screenClass": "general"
   },
