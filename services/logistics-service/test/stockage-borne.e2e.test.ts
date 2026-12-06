@@ -209,11 +209,11 @@ async function faits(d: Doors, orderId: string, asOf: string, colis?: unknown): 
 }
 
 /** One course through the real doors, up to the rider's own accept. */
-async function courseAcceptee(d: Doors, code: string, riderId: string, orderId: string, tag: string): Promise<{ taskId: string; assignmentId: string }> {
+async function courseAcceptee(d: Doors, code: string, riderId: string, orderId: string, tag: string, assignId = `a-${tag}`): Promise<{ taskId: string; assignmentId: string }> {
   const composed = await d.ops('/ops/task', { command_id: `t-${tag}`, orderId, location: LOC, window: fenetre() });
   expect(composed.status, JSON.stringify(composed.json)).toBe(200);
   const taskId = composed.json['taskId'] as string;
-  const granted = await d.ops('/ops/assign', { command_id: `a-${tag}`, taskId, riderId });
+  const granted = await d.ops('/ops/assign', { command_id: assignId, taskId, riderId });
   expect(granted.status, JSON.stringify(granted.json)).toBe(200);
   const assignmentId = (granted.json['assignment'] as Json)['assignmentId'] as string;
   expect(await d.acts.accepterCourse(code, assignmentId)).toEqual({ ok: true });
@@ -593,15 +593,16 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
 
   /*
    * A close whose record is larger than one stored value can hold: here the
-   * order's supplier reference (≈ 1.1 MB) sits once in the hot facts and once
-   * in the custody row, each under the cap, and both land in the one record.
+   * course's assign command id (900 000 characters) sits twice in the book and
+   * once in the lease, each value under the cap, and three times in the one
+   * record. (A supplier number is at most 256 characters.)
    */
-  const TROP = 'S'.repeat(1_100_000);
+  const TROP = 'S'.repeat(900_000);
   async function courseLourde(d: Doors, code: string, riderId: string, orderId: string, tag: string): Promise<{ assignmentId: string }> {
     const asOf = new Date().toISOString();
     expect((await d.intake('/intake/funding', { orderId, status: 'funded', paymentMode: 'FULL_PREPAY', asOf })).status).toBe(200);
-    expect((await d.intake('/intake/readiness', { orderId, ready: true, asOf, supplierRef: TROP })).status).toBe(200);
-    return courseAcceptee(d, code, riderId, orderId, tag);
+    expect((await d.intake('/intake/readiness', { orderId, ready: true, asOf, supplierRef: 'sup-stockage' })).status).toBe(200);
+    return courseAcceptee(d, code, riderId, orderId, tag, TROP);
   }
 
   it('a refused save inside a door that saves on its own is named, and the next write is stored', async () => {
