@@ -1018,6 +1018,13 @@ export default function App() {
     );
   }, [preuveUrls]);
   const dwellOrderId = liveAssignment?.orderId ?? null;
+  const dwellAssignmentId = liveAssignment?.assignmentId ?? null;
+  const courseCourante = dwellOrderId === null || dwellAssignmentId === null ? null : `${dwellOrderId}|${dwellAssignmentId}`;
+  /** The course this session's act phases belong to. A new course is known
+   *  one render before its phases are reset; until then the old course's
+   *  answers must neither be remembered for it nor fire its seal. */
+  const [phasesDe, setPhasesDe] = useState<string | null>(null);
+  const phasesDeCetteCourse = phasesDe !== null && phasesDe === courseCourante;
   /**
    * The rung every screen reads: what this phone remembers the ledger said,
    * floored by the session's word that custody places the package with him
@@ -1096,7 +1103,10 @@ export default function App() {
     setLivresLocal([]);
     setRetourLocal([]);
     setRetourDejaConfirme(false);
-  }, [dwellOrderId]);
+    // The same order given again is a new course (after « Le coursier ne
+    // revient pas »): its acts start over, even between two polls.
+    setPhasesDe(courseCourante);
+  }, [courseCourante]);
   /**
    * A course that leaves the session without this phone hearing it end —
    * taken back, closed, or forgotten by the book — is said, never silent:
@@ -1167,15 +1177,19 @@ export default function App() {
    *
    * LOAD: when this rider's order becomes known, ask the phone what stage the
    * LEDGER had reached for THAT order. `loadActMemory` refuses to hand back
-   * another order's stage, so a new course can never inherit a seal screen.
+   * another order's stage, so a new course can never inherit a seal screen —
+   * nor the same order given again as a new course (after « Le coursier ne
+   * revient pas »): the stage belongs to its assignment.
    */
   useEffect(() => {
-    if (dwellOrderId === null) {
+    if (dwellOrderId === null || dwellAssignmentId === null) {
       setRemembered('none');
       return;
     }
+    // Nothing from the last course stands while this one's memory is read.
+    setRemembered('none');
     let live = true;
-    void loadActMemory(actMemoryStore, dwellOrderId).then(
+    void loadActMemory(actMemoryStore, dwellOrderId, dwellAssignmentId).then(
       (memory) => {
         if (live) setRemembered(memory?.stage ?? 'none');
       },
@@ -1187,7 +1201,7 @@ export default function App() {
     return () => {
       live = false;
     };
-  }, [dwellOrderId, actMemoryStore]);
+  }, [dwellOrderId, dwellAssignmentId, actMemoryStore]);
 
   /**
    * REMEMBER: only ever what the LEDGER answered, never what was merely sent.
@@ -1196,7 +1210,7 @@ export default function App() {
    * screen for goods nobody accepted.
    */
   useEffect(() => {
-    if (dwellOrderId === null) return;
+    if (dwellOrderId === null || dwellAssignmentId === null || !phasesDeCetteCourse) return;
     // VRAI-ROUTE: the road rungs sit ABOVE the seal on the ladder, so the
     // highest ledger-confirmed rung wins — an app killed between « En route »
     // and the door restores the arrival screen, not a spent checklist.
@@ -1223,12 +1237,14 @@ export default function App() {
     if (stage === null) return;
     setRemembered(stage);
     void rememberAct(actMemoryStore, {
-      // ORDER AND STAGE ONLY. The pickup code, the seal id and the rider's own
-      // code are deliberately not here — a test scans the persisted bytes.
+      // ORDER, COURSE AND STAGE ONLY. The pickup code, the seal id and the
+      // rider's own code are deliberately not here — a test scans the
+      // persisted bytes.
       orderId: dwellOrderId,
+      assignmentId: dwellAssignmentId,
       stage,
     }).catch(() => setPersistFailed(true));
-  }, [dwellOrderId, verifyPhase, sealPhase, departPhase, arrivePhase, inspectionPhase, expirePhase, returnOpenPhase, actMemoryStore]);
+  }, [dwellOrderId, dwellAssignmentId, phasesDeCetteCourse, verifyPhase, sealPhase, departPhase, arrivePhase, inspectionPhase, expirePhase, returnOpenPhase, actMemoryStore]);
 
   const runAct = useCallback(
     (set: (p: ActPhase) => void, act: () => Promise<CustodyAnswer>) => {
@@ -1398,7 +1414,8 @@ export default function App() {
    * The seal, fired by the LEDGER's acceptance rather than by a tap. Keyed on
    * the accepted verification, guarded on custody not already being held.
    */
-  const scelleAuto = sealScreenIsDue(verifyPhase, remembered)
+  const scelleAuto = phasesDeCetteCourse
+    && sealScreenIsDue(verifyPhase, remembered)
     && !packageIsHeld(sealPhase, remembered)
     && sealPhase.kind === 'idle'
     && (liveAssignment?.codeScelle ?? null) !== null;

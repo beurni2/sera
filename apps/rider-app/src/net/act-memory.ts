@@ -69,6 +69,15 @@ export type ActStage =
 
 export interface ActMemory {
   readonly orderId: string;
+  /**
+   * The course the stage belongs to. Logistics may give the same order again
+   * as a NEW course — after « Le coursier ne revient pas » cancelled the
+   * check, even to the same rider — and a stage from the cancelled course
+   * must never reach it (a seal custody refuses, the rider stuck there). A
+   * memory written before this field existed names no course and still
+   * restores on its order, so an update mid-course loses nothing.
+   */
+  readonly assignmentId?: string;
   readonly stage: ActStage;
 }
 
@@ -114,11 +123,11 @@ async function readRoot(store: ActMemoryStore): Promise<Record<string, unknown> 
  * that a future attempt fails loudly instead of eating the queue.
  */
 
-export function loadActMemory(store: ActMemoryStore, orderId: string): Promise<ActMemory | null> {
-  return inLane(store, () => loadIn(store, orderId));
+export function loadActMemory(store: ActMemoryStore, orderId: string, assignmentId?: string): Promise<ActMemory | null> {
+  return inLane(store, () => loadIn(store, orderId, assignmentId));
 }
 
-async function loadIn(store: ActMemoryStore, orderId: string): Promise<ActMemory | null> {
+async function loadIn(store: ActMemoryStore, orderId: string, assignmentId: string | undefined): Promise<ActMemory | null> {
   // Unreadable memory is no memory — never a crash on a rider's launch.
   const parsed = await readRoot(store);
   if (parsed === null) return null;
@@ -128,9 +137,14 @@ async function loadIn(store: ActMemoryStore, orderId: string): Promise<ActMemory
   // ⚠ IT MUST NAME THIS ORDER. Restoring one order's stage onto another is how
   // a rider would be shown a seal screen for goods they never verified.
   if (m['orderId'] !== orderId) return null;
+  // ⚠ AND THIS COURSE. The same order given again is a new course: what the
+  // cancelled one reached is not where this one stands.
+  const course = m['assignmentId'];
+  if (assignmentId !== undefined && typeof course === 'string' && course !== assignmentId) return null;
   const stage = m['stage'];
   return {
     orderId,
+    ...(typeof course === 'string' ? { assignmentId: course } : {}),
     stage:
       stage === 'verification_accepted' ||
       stage === 'custody_taken' ||

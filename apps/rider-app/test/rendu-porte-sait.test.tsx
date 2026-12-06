@@ -163,7 +163,7 @@ const freshMonde = (mode: string): Monde => ({
   expire: false, expireVers: null, finEnregistree: null, retourOuvert: false, sceauRetour: null, livree: false, gardien: true, recorded: new Map(),
 });
 
-/** Custody's road acts that ask for the custodian first, before the command log and the arrival (custody-do.ts). */
+/** Custody's road acts that ask for the custodian before the arrival — after a command it already answered is replayed from its log (custody-do.ts). */
 const GARDE = [
   '/rider/transit/depart', '/rider/transit/arrive', '/rider/delivery/evidence', '/rider/delivery/drop',
   '/rider/door/inspection', '/rider/door/refusal', '/rider/door/expire', '/rider/return/open',
@@ -177,6 +177,11 @@ function custody(m: Monde): Route {
   const refus = (reason: string): Answer => ({ status: 409, json: { ok: false, reason } });
   const retourDecide = (): boolean => m.retourOuvert || m.expireVers === 'return' || m.inspection === 'valid_rejection';
   return (path, body) => {
+    // A command custody already answered is answered again from its log, even
+    // to a rider it no longer names; only a fresh act asks who holds the parcel.
+    const id = String(body?.['command_id']);
+    const prior = m.recorded.get(id);
+    if (prior !== undefined) return { status: prior.status, json: { ...prior.json, duplicate: true } };
     if (!m.gardien && GARDE.includes(path)) return refus('not_the_custodian');
     if (path === '/rider/verification') {
       m.verifie = true;
@@ -191,9 +196,6 @@ function custody(m: Monde): Route {
       m.arrivee = true;
       return { status: 200, json: { ok: true, status: 'arrived' } };
     }
-    const id = String(body?.['command_id']);
-    const prior = m.recorded.get(id);
-    if (prior !== undefined) return { status: prior.status, json: { ...prior.json, duplicate: true } };
     // The arrival is checked at the door, before the act reaches the file — nothing is logged.
     // Opening a return asks for it only when the return was decided at her door.
     const porte = ['/rider/delivery/evidence', '/rider/door/inspection', '/rider/door/refusal', '/rider/door/expire'];

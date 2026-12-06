@@ -53,6 +53,19 @@ describe('a killed app puts the rider back where they were', () => {
     expect(await loadActMemory(store, 'ord-2')).toBeNull();
   });
 
+  it('⚠ nor the same order given again as a new course (after « Le coursier ne revient pas »)', async () => {
+    // The cancelled course's accepted check would fire a seal custody refuses.
+    const store = fakeStore();
+    await rememberAct(store, { orderId: 'ord-1', assignmentId: 'as-1', stage: 'verification_accepted' });
+    expect(await loadActMemory(store, 'ord-1', 'as-2')).toBeNull();
+    expect(await loadActMemory(store, 'ord-1', 'as-1')).toEqual({ orderId: 'ord-1', assignmentId: 'as-1', stage: 'verification_accepted' });
+  });
+
+  it('a memory written before the course was named still restores on its order — an update mid-course loses nothing', async () => {
+    const store = fakeStore('{"custody-act-memory.v1":{"orderId":"ord-1","stage":"custody_taken"}}');
+    expect(await loadActMemory(store, 'ord-1', 'as-1')).toEqual({ orderId: 'ord-1', stage: 'custody_taken' });
+  });
+
   it('unreadable or absent memory is simply no memory — never a crash on launch', async () => {
     expect(await loadActMemory(fakeStore(null), 'ord-1')).toBeNull();
     expect(await loadActMemory(fakeStore(''), 'ord-1')).toBeNull();
