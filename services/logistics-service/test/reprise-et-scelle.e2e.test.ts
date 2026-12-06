@@ -55,7 +55,7 @@ type Question = (path: string, corps: string, search: string) => boolean;
  * the NEXT answer matching its question until `lacher` (the other side has
  * already acted, its answer is late), and `retenirDemande` holds the NEXT
  * request before it reaches the other side (the message is late), as a slow
- * network does. Nothing is ever changed.
+ * network does, and `couper` drops the next one. Nothing is ever changed.
  */
 function route(cible: () => Miniflare) {
   const tenue = (match: Question, quoi: string) => {
@@ -75,9 +75,14 @@ function route(cible: () => Miniflare) {
   };
   let reponseTenue: ReturnType<typeof tenue> | undefined;
   let demandeTenue: ReturnType<typeof tenue> | undefined;
+  let coupee: Question | undefined;
   const passer = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const corps = request.method === 'GET' ? '' : await request.clone().text();
+    if (coupee?.(url.pathname, corps, url.search) === true) {
+      coupee = undefined;
+      throw new Error('network cut');
+    }
     const avant = demandeTenue;
     if (avant?.match(url.pathname, corps, url.search) === true) {
       demandeTenue = undefined;
@@ -101,7 +106,11 @@ function route(cible: () => Miniflare) {
     demandeTenue = tenue(match, 'request');
     return demandeTenue.handle;
   };
-  return { passer, retenir, retenirDemande };
+  /** The next request matching the question never arrives: the network fails. */
+  const couper = (match: Question) => {
+    coupee = match;
+  };
+  return { passer, retenir, retenirDemande, couper };
 }
 
 interface Banc {
@@ -493,5 +502,49 @@ describe('« Reprendre » while the rider checks or seals: the race ends as if h
       json: { ok: false, reason: 'custody_begun', orderIds: [O] },
     });
     expect((await tableau(b)).assignments.some((a) => a['orderId'] === O), 'no course for the order').toBe(false);
+  }, 60_000);
+});
+
+describe('a rider who holds a parcel no course carries keeps his code', () => {
+  it('straight after the race, with nothing else asked of logistics: « Retirer le code » and a new code are refused by name (409 rider_carrying) while the ledger places the parcel with him, and his code still opens his door', async () => {
+    const { b, X, codeX } = await colisSansCourse('code-porte');
+    expect(await ops(b, '/ops/rider-code/revoke', { riderId: X })).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
+    expect(await ops(b, '/ops/rider-code/mint', { riderId: X })).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
+    const porte = await appel(b.logistics, 'logistics', VERIFY, '/verify/rider-code', { code: codeX });
+    expect(porte.status, 'his code still opens his door').toBe(200);
+  }, 60_000);
+
+  it('custody silent about his taken-back course: 503 custody_unverifiable, his code untouched; custody back: 409 rider_carrying', async () => {
+    const { b, X, codeX, O } = await colisSansCourse('code-muet');
+    const lecture = (path: string, _c: string, search: string) => path === '/produce/custodian' && search.includes(O);
+    b.versCustody.couper(lecture);
+    expect(await ops(b, '/ops/rider-code/revoke', { riderId: X })).toEqual({ status: 503, json: { ok: false, reason: 'custody_unverifiable' } });
+    b.versCustody.couper(lecture);
+    expect(await ops(b, '/ops/rider-code/mint', { riderId: X })).toEqual({ status: 503, json: { ok: false, reason: 'custody_unverifiable' } });
+    expect((await appel(b.logistics, 'logistics', VERIFY, '/verify/rider-code', { code: codeX })).status, 'his code untouched').toBe(200);
+    expect(await ops(b, '/ops/rider-code/revoke', { riderId: X })).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
+  }, 60_000);
+
+  it('a rider who holds a parcel and has no code may be given one — it is how he finishes — and that code then stays while he holds it', async () => {
+    const b = banc();
+    const X = 'rider-premier-code-x';
+    await coursier(b, X);
+    expect((await ops(b, '/ops/rider-code/revoke', { riderId: X })).status, 'nothing carried yet: his code may go').toBe(200);
+    const O = 'ord-premier-code-1';
+    await commande(b, O);
+    const T1 = await tache(b, O, 'premier-code');
+    const objet = async (path: string, body: Json) => expect((await objetCustody(b.custody, 'POST', path, body)).status, path).toBe(200);
+    await objet('/order/open', { orderId: O, taskId: T1, packageId: `pkg-${O}`, correlationId: `corr-${O}`, supplierId: SUPPLIER, paymentMode: 'FULL_PREPAY' });
+    await objet('/secrets/arm', { orderId: O, command_id: 'pc-arm', kind: 'pickup_verification_code', secret: 'PICKUP-PC' });
+    await objet('/verification', { orderId: O, command_id: 'pc-v', riderId: X, presentedPickupCode: 'PICKUP-PC', checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-pc', at: T });
+    await objet('/custody/begin', { orderId: O, command_id: 'pc-b', riderId: X, custodySealId: 'SEAL-PC', sealPhotoRefs: [], at: T });
+    // The founder offers him the task: refused, and logistics now holds custody's word.
+    expect((await ops(b, '/ops/assign', { command_id: 'a-premier-code-x', taskId: T1, riderId: X })).json).toMatchObject({ reason: 'custody_begun' });
+
+    const premier = await ops(b, '/ops/rider-code/mint', { riderId: X });
+    expect(premier.status, JSON.stringify(premier.json)).toBe(200);
+    expect(await ops(b, '/ops/rider-code/mint', { riderId: X })).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
+    expect(await ops(b, '/ops/rider-code/revoke', { riderId: X })).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
+    expect((await appel(b.logistics, 'logistics', VERIFY, '/verify/rider-code', { code: premier.json['code'] })).status).toBe(200);
   }, 60_000);
 });

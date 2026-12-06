@@ -2998,6 +2998,12 @@ export class LogisticsDO {
         // The CONSOLE-3 lesson: a typo'd id must never mint a phantom door.
         return Response.json({ ok: false, reason: 'unknown_rider' }, { status: 404 });
       }
+      // A code he already has is not replaced while he carries (a first code is).
+      if ((await this.state.storage.get(`${RIDERCODE_PREFIX}${riderId}`)) !== undefined) {
+        const porte = await this.porteEncore(riderId, now);
+        if (porte === 'muet') return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+        if (porte === 'porte') return Response.json({ ok: false, reason: 'rider_carrying' }, { status: 409 });
+      }
       const code = mintRiderCode();
       const hash = await sha256Hex(code);
       const mintedAt = now;
@@ -3028,6 +3034,9 @@ export class LogisticsDO {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
       if (body === null || !isStr(body['riderId'])) return malformed();
       const riderId = (body['riderId'] as string).trim();
+      const porte = await this.porteEncore(riderId, now);
+      if (porte === 'muet') return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+      if (porte === 'porte') return Response.json({ ok: false, reason: 'rider_carrying' }, { status: 409 });
       const existing = await this.state.storage.get<{ hash: string }>(`${RIDERCODE_PREFIX}${riderId}`);
       if (existing === undefined) return Response.json({ ok: true, status: 'no_code' });
       await this.state.storage.delete([`${CODEHASH_PREFIX}${existing.hash}`, `${RIDERCODE_PREFIX}${riderId}`]);
@@ -5299,6 +5308,31 @@ export class LogisticsDO {
       return Response.json(outcome, { status });
     }
     return Response.json(outcome);
+  }
+
+  /**
+   * Does the rider still carry? His code is the key to his road acts, so the
+   * desk does not cut or replace it until the course ends or the parcel is
+   * handed over. A live course of his carries. Otherwise custody is asked
+   * fresh about every order he may still hold: the orders of each course the
+   * book keeps for him that was taken back, unless the book shows that order
+   * finished (delivered, returned, lost, or its course closed). A parcel can
+   * reach his hands after the course was taken back, so the book's last word
+   * is not enough. Then custody's last word here decides, as at the assign
+   * door. `muet` when custody does not answer one of them: nothing moves.
+   */
+  private async porteEncore(riderId: string, now: string): Promise<'porte' | 'libre' | 'muet'> {
+    if (this.ridersCarrying().has(riderId)) return 'porte';
+    const livre = this.book.snapshot().assignments.map(([, r]) => r);
+    const fini = (id: string): boolean => livre.some((r) => ['delivered', 'returned', 'lost'].includes(r.status) && this.ordresDeCourse(r).includes(id));
+    const lus = new Set<string>();
+    for (const r of livre) {
+      if (r.riderId !== riderId || r.status !== 'taken_back_by_dispatch') continue;
+      for (const id of this.ordresDeCourse(r)) if (!fini(id) && (await this.archiveDe(id)) === undefined) lus.add(id);
+    }
+    for (const id of lus) if ((await this.readCustodian(id, now)) === 'unknown') return 'muet';
+    if (lus.size > 0) await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
+    return this.ridersPortantHorsCourse().has(riderId) ? 'porte' : 'libre';
   }
 
   /** Riders holding a LIVE assignment right now — the book's truth, the same
