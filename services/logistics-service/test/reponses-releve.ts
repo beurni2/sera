@@ -1,4 +1,4 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { ENREGISTREMENTS, porteDe } from '@platform/recorded-answers';
 
@@ -15,10 +15,18 @@ import { ENREGISTREMENTS, porteDe } from '@platform/recorded-answers';
  * instance, so the class cannot be wrapped; every call sends the request
  * through the `fetch` of Miniflare's OWN copy of undici, which Miniflare reads
  * live — that is the one shared point, and it is wrapped here.
+ *
+ * A DOOR NOT YET RECORDED: `REPONSES_PORTES` may name a JSON list of doors
+ * (the certifier's `--portes`) to watch as well, so a new door's first
+ * recording comes from this Worker too, never from a hand.
  */
 const fichier = process.env['REPONSES_RELEVE'];
 if (fichier !== undefined) {
-  const portes = ENREGISTREMENTS.filter((p) => p.producteur === 'sera');
+  const enPlus = process.env['REPONSES_PORTES'];
+  const portes = [
+    ...ENREGISTREMENTS.filter((p) => p.producteur === 'sera'),
+    ...(enPlus === undefined ? [] : (JSON.parse(readFileSync(enPlus, 'utf8')) as typeof ENREGISTREMENTS)),
+  ];
   const ici = createRequire(import.meta.url);
   const undici = createRequire(ici.resolve('miniflare'))('undici') as {
     fetch: (req: Request, opts?: unknown) => Promise<Response>;

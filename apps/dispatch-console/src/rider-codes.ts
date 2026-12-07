@@ -98,6 +98,9 @@ export interface CodesUi {
   /** Which act failed — namespaced like `busy`, so a rider literally named
    *  « mint » can never light the wrong sentence. */
   readonly echec: 'mint' | `revoke:${string}` | null;
+  /** The failure was logistics refusing because the rider still carries:
+   *  retrying cannot pass until his course or parcel is done. */
+  readonly porte?: true;
 }
 
 export const CODES_IDLE: CodesUi = { busy: null, nouveau: null, echec: null };
@@ -117,13 +120,13 @@ export function actStart(ui: CodesUi, act: 'mint' | `revoke:${string}`): CodesUi
 
 export type ActResult =
   | { readonly ok: true; readonly code?: string | undefined; readonly riderId: string }
-  | { readonly ok: false };
+  | { readonly ok: false; readonly reason?: string | undefined };
 
 export function actSettled(ui: CodesUi, act: 'mint' | `revoke:${string}`, result: ActResult): CodesUi {
   // A late answer for an act that is no longer the one in flight changes
   // nothing — it must not resurrect a card the founder already dismissed.
   if (ui.busy !== act) return ui;
-  if (!result.ok) return { busy: null, nouveau: null, echec: act };
+  if (!result.ok) return { busy: null, nouveau: null, echec: act, ...(result.reason === 'rider_carrying' ? { porte: true as const } : {}) };
   const code = result.code;
   return {
     busy: null,

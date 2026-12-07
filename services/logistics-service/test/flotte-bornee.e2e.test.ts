@@ -143,7 +143,9 @@ function fichiers(dir: string): string[] {
 function stored(dir: string): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
   for (const p of fichiers(dir)) {
-    const db = new DatabaseSync(p, { readOnly: true });
+    // The Worker keeps writing this file while the test reads it; without a
+    // busy wait a read that lands on a write throws « database is locked ».
+    const db = new DatabaseSync(p, { readOnly: true, timeout: 2_000 });
     for (const row of db.prepare('SELECT key, value FROM _cf_KV').all() as { key: string; value: Uint8Array }[]) out.set(row.key, row.value);
     db.close();
   }
@@ -255,11 +257,11 @@ async function faits(d: Portes, orderId: string, asOf: string, supplierRef = 'su
   expect((await d.intake('/intake/readiness', { orderId, ready: true, asOf, supplierRef })).status).toBe(200);
 }
 
-async function courseAcceptee(d: Portes, code: string, riderId: string, orderId: string, tag: string): Promise<{ taskId: string; assignmentId: string }> {
+async function courseAcceptee(d: Portes, code: string, riderId: string, orderId: string, tag: string, assignId = `a-${tag}`): Promise<{ taskId: string; assignmentId: string }> {
   const composed = await d.ops('/ops/task', { command_id: `t-${tag}`, orderId, location: LOC, window: fenetre() });
   expect(composed.status, JSON.stringify(composed.json)).toBe(200);
   const taskId = composed.json['taskId'] as string;
-  const granted = await d.ops('/ops/assign', { command_id: `a-${tag}`, taskId, riderId });
+  const granted = await d.ops('/ops/assign', { command_id: assignId, taskId, riderId });
   expect(granted.status, JSON.stringify(granted.json)).toBe(200);
   const assignmentId = (granted.json['assignment'] as Json)['assignmentId'] as string;
   expect(await d.acts.accepterCourse(code, assignmentId)).toEqual({ ok: true });
@@ -554,10 +556,11 @@ describe('the fleet book stays small where it is hot, on the real Worker', () =>
 
   /*
    * A close whose record is larger than one stored value can hold: the
-   * order's supplier reference (≈ 1.1 MB) sits once in the hot facts and once
-   * in the custody row, each under the cap, and both land in the one record.
+   * course's assign command id (900 000 characters) sits twice in the book and
+   * once in the lease, each value under the cap, and three times in the one
+   * record. (A supplier number is at most 256 characters.)
    */
-  const TROP = 'S'.repeat(1_100_000);
+  const TROP = 'S'.repeat(900_000);
 
   it('R3 — a refused save at the course-close door answers persist_failed and stores nothing of the close, the fleet row included', async () => {
     const { mf, dir } = logistique();
@@ -567,8 +570,8 @@ describe('the fleet book stays small where it is hot, on the real Worker', () =>
     await moto(d, 'm-ferme-nom', 'Moto F', RIDER);
     expect((await d.acts.startShift(code)).ok).toBe(true);
     const O = 'ord-ferme-nom';
-    await faits(d, O, new Date().toISOString(), TROP);
-    const { assignmentId } = await courseAcceptee(d, code, RIDER, O, 'fn');
+    await faits(d, O, new Date().toISOString());
+    const { assignmentId } = await courseAcceptee(d, code, RIDER, O, 'fn', TROP);
 
     expect(await d.produce('/produce/course-livree', { command_id: 'l-fn', orderId: O, at: new Date().toISOString() })).toEqual({ status: 500, json: { ok: false, reason: 'persist_failed' } });
     expect(lu(dir, `course:v1:${O}`)).toBeUndefined();

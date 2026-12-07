@@ -5,11 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
-  # Every morning at 05:00 UTC the board runs again on main's newest commit,
-  # so a check that turns red without a push (an expired date, a moved
-  # dependency) is seen. A red newest run also stops service releases.
+  # Three times a day (05:00, 11:00, 17:00 UTC) the board runs again on
+  # main's newest commit, so a check that turns red without a push (an expired
+  # date, a moved dependency) is seen the same day. A red newest run also stops
+  # service releases.
   schedule:
-    - cron: '0 5 * * *'
+    - cron: '0 5,11,17 * * *'
 
 # This job READS the tree and nothing else; the default token could write.
 permissions:

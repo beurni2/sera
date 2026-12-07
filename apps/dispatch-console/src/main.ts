@@ -1220,7 +1220,7 @@ if (app) {
   const runAct = async (
     act: 'mint' | `revoke:${string}`,
     riderId: string,
-    call: () => Promise<{ ok: boolean; code?: string | undefined; badKey?: boolean }>,
+    call: () => Promise<{ ok: boolean; code?: string | undefined; badKey?: boolean; reason?: string | undefined }>,
   ): Promise<void> => {
     const refusal = refuseAct(codesUi);
     if (refusal !== null) {
@@ -1240,7 +1240,7 @@ if (app) {
       renderCodes();
       return;
     }
-    codesUi = actSettled(codesUi, act, answer.ok ? { ok: true, riderId, ...(answer.code !== undefined ? { code: answer.code } : {}) } : { ok: false });
+    codesUi = actSettled(codesUi, act, answer.ok ? { ok: true, riderId, ...(answer.code !== undefined ? { code: answer.code } : {}) } : { ok: false, reason: answer.reason });
     renderCodes();
     // The roster only reflects the server AFTER the server answered.
     if (answer.ok) await refreshCodes();
@@ -1350,7 +1350,7 @@ if (app) {
     }
 
     if (notice !== null) codesSection.appendChild(line('codes-notice', notice));
-    if (codesUi.echec !== null) codesSection.appendChild(line('codes-notice', t('codes.acte_echoue')));
+    if (codesUi.echec !== null) codesSection.appendChild(line('codes-notice', codesUi.porte === true ? t('codes.porte_encore') : t('codes.acte_echoue')));
 
     const view = codesView(codesRead);
     if (view === null) return;
@@ -1390,7 +1390,7 @@ if (app) {
         give.addEventListener('click', () => {
           void runAct('mint', r.riderId, async () => {
             const a = await port().mint(r.riderId);
-            return { ok: a.kind === 'ok', code: a.kind === 'ok' ? a.value : undefined, badKey: a.kind === 'bad_key' };
+            return { ok: a.kind === 'ok', code: a.kind === 'ok' ? a.value : undefined, badKey: a.kind === 'bad_key', reason: a.kind === 'refused' ? a.reason : undefined };
           });
         });
         row.appendChild(give);
@@ -1402,7 +1402,7 @@ if (app) {
           take.addEventListener('click', () => {
             void runAct(`revoke:${r.riderId}`, r.riderId, async () => {
               const a = await port().revoke(r.riderId);
-              return { ok: a.kind === 'ok', badKey: a.kind === 'bad_key' };
+              return { ok: a.kind === 'ok', badKey: a.kind === 'bad_key', reason: a.kind === 'refused' ? a.reason : undefined };
             });
           });
           row.appendChild(take);
@@ -1443,7 +1443,7 @@ if (app) {
         // the existing rider a code, which is what he came here to do.
         if (reg.kind === 'unreachable') return { ok: false };
         const a = await port().mint(riderId);
-        return { ok: a.kind === 'ok', code: a.kind === 'ok' ? a.value : undefined, badKey: a.kind === 'bad_key' };
+        return { ok: a.kind === 'ok', code: a.kind === 'ok' ? a.value : undefined, badKey: a.kind === 'bad_key', reason: a.kind === 'refused' ? a.reason : undefined };
       });
     });
     form.append(idField, nameField, phoneField, avisLine, add);

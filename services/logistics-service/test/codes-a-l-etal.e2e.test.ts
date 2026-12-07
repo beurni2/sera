@@ -96,12 +96,12 @@ describe('the supplier\'s code checks', () => {
     expect(vrai).toMatchObject({ ok: true, verdict: 'confirme' });
   }, 120_000);
 
-  it('neither check compares the code given with plain equality; both use the object\'s one constant-time comparison', () => {
+  it('no check compares the code given with plain equality; the two live checks and the replay of a confirmation after the close all use the object\'s one constant-time comparison', () => {
     const ici = join(import.meta.dirname, '..', 'worker');
     const objet = readFileSync(join(ici, 'logistics-do.ts'), 'utf8');
     const routeur = readFileSync(join(ici, 'index.ts'), 'utf8');
     expect(objet).not.toMatch(/donne\s*===\s*normaliseCodeRamassage/);
-    expect(objet.match(/await timingSafeEqual\(donne, /g) ?? []).toHaveLength(2);
+    expect(objet.match(/await timingSafeEqual\(donne, /g) ?? []).toHaveLength(3);
     expect(objet).toMatch(/^export async function timingSafeEqual\(a: string, b: string\): Promise<boolean> \{$/m);
     // One comparison, not two copies: the router takes it from the object.
     expect(routeur).not.toMatch(/function timingSafeEqual\(/);

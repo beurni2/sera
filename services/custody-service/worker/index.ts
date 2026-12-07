@@ -269,6 +269,9 @@ const PRODUCE_ROUTES: ReadonlySet<string> = new Set([
   'GET /drop-code/lock', 'POST /drop-code/unlock',
   // A parcel lost on the road: the founder's console act, relayed per article.
   'POST /colis/perdu',
+  // « Le coursier ne revient pas »: the founder cancels an unsealed pickup
+  // check, relayed per article. Never a rider's act, never Shop+'s.
+  'POST /pickup/annuler',
 ]);
 // COLIS-FOURNISSEUR-1 — a third act: Shop+ declares a package's door
 // collection reference to each article's file before the charge. It carries
@@ -327,7 +330,7 @@ const ROUTES_OBJET = [
   '/attestations', '/colis/perdu', '/custodian', '/custody/begin', '/delivery/decide', '/delivery/drop',
   '/delivery/evidence', '/door-reference', '/door-signal', '/door/expire', '/door/inspection', '/door/refusal',
   '/drop-code/lock', '/drop-code/unlock', '/events', '/ledger', '/ledger/verify', '/liability-claims',
-  '/order/open', '/return/apply', '/return/claim', '/return/handover', '/return/open', '/secrets/arm',
+  '/order/open', '/pickup/annuler', '/return/apply', '/return/claim', '/return/handover', '/return/open', '/secrets/arm',
   '/transit/arrive', '/transit/depart', '/verification', '/wires/reviver',
 ];
 const cheminsDe = (routes: ReadonlySet<string>): string[] => [...routes].map((r) => r.slice(r.indexOf(' ') + 1));
@@ -342,6 +345,17 @@ const ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 const routeDe = (pathname: string): string => (ROUTES.has(pathname) ? pathname : 'unmatched');
+/**
+ * Every answer of this service but the liveness probe (GET /health) is
+ * private: no cache — a browser's, a proxy's, the phone's own — may keep it.
+ * Stamped here, once, so a door added later cannot forget it.
+ */
+function nePasGarder(res: Response, route: string, method: string): Response {
+  if (route === '/health' && method === 'GET') return res;
+  const garde = new Response(res.body, res);
+  garde.headers.set('Cache-Control', 'private, no-store');
+  return garde;
+}
 /** The restauration door's class, act and fingerprint — machine words from fixed lists and a hash, never the object's name. */
 const acteJournal = (r: { classe?: string; action?: string; empreinte?: string }): { classe: string; action: string; empreinte: string } | Record<string, never> =>
   r.classe !== undefined && r.action !== undefined && r.empreinte !== undefined ? { classe: r.classe, action: r.action, empreinte: r.empreinte } : {};
@@ -466,7 +480,7 @@ export default {
     const resolu: { orderId?: string; classe?: string; action?: string; empreinte?: string } = {};
     let res: Response;
     try {
-      res = await repondre(request, env, resolu);
+      res = nePasGarder(await repondre(request, env, resolu), route, request.method);
     } catch (e) {
       // Said once, then thrown on unchanged: the caller gets the runtime's own answer.
       createLogger({ service: SERVICE_NAME, correlationId: correlationIdFrom(request).slice(0, CORRELATION_ID_MAX) }).error('request', {

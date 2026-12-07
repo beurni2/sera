@@ -214,6 +214,8 @@ export class CustodySpine {
    * WHILE locked lives at their routes, never here, for the drop's reason.
    */
   private pickupCheckStrikes = 0;
+  /** The pickup check's attempt: 2 after the founder cancelled the first. */
+  private pickupAttempt = 1;
   private pickupLockCycle = 0;
   private pickupLockedAt: string | null = null;
   private returnKeyStrikes = 0;
@@ -300,7 +302,7 @@ export class CustodySpine {
       }
       return this.strikePickupCheck(at) ?? { kind: 'invalid' as const, reason: 'pickup_code_refused' as const, detail: code.reason };
     }
-    const attempt = 1;
+    const attempt = this.pickupAttempt;
     this.ledger.append({
       packageId: this.chain.package_id,
       kind: 'pickup_verification',
@@ -373,6 +375,41 @@ export class CustodySpine {
     this.pickupCheckStrikes = 0;
     this.pickupLockedAt = null;
     return true;
+  }
+
+  /**
+   * May the founder cancel the accepted pickup check? Only while custody has
+   * not begun (no seal was ever registered) and a check was accepted.
+   */
+  pickupVoidRefusal(): 'custody_begun' | 'verification_not_accepted' | null {
+    if (this.registeredSealId !== null) return 'custody_begun';
+    if (!this.verificationAccepted) return 'verification_not_accepted';
+    return null;
+  }
+
+  /**
+   * The founder's cancel of the accepted pickup check (canon 3.35.0: « If the
+   * rider who checked the goods at the supplier leaves before sealing them,
+   * the founder may cancel that check from his desk. Custody never began, so
+   * nothing changes hands; a new pickup code is made and another rider does
+   * the pickup. »). The ledger keeps the cancel as its own pickup entry; the
+   * spent code can never match again, a new one may be armed, and the next
+   * check is the next attempt. Nothing changes hands and nothing is emitted.
+   */
+  voidPickupVerification(at: string): { ok: true } | { ok: false; reason: 'custody_begun' | 'verification_not_accepted' } {
+    const refus = this.pickupVoidRefusal();
+    if (refus !== null) return { ok: false, reason: refus };
+    this.ledger.append({
+      packageId: this.chain.package_id,
+      kind: 'pickup_verification',
+      payload: { result: 'voided', orderId: this.chain.order_id, attempt: this.pickupAttempt },
+      at,
+    });
+    this.verificationAccepted = false;
+    this.pickupEvidenceBundleId = null;
+    this.pickupAttempt += 1;
+    this.secrets.release('pickup_verification_code', this.chain.order_id);
+    return { ok: true };
   }
 
   /** VRAI-ROUTE (founder, 2026-08-10) — does the courier hold custody RIGHT

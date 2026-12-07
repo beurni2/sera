@@ -1,6 +1,6 @@
 name: live-watch
 
-# DOES EACH LIVE SERVICE STILL RUN MAIN? — every morning, and on demand.
+# DOES EACH LIVE SERVICE STILL RUN MAIN? — three times a day, and on demand.
 #
 # Each deploy proves the live Worker is the bundle THAT job built; nothing
 # proved it built main. This asks each live Worker which commit it was built
@@ -13,18 +13,26 @@ name: live-watch
 # renamed folder or a typo here cannot read « OK » forever. Red does not mean broken code: it means a deploy is owed (or the
 # live service was built outside the pipeline, or its address is not set).
 #
+# Three times a day (05:30, 11:30, 17:30 UTC), half an hour after each board.
+# GitHub runs schedules when it can, sometimes hours late or not at all, so
+# the first step prints how long ago the board and this watch last passed.
+# (Séra has no web page to watch: the dispatch console runs on the founder's
+# machine.)
+#
 # The log is public: it prints only the service name, the canon, the two short
 # commits and the verdict — never the /health answer. Each service is asked
 # even when the one before it is red.
 
 on:
   schedule:
-    # 05:30 UTC daily — just after the morning board, before Ouaga's day.
-    - cron: '30 5 * * *'
+    # Half an hour after each board run (ci.yml: 05:00, 11:00, 17:00 UTC).
+    - cron: '30 5,11,17 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
+  # Read-only: the age step reads the run lists of this repository.
+  actions: read
 
 concurrency:
   group: live-watch
@@ -39,6 +47,10 @@ jobs:
         with:
           # The comparison needs main's history, not only its newest commit.
           fetch-depth: 0
+      - name: When did the board and this watch last pass?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/watch-age.sh live-watch.yml
       - name: Does the live custody service still run main?
         if: ${{ !cancelled() }}
         env:

@@ -52,7 +52,7 @@ Every mock (Séra handoff, Shop-Plus projection, provider) passes the **mock-cer
 
 ### M2 — Media publication & moderation
 | **B2.1 Canonical publication → R2** | M | Private master (immutable) + price-free derivatives + hashes + seller confirmation. |
-| **B2.2 Moderation + neutral-packaging rule** | M | Moderation timeout = pending; **neutral/platform packaging rule** (no supplier branding/contact; checked at pickup). |
+| **B2.2 Moderation + neutral-packaging rule** | M | Moderation timeout = pending; **neutral/platform packaging rule** (no supplier branding/contact; promised by the supplier when he says the parcel is ready; the rider checks only the three things he is asked). |
 
 ### M3 — Product/variant & versioning
 | **B3.1 Product + variant + versioning** ⚠ | L | Stable variant IDs; ProductVersion activation; change → new version; byte-stable. |
@@ -80,7 +80,7 @@ Every mock (Séra handoff, Shop-Plus projection, provider) passes the **mock-cer
 ### M6 — Readiness gate + Séra pickup verification + seal-after-verification
 | Slice | Size | DoD |
 |---|---|---|
-| **B6.1 Fulfillment lifecycle** | M | Accept/reject; prepare in **inspectable outer packaging**; locked variant/qty/`sellerNet`/deadline; timeout → refund saga. |
+| **B6.1 Fulfillment lifecycle** | M | Accept/reject; prepare in **inspectable outer packaging**; locked variant/qty/`sellerNet`/deadline; ~~timeout → refund saga~~ **no supplier answer clock** (founder, 2026-09-28, written 2026-12-06): when a supplier does not answer, the founder cancels and refunds the order himself, helped by the « À relancer maintenant » list of paid orders older than 10 minutes. |
 | **B6.2 Package-readiness gate** ⚠ | M | **« Produit prêt »** with photo + **`sellerReadinessChallenge`** (short-TTL) + qty/variant/availability → **only then enters dispatch queue**. **CI: no pickup task before readiness; readiness challenge distinct from all other secrets.** A package of several orders (COLIS-FOURNISSEUR-1, founder ruling 2026-09-23) is made ready in ONE act — one photo and ONE challenge for the whole package (founder ruling 2026-09-29), one confirmation per order under it — and dispatched only when every order in it is ready. The challenge is never displayed: it binds each confirmation to that one fresh act. |
 | **B6.3 Séra pickup verification + custody seal** ⚠ | L | Rider verifies **objective conformity** vs locked order → mismatch → **refuse custody, buyer refunded, no round-trip**; pass → **custody seal registered → custody begins**. **Invariant B+I-14** (provisional). *(Séra mocked, contract-honouring.)* **CI: custody only after verification + custody-seal; buyerDropCode never in readiness evidence.** |
 

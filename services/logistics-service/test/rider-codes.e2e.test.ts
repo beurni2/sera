@@ -239,3 +239,81 @@ describe('⚠ the founder gives a rider their code — console port, real Worker
     expect((await stranger.revoke('rider-issa')).kind).toBe('bad_key');
   }, 30_000);
 });
+
+describe('a rider who still carries keeps his code — console port, real Worker', () => {
+  const T = '2026-08-06T12:00:00.000Z';
+  const intake = (mf: Miniflare, path: string, body: unknown) =>
+    mf.dispatchFetch(`http://logistics${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${INTAKE}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const rider = (mf: Miniflare, path: string, code: string, body?: unknown) =>
+    mf.dispatchFetch(`http://logistics${path}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+  const verify = async (mf: Miniflare, code: string) =>
+    (
+      await mf.dispatchFetch('http://logistics/verify/rider-code', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${VERIFY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      })
+    ).status;
+
+  it('while a course is his, « Retirer le code » and « Donner un code » are refused by name and his code still opens his door; once the course is gone, both work', async () => {
+    const mf = spawn();
+    const port = desk(mf);
+    const ORDER = 'order-porte-code';
+    expect((await intake(mf, '/intake/funding', { orderId: ORDER, status: 'funded', paymentMode: 'FULL_PREPAY', asOf: T })).status).toBe(200);
+    expect((await intake(mf, '/intake/readiness', { orderId: ORDER, ready: true, asOf: T })).status).toBe(200);
+    const ready = await intake(mf, '/intake/task-ready', {
+      name: 'logistics.task_ready.v1',
+      envelope: { command_id: 'cmd-porte-code', correlation_id: `corr-${ORDER}`, aggregateVersion: 1, actor: 'shop-plus:commerce-core', serverTime: T, version: '1' },
+      payload: {
+        task: {
+          type: 'delivery',
+          id: 'task-porte-code',
+          orderId: ORDER,
+          location: { pin: { lat: 12.3714, lng: -1.5197 }, zone: 'Gounghin', landmark: 'Face au marché', directions: 'Porte bleue', maskedRelay: 'relay-door' },
+          window: { start: T, end: '2026-08-06T14:00:00.000Z' },
+          status: 'ready',
+        },
+      },
+    });
+    expect(ready.status).toBe(200);
+
+    expect((await port.register({ riderId: 'rider-porte', displayName: 'Porte', phoneAlias: 'alias-porte' })).kind).toBe('ok');
+    await mf.dispatchFetch('http://logistics/ops/riders/certify', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${OPS}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ riderId: 'rider-porte', certified: true }),
+    });
+    const minted = await port.mint('rider-porte');
+    const code = minted.kind === 'ok' ? minted.value : '';
+    expect(code).not.toBe('');
+    expect((await rider(mf, '/rider/ack-privacy', code)).status).toBe(200);
+    expect((await rider(mf, '/rider/shift/start', code)).status).toBe(200);
+    const assign = await mf.dispatchFetch('http://logistics/ops/assign', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${OPS}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command_id: 'cmd-assign-porte', taskId: 'task-porte-code', riderId: 'rider-porte' }),
+    });
+    expect(assign.status, await assign.clone().text()).toBe(200);
+    const assignmentId = ((await assign.json()) as { assignment: { assignmentId: string } }).assignment.assignmentId;
+
+    expect(await port.revoke('rider-porte')).toEqual({ kind: 'refused', reason: 'rider_carrying' });
+    expect(await port.mint('rider-porte')).toEqual({ kind: 'refused', reason: 'rider_carrying' });
+    expect(await verify(mf, code), 'his code still opens his door').toBe(200);
+    const liste = await port.list();
+    expect(liste.kind === 'ok' ? liste.value[0]?.hasCode : false).toBe(true);
+
+    // He declines: the course is no longer his, and the desk works again.
+    expect((await rider(mf, '/rider/assignment/decline', code, { assignmentId })).status).toBe(200);
+    expect((await port.revoke('rider-porte')).kind).toBe('ok');
+    expect(await verify(mf, code)).toBe(401);
+    expect((await port.mint('rider-porte')).kind).toBe('ok');
+  }, 30_000);
+});

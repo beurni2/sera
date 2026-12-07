@@ -102,6 +102,9 @@ function logisticsStub() {
   };
 }
 
+// Each test boots its own workerd. On a busy runner that boot alone can take
+// seconds, so every test here carries the 60 s limit most custody end-to-end
+// files use; the limit only catches a hang, it checks no rule.
 function boot(
   dir: string,
   inbox: ShopInbox,
@@ -199,7 +202,7 @@ describe('the producer doors — each key opens almost nothing', () => {
     expect((await call(mf, 'POST', '/produce/delivery/decide', PRODUCE_KEY, { orderId: O, command_id: 'x' })).status).toBe(404);
     expect((await call(mf, 'POST', '/produce-shop/order/open', SHOP_ARM_KEY, chainFor(O))).status).toBe(404);
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('an unwired producer door fails CLOSED, with the one identical 401', async () => {
     const mf = boot(freshDir('unwired'), inbox, { produceWired: false });
@@ -211,7 +214,7 @@ describe('the producer doors — each key opens almost nothing', () => {
     expect(shop.status).toBe(401);
     expect(naked.json).toEqual(shop.json);
     await mf.dispose();
-  });
+  }, 60_000);
 });
 
 describe('VRAI-ROUTE — the whole road, machine-armed, in the rider her own hand', () => {

@@ -80,6 +80,9 @@ afterAll(async () => {
   rmSync(persistB, { recursive: true, force: true });
 });
 
+// A restart boots a new workerd. On a busy runner that boot alone can take
+// seconds, so every test here that restarts carries the 60 s limit most
+// custody end-to-end files use; the limit only catches a hang, it checks no rule.
 /** A real process death on the same storage. */
 async function restart(): Promise<void> {
   await mf.dispose();
@@ -284,7 +287,7 @@ describe('pickup verification — the code is consumed, the ledger records, the 
     });
     expect(third.status).toBe(409);
     expect(third.json).toMatchObject({ reason: 'pickup_code_refused', detail: 'secret_already_used' });
-  });
+  }, 60_000);
 
   it('THE ACCEPTED VERIFICATION: recorded on the hash chain, and the chain verifies', async () => {
     const res = await objetCustody(mf, 'POST', '/verification', {
@@ -425,7 +428,7 @@ describe('a reused command id is a CONFLICT, never a silent duplicate', () => {
     const after = await call('GET', `/ops/ledger?orderId=${order}`, opsAuth);
     expect(after.json['entries']).toHaveLength(1);
     expect(after.json['entries']).toEqual(before.json['entries']);
-  });
+  }, 60_000);
 });
 
 /**
@@ -894,7 +897,7 @@ describe('the founder-attested rider identity can be read back', () => {
     });
     // And it still leaks no secret.
     expect(JSON.stringify(res.json)).not.toContain(code);
-  });
+  }, 60_000);
 
   /**
    * ⚠ ROUND 6 (MAJOR) — WHICH ATTEMPT BURNED THE CODE. Refusals that differ in
@@ -994,7 +997,7 @@ describe('two orders that share a secret STRING are still two separate custody f
     });
     expect(useB.status).toBe(200);
     expect(useB.json).toMatchObject({ kind: 'accepted' });
-  });
+  }, 60_000);
 });
 
 describe('DURABILITY — the whole point of this slice, across a real process death', () => {
@@ -1027,7 +1030,7 @@ describe('DURABILITY — the whole point of this slice, across a real process de
     });
     expect(reuse.status).toBe(409);
     expect(reuse.json).toMatchObject({ reason: 'pickup_code_refused', detail: 'secret_already_used' });
-  });
+  }, 60_000);
 
   it('a REFUSED verification is recorded as a custody fact and survives too — the refusal path is first-class', async () => {
     const order = 'ord-custody-refused';
@@ -1057,7 +1060,7 @@ describe('DURABILITY — the whole point of this slice, across a real process de
     // Custody NEVER began: no custodian was established by a refused pickup.
     expect(ledger.json['currentCustodian']).toBeNull();
     expect((await call('GET', `/ops/ledger/verify?orderId=${order}`, opsAuth)).json).toMatchObject({ valid: true });
-  });
+  }, 60_000);
 
   it('two orders are two separate custody files — one object per order, no bleed', async () => {
     const a = await call('GET', `/ops/ledger?orderId=${ORDER}`, opsAuth);
@@ -1228,6 +1231,14 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
     expect({ opsDecide, opsDrop }).toEqual({
       opsDecide: { status: 404, json: { ok: false, reason: 'not_found' } },
       opsDrop: { status: 404, json: { ok: false, reason: 'not_found' } },
+    });
+    // The decision is the object's own, after a proof: no door carries it, so
+    // the producer's key and the rider's own code are refused it the same way.
+    const produceDecide = await call('POST', '/produce/delivery/decide', auth(PRODUCE_KEY), { orderId: D_ORDER, command_id: 'cmd-liv-decide-prod', at: T });
+    const riderDecide = await call('POST', '/rider/delivery/decide', auth(RIDER_CODE), { orderId: D_ORDER, command_id: 'cmd-liv-decide-rider' });
+    expect({ produceDecide, riderDecide }).toEqual({
+      produceDecide: { status: 404, json: { ok: false, reason: 'not_found' } },
+      riderDecide: { status: 404, json: { ok: false, reason: 'not_found' } },
     });
     expect(JSON.stringify((await call('GET', `/ops/ledger?orderId=${D_ORDER}`, opsAuth)).json)).toBe(avant);
 

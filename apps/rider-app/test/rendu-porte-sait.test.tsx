@@ -153,13 +153,21 @@ interface Monde {
   /** The seal the return was opened with. */
   sceauRetour: string | null;
   livree: boolean;
+  /** Custody names this rider the parcel's custodian. The TEST takes it away. */
+  gardien: boolean;
   recorded: Map<string, Answer>;
 }
 
 const freshMonde = (mode: string): Monde => ({
   mode, arrivee: false, preuveTenue: false, verifie: false, inspection: null, faute: null, fenetre: null, paye: false,
-  expire: false, expireVers: null, finEnregistree: null, retourOuvert: false, sceauRetour: null, livree: false, recorded: new Map(),
+  expire: false, expireVers: null, finEnregistree: null, retourOuvert: false, sceauRetour: null, livree: false, gardien: true, recorded: new Map(),
 });
+
+/** Custody's road acts that ask for the custodian before the arrival — after a command it already answered is replayed from its log (custody-do.ts). */
+const GARDE = [
+  '/rider/transit/depart', '/rider/transit/arrive', '/rider/delivery/evidence', '/rider/delivery/drop',
+  '/rider/door/inspection', '/rider/door/refusal', '/rider/door/expire', '/rider/return/open',
+];
 
 function custody(m: Monde): Route {
   const commit = (id: string, a: Answer): Answer => {
@@ -169,6 +177,12 @@ function custody(m: Monde): Route {
   const refus = (reason: string): Answer => ({ status: 409, json: { ok: false, reason } });
   const retourDecide = (): boolean => m.retourOuvert || m.expireVers === 'return' || m.inspection === 'valid_rejection';
   return (path, body) => {
+    // A command custody already answered is answered again from its log, even
+    // to a rider it no longer names; only a fresh act asks who holds the parcel.
+    const id = String(body?.['command_id']);
+    const prior = m.recorded.get(id);
+    if (prior !== undefined) return { status: prior.status, json: { ...prior.json, duplicate: true } };
+    if (!m.gardien && GARDE.includes(path)) return refus('not_the_custodian');
     if (path === '/rider/verification') {
       m.verifie = true;
       return { status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } };
@@ -182,9 +196,6 @@ function custody(m: Monde): Route {
       m.arrivee = true;
       return { status: 200, json: { ok: true, status: 'arrived' } };
     }
-    const id = String(body?.['command_id']);
-    const prior = m.recorded.get(id);
-    if (prior !== undefined) return { status: prior.status, json: { ...prior.json, duplicate: true } };
     // The arrival is checked at the door, before the act reaches the file — nothing is logged.
     // Opening a return asks for it only when the return was decided at her door.
     const porte = ['/rider/delivery/evidence', '/rider/door/inspection', '/rider/door/refusal', '/rider/door/expire'];
@@ -864,5 +875,63 @@ describe('absent, she comes back inside her window (card B)', () => {
     expect(s.shows('Le temps est passé'), `the window is there: ${ecran(s)}`).toBe(true);
     expect(s.shows('La cliente ne veut plus'), `not on a money window: ${ecran(s)}`).toBe(false);
     expect(w.calls.some((c) => c.path === '/rider/door/inspection')).toBe(false);
+  });
+});
+
+describe('a later passage says « Appelez Séra » once: a refusal custody names leaves no second call line', () => {
+  /** The first passage ends absent into « On repasse un autre jour »; the founder fixes the second. */
+  async function deuxiemePassage(mode: string) {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: mode };
+    const m = freshMonde(mode);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('Un souci ?');
+    await s.press('Cliente absente');
+    m.expire = true;
+    await s.press('Le temps est passé');
+    expect(m.expireVers).toBe('reschedule');
+    state.passage = 2;
+    state.window = { start: '2026-12-02T10:00:00.000Z', end: '2026-12-02T12:00:00.000Z' };
+    await s.poll();
+    expect(s.shows('2e passage'), ecran(s)).toBe(true);
+    expect(s.shows('Encore un souci ? Appelez Séra.')).toBe(true);
+    return { s, w, m };
+  }
+  const appels = (s: Screen): string[] => s.texts().filter((t) => /appelez séra/i.test(t));
+
+  it('pay at the door: her accord refused by custody shows the refusal and one call line; her accord and her refusal are still there to press', async () => {
+    const { s, m } = await deuxiemePassage(DOOR);
+    m.gardien = false;
+    await s.press("La cliente est d'accord");
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(s.shows('Séra a refusé.'), ecran(s)).toBe(true);
+    expect(appels(s), ecran(s)).toEqual(['Encore un souci ? Appelez Séra.']);
+    expect(s.canPress("La cliente est d'accord")).toBe(true);
+    expect(s.canPress('La cliente refuse le colis')).toBe(true);
+  });
+
+  it('pay at the door: her code refused by custody shows the refusal and one call line; the code card is still there', async () => {
+    const { s, m } = await deuxiemePassage(DOOR);
+    await s.press("La cliente est d'accord");
+    elleAPaye(m);
+    m.gardien = false;
+    await s.type(DROP);
+    await s.press('Confirmer la remise');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(s.shows('Séra a refusé.'), ecran(s)).toBe(true);
+    expect(appels(s), ecran(s)).toEqual(['Encore un souci ? Appelez Séra.']);
+    expect(s.canPress('Confirmer la remise')).toBe(true);
+    expect(m.livree).toBe(false);
+  });
+
+  it('prepaid: her refusal under the code card, refused by custody, shows the refusal and one call line; the code card is still there', async () => {
+    const { s, m } = await deuxiemePassage(PREPAID);
+    m.gardien = false;
+    await s.press('La cliente refuse le colis');
+    await s.press('Oui, intact');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(s.shows('Séra a refusé.'), ecran(s)).toBe(true);
+    expect(appels(s), ecran(s)).toEqual(['Encore un souci ? Appelez Séra.']);
+    await s.type(DROP);
+    expect(s.canPress('Confirmer la remise')).toBe(true);
   });
 });

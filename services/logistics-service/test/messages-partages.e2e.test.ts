@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
+import { objetCustody } from './objet-custody';
 
 /**
  * ═══ MESSAGES-PARTAGES-1 — logistics' messages with Shop+ and Boutik+, in
@@ -275,6 +276,53 @@ describe('Boutik+ readiness at /intake/readiness — read in the canon shape', (
     expect((await porte(mf, '/intake/funding', INTAKE, fonds(O))).status).toBe(200);
     expect(await aPreparer(mf), 'none of the four refused facts was stored').not.toContain(O);
   }, 60_000);
+
+  it('a supplier number is letters, digits and dashes: a space, an underscore, an accent, an apostrophe or a 257th character is refused by name and nothing is stored; F-0012 reaches custody exactly as sent', async () => {
+    const hold: Hold = {};
+    const custody = spawnCustody(hold);
+    const mf = spawnLogistics(hold);
+    const O = 'ord-mp-numero-1';
+    for (const [quoi, numero] of [
+      ['a space', 'F 0012'],
+      ['an underscore', 'F_0012'],
+      ['an accent', 'F-0012é'],
+      ['an apostrophe', "F-0012'"],
+      ['a 257th character', `F-${'0'.repeat(255)}`],
+    ] as const) {
+      const r = await porte(mf, '/intake/readiness', INTAKE, { ...pret(O), supplierRef: numero });
+      expect(r.status, quoi).toBe(400);
+      expect(r.json, quoi).toEqual(refuse('supplierRef'));
+    }
+    expect((await porte(mf, '/intake/funding', INTAKE, fonds(O))).status).toBe(200);
+    expect(await aPreparer(mf), 'none of the five refused numbers was stored').not.toContain(O);
+    expect((await porte(mf, '/intake/readiness', INTAKE, pret('ord-mp-numero-2', { supplierRef: `F-${'0'.repeat(254)}` }))).json, '256 characters')
+      .toEqual({ ok: true, orderId: 'ord-mp-numero-2', applied: true });
+
+    expect((await porte(mf, '/intake/readiness', INTAKE, pret(O, { supplierRef: 'F-0012' }))).json).toEqual({ ok: true, orderId: O, applied: true });
+    const composed = await ops(mf, '/ops/task', { command_id: 'num-t', orderId: O, location: LOC, window: WIN });
+    expect(composed['ok'], JSON.stringify(composed)).toBe(true);
+    const riderId = 'rider-mp-numero';
+    await ops(mf, '/ops/riders', { riderId, displayName: riderId, phoneAlias: 'num' });
+    await ops(mf, '/ops/riders/certify', { riderId, certified: true });
+    const code = (await ops(mf, '/ops/rider-code/mint', { riderId }))['code'] as string;
+    const { acts } = appPorts(mf);
+    await acts.ackPrivacy(code);
+    expect((await acts.startShift(code)).ok).toBe(true);
+    const granted = await ops(mf, '/ops/assign', { command_id: 'num-a', taskId: composed['taskId'], riderId });
+    expect(granted['ok'], JSON.stringify(granted)).toBe(true);
+    let ouvert = 0;
+    for (let i = 0; i < 80 && ouvert !== 200; i += 1) {
+      const lu = await custody.dispatchFetch(`http://custody/ops/ledger?orderId=${O}`, { headers: { Authorization: `Bearer ${CUSTODY_OPS}` } });
+      await lu.arrayBuffer();
+      ouvert = lu.status;
+      if (ouvert !== 200) await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(ouvert, 'custody opened the order’s file').toBe(200);
+    // Custody keeps the first chain it was told; a re-open says whether this is it.
+    const chaine = { orderId: O, taskId: composed['taskId'], packageId: `pkg-${O}`, correlationId: `corr-${O}`, paymentMode: 'FULL_PREPAY' };
+    expect((await objetCustody(custody, 'POST', '/order/open', { ...chaine, supplierId: 'F-0012' })).json, 'the number custody holds').toMatchObject({ status: 'already_open' });
+    expect((await objetCustody(custody, 'POST', '/order/open', { ...chaine, supplierId: 'f-0012' })).json).toEqual({ ok: false, reason: 'chain_already_open_with_other_ids' });
+  }, 90_000);
 });
 
 describe('the hand checks at both intake doors still answer first, exactly as before', () => {

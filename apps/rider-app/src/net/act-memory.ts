@@ -69,6 +69,15 @@ export type ActStage =
 
 export interface ActMemory {
   readonly orderId: string;
+  /**
+   * The course the stage belongs to. Logistics may give the same order again
+   * as a NEW course — after « Le coursier ne revient pas » cancelled the
+   * check, even to the same rider — and a stage from the cancelled course
+   * must never reach it (a seal custody refuses, the rider stuck there). A
+   * memory written before this field existed names no course and still
+   * restores on its order, so an update mid-course loses nothing.
+   */
+  readonly assignmentId?: string;
   readonly stage: ActStage;
 }
 
@@ -114,11 +123,11 @@ async function readRoot(store: ActMemoryStore): Promise<Record<string, unknown> 
  * that a future attempt fails loudly instead of eating the queue.
  */
 
-export function loadActMemory(store: ActMemoryStore, orderId: string): Promise<ActMemory | null> {
-  return inLane(store, () => loadIn(store, orderId));
+export function loadActMemory(store: ActMemoryStore, orderId: string, assignmentId?: string): Promise<ActMemory | null> {
+  return inLane(store, () => loadIn(store, orderId, assignmentId));
 }
 
-async function loadIn(store: ActMemoryStore, orderId: string): Promise<ActMemory | null> {
+async function loadIn(store: ActMemoryStore, orderId: string, assignmentId: string | undefined): Promise<ActMemory | null> {
   // Unreadable memory is no memory — never a crash on a rider's launch.
   const parsed = await readRoot(store);
   if (parsed === null) return null;
@@ -128,9 +137,14 @@ async function loadIn(store: ActMemoryStore, orderId: string): Promise<ActMemory
   // ⚠ IT MUST NAME THIS ORDER. Restoring one order's stage onto another is how
   // a rider would be shown a seal screen for goods they never verified.
   if (m['orderId'] !== orderId) return null;
+  // ⚠ AND THIS COURSE. The same order given again is a new course: what the
+  // cancelled one reached is not where this one stands.
+  const course = m['assignmentId'];
+  if (assignmentId !== undefined && typeof course === 'string' && course !== assignmentId) return null;
   const stage = m['stage'];
   return {
     orderId,
+    ...(typeof course === 'string' ? { assignmentId: course } : {}),
     stage:
       stage === 'verification_accepted' ||
       stage === 'custody_taken' ||
@@ -176,6 +190,58 @@ export function forgetActs(store: ActMemoryStore): Promise<void> {
     const root = await readRoot(store);
     if (root === null) return;
     delete root[KEY];
+    await store.write(JSON.stringify(root));
+  });
+}
+
+/**
+ * The course this phone last carried, as far as « Séra a repris / a fermé
+ * cette course » needs it: which order, which rider, whether custody had the
+ * package in his hands, and whether this phone saw the course end. Kept under
+ * its own key so the card outlives a kill. It names the rider by his id —
+ * never his code — and holds no secret.
+ */
+export interface DerniereCourse {
+  readonly orderId: string;
+  readonly riderId: string;
+  readonly tenue: boolean;
+  readonly finie: boolean;
+}
+
+const KEY_COURSE = 'derniere-course.v1';
+
+/** The last course this rider carried on this phone, or `null`. */
+export function loadDerniereCourse(store: ActMemoryStore, riderId: string): Promise<DerniereCourse | null> {
+  return inLane(store, async () => {
+    const parsed = await readRoot(store);
+    if (parsed === null) return null;
+    const held = parsed[KEY_COURSE];
+    if (held === null || typeof held !== 'object') return null;
+    const c = held as Record<string, unknown>;
+    // Another rider's course on a shared phone is not his to be told about.
+    if (c['riderId'] !== riderId || typeof c['orderId'] !== 'string') return null;
+    if (typeof c['tenue'] !== 'boolean' || typeof c['finie'] !== 'boolean') return null;
+    return { orderId: c['orderId'], riderId, tenue: c['tenue'], finie: c['finie'] };
+  });
+}
+
+export function rememberDerniereCourse(store: ActMemoryStore, course: DerniereCourse): Promise<void> {
+  return inLane(store, async () => {
+    const root = (await readRoot(store)) ?? {};
+    if (Array.isArray(root)) {
+      throw new Error('act-memory: refusing to write over a non-memory store');
+    }
+    root[KEY_COURSE] = { orderId: course.orderId, riderId: course.riderId, tenue: course.tenue, finie: course.finie };
+    await store.write(JSON.stringify(root));
+  });
+}
+
+/** « Fermer » on the card: the course is said, and nothing about it stays. */
+export function forgetDerniereCourse(store: ActMemoryStore): Promise<void> {
+  return inLane(store, async () => {
+    const root = await readRoot(store);
+    if (root === null) return;
+    delete root[KEY_COURSE];
     await store.write(JSON.stringify(root));
   });
 }

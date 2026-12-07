@@ -225,9 +225,9 @@ describe('no fault in the logistics object is swallowed without its line (call s
     return src.slice(debut, fin);
   };
 
-  it('no alarm re-arm is dropped silently: all eleven say why', () => {
+  it('no alarm re-arm is dropped silently: all thirteen say why', () => {
     expect(src.match(new RegExp(`${appelArme}\\.catch\\(\\(\\) => undefined\\)`, 'g')) ?? []).toEqual([]);
-    expect((src.match(new RegExp(`${appelArme}\\.catch\\(\\(e\\) => this\\.rearmeEchoue\\(e\\)\\)`, 'g')) ?? []).length).toBe(11);
+    expect((src.match(new RegExp(`${appelArme}\\.catch\\(\\(e\\) => this\\.rearmeEchoue\\(e\\)\\)`, 'g')) ?? []).length).toBe(13);
   });
 
   it('each wire into custody writes its line where it comes to rest and where a send does not land', () => {

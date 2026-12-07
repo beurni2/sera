@@ -538,7 +538,8 @@ describe('⚠ the ports are CALLED, not merely present (blockers A1 + A2, round 
   });
 
   it('the act memory is loaded and written, not merely defined', () => {
-    expect(app, 'ruling ③ load').toMatch(/loadActMemory\(actMemoryStore, dwellOrderId\)/);
+    // By order AND course: the same order given again is a new course.
+    expect(app, 'ruling ③ load').toMatch(/loadActMemory\(actMemoryStore, dwellOrderId, dwellAssignmentId\)/);
     expect(app, 'ruling ③ write').toMatch(/rememberAct\(actMemoryStore, \{/);
     // ⚠ AND ITS OWN STORE, NOT THE OUTBOX'S (blocker A1, round four). Sharing
     // one file meant an array and an object destroying each other: a raised SOS

@@ -28,6 +28,9 @@ const T = '2026-12-03T09:00:00.000Z';
 const ALL_PASS = { produit_conforme: true, quantite_complete: true, emballage_intact: true };
 
 const dir = mkdtempSync(join(tmpdir(), 'custody-controle-'));
+// Each test boots its own workerd. On a busy runner that boot alone can take
+// seconds, so every test here carries the 60 s limit most custody end-to-end
+// files use; the limit only catches a hang, it checks no rule.
 const demarrer = () => new Miniflare({
   modules: true,
   scriptPath: 'dist-worker/worker.mjs',
@@ -76,7 +79,7 @@ describe('the custodian read names the pickup check-up time', () => {
     const codeR = await ouvert(R);
     expect(await controle(R, codeR, 150, { ...ALL_PASS, emballage_intact: false })).toMatchObject({ kind: 'refused' });
     expect(await gardien(R)).toMatchObject({ open: true, controleRamassage: null });
-  });
+  }, 60_000);
 
   it('accepted: the recorded seconds, within the target up to 4 minutes, out of it past them — a fast check is within it', async () => {
     const cas: [string, number, boolean][] = [
@@ -96,5 +99,5 @@ describe('the custodian read names the pickup check-up time', () => {
     for (const [O, dwellSec, withinTarget] of cas) {
       expect((await gardien(O))['controleRamassage'], `${O} after the wake`).toEqual({ dwellSec, withinTarget });
     }
-  });
+  }, 60_000);
 });

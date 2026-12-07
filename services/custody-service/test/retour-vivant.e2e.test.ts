@@ -93,6 +93,9 @@ function logisticsStub(world: LogisticsWorld) {
   };
 }
 
+// Each test boots its own workerd. On a busy runner that boot alone can take
+// seconds, so every test here carries the 60 s limit most custody end-to-end
+// files use; the limit only catches a hang, it checks no rule.
 function boot(dir: string, world: LogisticsWorld): Miniflare {
   return new Miniflare({
     modules: true,
@@ -298,7 +301,7 @@ describe('RETOUR-VIVANT-1 — the §6.4 ladder over the WORKER, the buyer-fault 
     const drop = await call(mf, 'POST', '/rider/delivery/drop', RIDER_CODE, { orderId: O, command_id: 'drop-after-return', dropCode: 'DROP-L1' });
     expect(drop.status).toBe(409);
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('honest_absence → the window expires into RESCHEDULE: no fee, no return to open, custody untouched', async () => {
     const world: LogisticsWorld = { produce: [] };
@@ -325,7 +328,7 @@ describe('RETOUR-VIVANT-1 — the §6.4 ladder over the WORKER, the buyer-fault 
     expect(unknown.status).toBe(409);
     expect(unknown.json).toMatchObject({ ok: false, reason: 'reason_not_in_taxonomy' });
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('a VALID rejection (seal broken → Séra fault) → return/open → the dispatcher’s canon CustodyLiabilityClaim, ops only, only while the return exists → keys → handover home', async () => {
     const world: LogisticsWorld = { produce: [] };
@@ -375,7 +378,7 @@ describe('RETOUR-VIVANT-1 — the §6.4 ladder over the WORKER, the buyer-fault 
     expect(await ledgerCustodian(mf, O)).toBe(`seller:${SUPPLIER}`);
     await attendreProduce(world, '/produce/course-retournee', O);
     await mf.dispose();
-  });
+  }, 60_000);
 
   it('the doors: the SHOP producer cannot arm a return key (403 by name); the produce door arms both; a replayed return-open revives a rested retour wire', async () => {
     const world: LogisticsWorld = { produce: [] };
@@ -392,5 +395,5 @@ describe('RETOUR-VIVANT-1 — the §6.4 ladder over the WORKER, the buyer-fault 
     const seal = await call(mf, 'POST', '/produce/secrets/arm', PRODUCE_KEY, { orderId: O, command_id: 'arm-seal', kind: 'custody_seal', secret: 'x' });
     expect(seal.status).toBe(403);
     await mf.dispose();
-  });
+  }, 60_000);
 });

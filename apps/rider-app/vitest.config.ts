@@ -26,6 +26,10 @@ export default defineConfig({
     environment: 'node',
     globals: false,
     setupFiles: [at('./test/setup.ts')],
+    // A screen walk mounts the real tree, which on the shared CI runner can
+    // take longer than the 5 s default (ci #279: a walk stopped at 5143 ms).
+    // The limit only catches a hang; it checks no rule.
+    testTimeout: 20_000,
   },
   resolve: {
     alias: {

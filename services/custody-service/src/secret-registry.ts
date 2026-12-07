@@ -59,6 +59,15 @@ export class SecretRegistry {
     return { ok: true };
   }
 
+  /**
+   * The founder cancelled the accepted pickup check (the rider who checked
+   * left before sealing): the spent code's record goes, so that code finds
+   * nothing to match ever again, and a NEW code may be armed in its place.
+   */
+  release(kind: StoredSecretKind, orderId: string): void {
+    this.records.delete(this.key(kind, orderId));
+  }
+
   consume(kind: StoredSecretKind, orderId: string, presented: string, at: string): ConsumeOutcome {
     const record = this.records.get(this.key(kind, orderId));
     if (!record) return { ok: false, reason: 'secret_unknown' };

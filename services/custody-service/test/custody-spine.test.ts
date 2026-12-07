@@ -440,3 +440,53 @@ describe('the buyer\'s code locks after five wrong tries — the count lives in 
     expect(lockAlerts(spine)).toHaveLength(1);
   });
 });
+
+describe('« Le coursier ne revient pas » — the founder cancels an accepted pickup check that no courier sealed', () => {
+  const check = (spine: CustodySpine, riderId: string, code: string) =>
+    spine.verifyPickup({ orderId: CHAIN.order_id, riderId, checkResults: allPass, dwellSec: 150, evidenceBundleId: `eb-${riderId}` }, code, T);
+  const seal = (spine: CustodySpine, riderId: string) =>
+    spine.beginCustody({ riderId, verificationOrderId: CHAIN.order_id, custodySealId: 'seal-e1-0001', sealPhotoRefs: [], at: T });
+
+  it('cancelled: the ledger keeps the cancel as its own entry, the spent code never matches again, a new code is armed, and the next check is attempt 2 with its own event', () => {
+    const spine = freshSpine();
+    expect(check(spine, 'r-1', 'pvc-4711').kind).toBe('accepted');
+    expect(spine.secrets.register('pickup_verification_code', CHAIN.order_id, 'pvc-new')).toEqual({ ok: false, reason: 'secret_already_used' });
+    expect(spine.voidPickupVerification(T)).toEqual({ ok: true });
+    expect(spine.ledger.all().map((e) => [e.kind, e.payload['result'], e.payload['attempt']])).toEqual([
+      ['custody_transition', undefined, undefined],
+      ['pickup_verification', 'accepted', 1],
+      ['pickup_verification', 'voided', 1],
+    ]);
+    expect(spine.ledger.verifyChain()).toEqual({ valid: true });
+    // Nothing changed hands, and the cancel emits nothing.
+    expect(spine.ledger.currentCustodian(CHAIN.package_id)).toBe('seller:sup-1');
+    expect(spine.allEvents().filter((e) => e.name === 'pickup.verification_recorded.v1')).toHaveLength(1);
+    // The cancelled check no longer opens the seal, for anyone.
+    expect(seal(spine, 'r-1')).toEqual({ ok: false, reason: 'verification_not_accepted' });
+    // The spent code finds nothing; a new code is armed and checked by another rider.
+    expect(check(spine, 'r-1', 'pvc-4711')).toMatchObject({ kind: 'invalid', reason: 'pickup_code_not_yet' });
+    expect(spine.secrets.register('pickup_verification_code', CHAIN.order_id, 'pvc-new')).toEqual({ ok: true });
+    expect(check(spine, 'r-1', 'pvc-4711')).toMatchObject({ kind: 'invalid', reason: 'pickup_code_refused' });
+    expect(check(spine, 'r-2', 'pvc-new').kind).toBe('accepted');
+    expect(spine.allEvents().filter((e) => e.name === 'pickup.verification_recorded.v1').map((e) => [e.envelope.command_id, e.payload['attempt']])).toEqual([
+      [`verify-${CHAIN.order_id}-a1`, 1],
+      [`verify-${CHAIN.order_id}-a2`, 2],
+    ]);
+    expect(seal(spine, 'r-2')).toMatchObject({ ok: true });
+    expect(spine.ledger.currentCustodian(CHAIN.package_id)).toBe('courier:r-2');
+  });
+
+  it('refused with its reason and nothing written: no accepted check, or custody already begun', () => {
+    const avant = freshSpine();
+    expect(avant.pickupVoidRefusal()).toBe('verification_not_accepted');
+    expect(avant.voidPickupVerification(T)).toEqual({ ok: false, reason: 'verification_not_accepted' });
+    expect(avant.ledger.all()).toHaveLength(1);
+
+    const scellee = spineWithCourierCustody();
+    const n = scellee.ledger.all().length;
+    expect(scellee.pickupVoidRefusal()).toBe('custody_begun');
+    expect(scellee.voidPickupVerification(T)).toEqual({ ok: false, reason: 'custody_begun' });
+    expect(scellee.ledger.all()).toHaveLength(n);
+    expect(scellee.ledger.currentCustodian(CHAIN.package_id)).toBe('courier:r-1');
+  });
+});

@@ -394,9 +394,14 @@ describe('riders, personal codes, and the full dispatch loop through the doors',
 
   it('REVOKE closes the personal door: the exact code that just worked answers the uniform 401', async () => {
     expect((await call(mf, 'GET', '/rider/moi', codeAuth(codeR1))).status).toBe(200);
-    const revoked = await call(mf, 'POST', '/ops/rider-code/revoke', opsAuth, { riderId: 'r-loop-1' });
+    // r-loop-1 still holds his course: his code is not cut while he carries.
+    expect(await call(mf, 'POST', '/ops/rider-code/revoke', opsAuth, { riderId: 'r-loop-1' })).toEqual({ status: 409, json: { ok: false, reason: 'rider_carrying' } });
+    expect((await call(mf, 'GET', '/rider/moi', codeAuth(codeR1))).status).toBe(200);
+    // r-loop-2 carries nothing (his offer lapsed back to the queue): his door closes.
+    expect((await call(mf, 'GET', '/rider/moi', codeAuth(codeR2))).status).toBe(200);
+    const revoked = await call(mf, 'POST', '/ops/rider-code/revoke', opsAuth, { riderId: 'r-loop-2' });
     expect(revoked.json).toMatchObject({ ok: true, status: 'revoked' });
-    const refused = await call(mf, 'GET', '/rider/moi', codeAuth(codeR1));
+    const refused = await call(mf, 'GET', '/rider/moi', codeAuth(codeR2));
     expect(refused.status).toBe(401);
     expect(refused.json).toEqual({ error: 'unauthorized' });
   });
@@ -634,18 +639,17 @@ describe('SE-LIVE-2c — the founder composes the task, and the gate still gover
     const board = await call(mf, 'GET', '/ops/board', opsAuth);
     const queued = ((board.json['board'] as Json)['queued'] as Json[]).find((q) => q['orderId'] === ORDER);
     expect(queued).toBeDefined();
-    await prepRider(mf, 'r-itineraire');
+    const code = await prepRider(mf, 'r-itineraire');
     const granted = await call(mf, 'POST', '/ops/assign', opsAuth, {
       command_id: 'cmd-itineraire-assign', taskId: queued!['taskId'], riderId: 'r-itineraire',
     });
     expect(granted.status).toBe(200);
-    const mint = await call(mf, 'POST', '/ops/rider-code/mint', opsAuth, { riderId: 'r-itineraire' });
     // Her pin reaches him once he accepts the course (just-in-time access).
-    const ack = await call(mf, 'POST', '/rider/assignment/ack', codeAuth(mint.json['code'] as string), {
+    const ack = await call(mf, 'POST', '/rider/assignment/ack', codeAuth(code), {
       assignmentId: (granted.json['assignment'] as Json)['assignmentId'],
     });
     expect(ack.status).toBe(200);
-    const moi = await call(mf, 'GET', '/rider/moi', codeAuth(mint.json['code'] as string));
+    const moi = await call(mf, 'GET', '/rider/moi', codeAuth(code));
     const assignment = (moi.json['rider'] as Json)['assignment'] as Json;
     expect(assignment).not.toBeNull();
     const location = assignment['location'] as Json;
@@ -766,6 +770,7 @@ describe('SE-LIVE-2c verifier round — no id hijack, no second task for one ord
   };
   const WIN = { start: T, end: '2026-08-06T14:00:00.000Z' };
   let victimTaskId = '';
+  let codeHijack = '';
 
   it('sets the stage: a composed, ASSIGNED task with a rider on it', async () => {
     await fundOrder(mf, ORDER);
@@ -775,7 +780,7 @@ describe('SE-LIVE-2c verifier round — no id hijack, no second task for one ord
     });
     expect(composed.status).toBe(200);
     victimTaskId = composed.json['taskId'] as string;
-    await prepRider(mf, 'r-hijack');
+    codeHijack = await prepRider(mf, 'r-hijack');
     const granted = await call(mf, 'POST', '/ops/assign', opsAuth, {
       command_id: 'cmd-hijack-assign', taskId: victimTaskId, riderId: 'r-hijack',
     });
@@ -805,15 +810,14 @@ describe('SE-LIVE-2c verifier round — no id hijack, no second task for one ord
   it('AND THE RIDER’S SCREEN STILL SHOWS THEIR OWN COURSE — the redirect the verifier demonstrated is gone', async () => {
     const codes = await call(mf, 'GET', '/ops/rider-codes', opsAuth);
     expect((codes.json['codes'] as Json[]).some((c) => c['riderId'] === 'r-hijack')).toBe(true);
-    // Re-mint to read the rider's own view (the first code was consumed by prep).
-    const mint = await call(mf, 'POST', '/ops/rider-code/mint', opsAuth, { riderId: 'r-hijack' });
-    const offert = (await call(mf, 'GET', '/rider/moi', codeAuth(mint.json['code'] as string))).json['rider'] as Json;
+    // The rider's own view, read with the code prep gave him (it still works).
+    const offert = (await call(mf, 'GET', '/rider/moi', codeAuth(codeHijack))).json['rider'] as Json;
     // Her place reaches him once he accepts the course (just-in-time access).
-    const ack = await call(mf, 'POST', '/rider/assignment/ack', codeAuth(mint.json['code'] as string), {
+    const ack = await call(mf, 'POST', '/rider/assignment/ack', codeAuth(codeHijack), {
       assignmentId: (offert['assignment'] as Json)['assignmentId'],
     });
     expect(ack.status).toBe(200);
-    const moi = await call(mf, 'GET', '/rider/moi', codeAuth(mint.json['code'] as string));
+    const moi = await call(mf, 'GET', '/rider/moi', codeAuth(codeHijack));
     const assignment = (moi.json['rider'] as Json)['assignment'] as Json;
     expect(assignment['taskId']).toBe(victimTaskId);
     expect(assignment['orderId']).toBe(ORDER);
