@@ -1697,29 +1697,29 @@ packages:
 
   '@platform/certification@https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377#path:packages/certification':
     resolution: {path: packages/certification, tarball: https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377}
-    version: 3.35.0
+    version: 3.36.0
 
   '@platform/contracts@https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377#path:packages/contracts':
     resolution: {path: packages/contracts, tarball: https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377}
-    version: 3.35.0
+    version: 3.36.0
     hasBin: true
 
   '@platform/i18n@https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377#path:packages/i18n':
     resolution: {path: packages/i18n, tarball: https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377}
-    version: 3.35.0
+    version: 3.36.0
     hasBin: true
 
   '@platform/kernel-types@https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377#path:packages/kernel-types':
     resolution: {path: packages/kernel-types, tarball: https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377}
-    version: 3.35.0
+    version: 3.36.0
 
   '@platform/recorded-answers@https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377#path:packages/recorded-answers':
     resolution: {path: packages/recorded-answers, tarball: https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377}
-    version: 3.35.0
+    version: 3.36.0
 
   '@platform/ui-tokens@https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377#path:packages/ui-tokens':
     resolution: {path: packages/ui-tokens, tarball: https://codeload.github.com/beurni2/platform-contracts/tar.gz/bf688ebf85a781f04408bfb0c310c31657ea5377}
-    version: 3.35.0
+    version: 3.36.0
 
   '@playwright/test@1.61.1':
     resolution: {integrity: sha512-8nKv6+0RJSL9FE4jYOEGXnPeM/Hg12qZpmqzZjRh3qM0Y7c3z1mrOTfFLids72RDQYVh9WpLEfR5WdpNX4fkig==}
