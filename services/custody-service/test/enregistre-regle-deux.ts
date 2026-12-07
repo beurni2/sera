@@ -11,13 +11,14 @@
  * logistics' rider-code check), stops it, and writes the order's custody file — every stored row of
  * the one object carrying its chain, as the runtime stored them, never edited — to
  * `test/fixtures/regle-deux-<scenario>.json`, with the answers, the ledger, the events, the steps,
- * the date, the commit and the bundle's hash. `regle-deux-rejoue.e2e.test.ts` pins a hash over the
+ * the date, the commit as git reports it, how the checkout was installed and the bundle's hash.
+ * `regle-deux-rejoue.e2e.test.ts` pins a hash over the
  * rows and wakes this release on them.
  */
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -106,7 +107,7 @@ const refus = (mf: Miniflare, O: string, cmd: string, reasonCode: string): Promi
 const delai = (mf: Miniflare, O: string, cmd: string): Promise<Answer> => objet(mf, '/door/expire', { orderId: O, command_id: cmd, at: new Date(Date.now() + 16 * 60_000).toISOString() });
 const retourOuvert = (mf: Miniflare, O: string, cmd: string): Promise<Answer> => rider(mf, '/return/open', { orderId: O, command_id: cmd, returnSealId: `RETSEAL-${O}` });
 const remise = (mf: Miniflare, O: string, cmd: string): Promise<Answer> => rider(mf, '/delivery/drop', { orderId: O, command_id: cmd, dropCode: `DROP-${O}` });
-function paye(mf: Miniflare, O: string, attempt: number): Promise<Answer> {
+function paye(mf: Miniflare, O: string, attempt: number, status = 'captured'): Promise<Answer> {
   const evt = `evt-${O}`;
   return call(mf, 'POST', '/produce-shop/door-signal', SHOP_ARM_KEY, {
     orderId: O,
@@ -114,7 +115,7 @@ function paye(mf: Miniflare, O: string, attempt: number): Promise<Answer> {
     event: {
       name: 'payment.door_leg_confirmed.v1',
       envelope: { command_id: evt, correlation_id: `corr-${O}`, aggregateVersion: 1, actor: 'shop:commerce-core', serverTime: T, version: '1' },
-      payload: { provider: 'sandbox-provider', payment_attempt_id: `payatt-${evt}`, collectRef: `collect-${O}`, amount: 11_500, fee: 0, status: 'captured', order_id: O, redelivery: 0 },
+      payload: { provider: 'sandbox-provider', payment_attempt_id: `payatt-${evt}`, collectRef: `collect-${O}`, amount: 11_500, fee: 0, status, order_id: O, redelivery: 0 },
     },
   });
 }
@@ -184,6 +185,16 @@ const SCENARIOS: Scenario[] = [
       const oui = await accord(mf, O);
       const code = await remise(mf, O, 'd-1');
       return { paiement1, paiement2, oui, code };
+    },
+  },
+  {
+    name: 'en-attente-avant-accord',
+    orderId: 'ord-regle2-attente',
+    steps: [ARRIVEE(DOOR), 'Shop+ forwards the provider\'s word on her door payment, status « pending », before her accord (attempt 1)'],
+    play: async (mf, O) => {
+      await aLaPorte(mf, O, DOOR);
+      const paiement = await paye(mf, O, 1, 'pending');
+      return { paiement };
     },
   },
   {
@@ -269,6 +280,28 @@ async function record(s: Scenario, script: string, header: Json): Promise<void> 
   }
 }
 
+/**
+ * How the checkout's dependencies were installed. The two lockfile hashes are
+ * proven here: the checkout's own lock and the lock pnpm wrote when it
+ * installed must be the same bytes, or nothing is recorded. The command is
+ * not provable from the checkout, and the header says who stated it.
+ */
+function installe(checkout: string): Json {
+  const lockfile = join(checkout, 'pnpm-lock.yaml');
+  const installedLockfile = join(checkout, 'node_modules', '.pnpm', 'lock.yaml');
+  must(existsSync(lockfile) && existsSync(installedLockfile), `the checkout has no pnpm-lock.yaml or was never installed: ${checkout}`);
+  const lockfileSha256 = sha256(readFileSync(lockfile, 'utf8'));
+  const installedLockfileSha256 = sha256(readFileSync(installedLockfile, 'utf8'));
+  must(lockfileSha256 === installedLockfileSha256, `the checkout was not installed from its own lock: ${lockfileSha256} ≠ ${installedLockfileSha256}`);
+  return {
+    how: 'pnpm install --frozen-lockfile',
+    howVerifiedBy: 'stated by the coordinator who prepared the checkout; not proven by the recorder',
+    lockfileSha256,
+    installedLockfileSha256,
+    lockfilesVerifiedBy: 'the recorder hashed pnpm-lock.yaml and node_modules/.pnpm/lock.yaml in the checkout and records nothing when they differ',
+  };
+}
+
 async function main(): Promise<void> {
   const [checkout, stated] = process.argv.slice(2);
   must(checkout !== undefined && existsSync(join(checkout, 'services', 'custody-service', 'worker', 'index.ts')), 'usage: enregistre-regle-deux.ts <checkout of the base commit> [<commit, if the checkout has no .git>]');
@@ -286,7 +319,9 @@ async function main(): Promise<void> {
   const script = await bundle(checkout);
   const header = {
     base: BASE,
+    commit,
     commitVerifiedBy: verifiedBy,
+    installed: installe(checkout),
     recordedAt: new Date().toISOString(),
     recorder: RECORDER,
     command: `node ${RECORDER} <checkout of ${BASE.slice(0, 7)}, dependencies installed>`,

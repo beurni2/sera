@@ -457,7 +457,7 @@ describe('a refused order leaves the hot facts, on the real Worker', () => {
     // live offer by the release before this one, its pickup row at rest: the
     // recorded rows, woken here.
     const { vraie, mf, dir, f } = await reveille('refus-r6-ordinaire');
-    expect(empreinte(f), 'the rows as the base release wrote them').toBe('a531686c12a0884dabd92f50712568afd926941ffc86ff3a17ae03d7664d2ff5');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('9eca12674086c691b3a9e24999354efac98476c3cb01bf3451ceb5839c0add43');
     const d = portes(mf);
     const t2 = f.answers['t2'] as string;
     const RIDER = 'rider-retire-ordinaire';
@@ -492,7 +492,7 @@ describe('a refused order leaves the hot facts, on the real Worker', () => {
     // then Shop+'s cancel as of t2 stored on the live course by the release
     // before this one: the recorded rows, woken here.
     const { vraie, mf, dir, f } = await reveille('refus-r6-course');
-    expect(empreinte(f), 'the rows as the base release wrote them').toBe('736b4806db18e7ba7834fd10e87f739e3aaccd61da1f927f5520facff3ee32bc');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('ff7ffd7b2eab91204410cfef8ee2768cc3407db9a87f31dd8f795e2fd0d01c87');
     const d = portes(mf);
     const { code, t2 } = f.answers as { code: string; t2: string };
     const RIDER = 'rider-retire-course';

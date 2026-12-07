@@ -2220,10 +2220,18 @@ export class CustodyDO {
   }
 
   /** The last door payment logged « not awaited » that names this order — the
-   *  provider's word as Shop+ forwarded it, still uncounted. */
+   *  provider's word as Shop+ forwarded it, still uncounted. Only a funded one
+   *  (held or captured, the door's own test): the release before this one
+   *  logged « not awaited » whatever the status said, and such a row is never
+   *  judged again. */
   private paiementNonAttendu(): Extract<CustodyCommand, { kind: 'door_signal' }> | undefined {
+    const finance = (event: unknown): boolean => {
+      const payload = (event as { payload?: unknown } | null)?.payload;
+      const statut = payload !== null && typeof payload === 'object' ? (payload as Record<string, unknown>)['status'] : undefined;
+      return statut === 'held' || statut === 'captured';
+    };
     const rows = this.log.filter(
-      (row) => row.cmd.kind === 'door_signal' && row.outcome.httpStatus === 409 && row.outcome.body['reason'] === 'door_signal_not_awaited',
+      (row) => row.cmd.kind === 'door_signal' && row.outcome.httpStatus === 409 && row.outcome.body['reason'] === 'door_signal_not_awaited' && finance(row.cmd.event),
     );
     const dernier = rows.reverse().find((row) => row.cmd.kind === 'door_signal' && this.spine!.signalNommeCetteCommande(row.cmd.event));
     return dernier?.cmd as Extract<CustodyCommand, { kind: 'door_signal' }> | undefined;

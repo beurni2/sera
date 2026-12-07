@@ -414,7 +414,7 @@ describe('« Retirer » replaces the pickup code like every other ending', () =>
     // stored on the live course by the release before this one: its recorded
     // rows, woken here.
     const { hold, f } = await reveille('garde-retire');
-    expect(empreinte(f), 'the rows as the base release wrote them').toBe('dd4ce934f307e4ad069964f3aabee8a25fa2ff965dfe804d69d82eadbb65afc8');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('5d1d35ddf15562dce8aa8cbcd22bd96cbce15b9563b83a3bc360712f5643f83c');
     const O = 'ord-garde-retire';
     const { code, assignmentId: as, pickup, scelle } = f.answers as { code: string; assignmentId: string; pickup: string; scelle: string };
     expect(f.answers['ramassage'], 'the supplier confirmed the code the rider said').toEqual({ ok: true, verdict: 'confirme' });
@@ -558,7 +558,7 @@ describe('« Retirer » replaces the pickup code like every other ending', () =>
     // stored on the live course by the release before this one: its recorded
     // rows, woken here.
     const { hold, f } = await reveille('garde-retire-tenu');
-    expect(empreinte(f), 'the rows as the base release wrote them').toBe('f9aa446c456a3e64621d6364beee0c131315950cef48e91931d088901feaac53');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('0fe156f37d1bbb10613d403cae2594f23dfaaaa6112ad9a7e3bd5e5c758dbd8e');
     const O = 'ord-garde-retire-tenu';
     const as = f.answers['assignmentId'] as string;
     expect(f.answers['ramassage'], 'the supplier confirmed the code the rider said').toEqual({ ok: true, verdict: 'confirme' });

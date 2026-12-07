@@ -13,12 +13,13 @@
  * Once no call between the Workers is in flight it stops both and writes every stored row of every
  * object they touched — as the runtime stored them, never edited — to
  * `test/fixtures/annulation-ancienne-<scenario>.json`, with the answers the tests read back, the steps,
- * the date, the commit and the two bundles' hashes. The tests pin a hash over the rows.
+ * the date, the commit as git reports it, how the checkout was installed and the two bundles' hashes.
+ * The tests pin a hash over the rows.
  */
 import { build } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -570,6 +571,28 @@ async function record(s: Scenario, scripts: { logistics: string; custody: string
   }
 }
 
+/**
+ * How the checkout's dependencies were installed. The two lockfile hashes are
+ * proven here: the checkout's own lock and the lock pnpm wrote when it
+ * installed must be the same bytes, or nothing is recorded. The command is
+ * not provable from the checkout, and the header says who stated it.
+ */
+function installe(checkout: string): Json {
+  const lockfile = join(checkout, 'pnpm-lock.yaml');
+  const installedLockfile = join(checkout, 'node_modules', '.pnpm', 'lock.yaml');
+  must(existsSync(lockfile) && existsSync(installedLockfile), `the checkout has no pnpm-lock.yaml or was never installed: ${checkout}`);
+  const lockfileSha256 = sha256(readFileSync(lockfile, 'utf8'));
+  const installedLockfileSha256 = sha256(readFileSync(installedLockfile, 'utf8'));
+  must(lockfileSha256 === installedLockfileSha256, `the checkout was not installed from its own lock: ${lockfileSha256} ≠ ${installedLockfileSha256}`);
+  return {
+    how: 'pnpm install --frozen-lockfile',
+    howVerifiedBy: 'stated by the coordinator who prepared the checkout; not proven by the recorder',
+    lockfileSha256,
+    installedLockfileSha256,
+    lockfilesVerifiedBy: 'the recorder hashed pnpm-lock.yaml and node_modules/.pnpm/lock.yaml in the checkout and records nothing when they differ',
+  };
+}
+
 async function main(): Promise<void> {
   const [checkout, stated] = process.argv.slice(2);
   must(checkout !== undefined && existsSync(join(checkout, 'services', 'logistics-service', 'worker', 'index.ts')), 'usage: enregistre-annulation-ancienne.ts <checkout of the base commit> [<commit, if the checkout has no .git>]');
@@ -587,7 +610,9 @@ async function main(): Promise<void> {
   const scripts = { logistics: await bundle(checkout, 'logistics-service'), custody: await bundle(checkout, 'custody-service') };
   const header = {
     base: BASE,
+    commit,
     commitVerifiedBy: verifiedBy,
+    installed: installe(checkout),
     recordedAt: new Date().toISOString(),
     recorder: RECORDER,
     command: `node ${RECORDER} <checkout of ${BASE.slice(0, 7)}, dependencies installed>`,

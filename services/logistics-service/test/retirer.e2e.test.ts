@@ -161,7 +161,7 @@ describe('the founder retires a test course from the board — console port, rea
     // lease ANCHORED — the state exempt from every sweep), then Shop+'s cancel
     // stored on it by the release before this one: its recorded rows, woken here.
     const { mf, f } = await reveille('retirer-course-acceptee');
-    expect(empreinte(f), 'the rows as the base release wrote them').toBe('1763fa3b267be949feb9ebeaea27a8adbe37920036e116afaa37b976d66ec25b');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('048507b998c656b5a34fe01d2f018c5a439cc199588392f406d2d5b5f53a5da4');
     const A = 'ord-essai-a';
     const B = 'ord-vrai-b';
     const { code, assignmentId, taskB } = f.answers as { code: string; assignmentId: string; taskB: string };
@@ -223,7 +223,7 @@ describe('the founder retires a test course from the board — console port, rea
     // cleanup), then Shop+'s cancel stored on the live offer by the release
     // before this one: its recorded rows, woken here.
     const { mf, f } = await reveille('retirer-rien-d-autre');
-    expect(empreinte(f), 'the rows as the base release wrote them').toBe('9c787bb4b972b44c37b400c4a36cdf4afd9a78c0826ab7972784837e3d601652');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('d94590e35e444379d7564c00d1196afe873f09dd22773d96ee26a11350b0698e');
     const A = 'ord-essai-a';
     const B = 'ord-vrai-b';
     const { code, taskB } = f.answers as { code: string; taskB: string };
@@ -317,7 +317,7 @@ describe('the founder retires a test course from the board — console port, rea
     // cancel stored on the live course by the release before this one: its
     // recorded rows, woken here.
     const { mf, f } = await reveille('retirer-chaque-magasin');
-    expect(empreinte(f), 'the rows as the base release wrote them').toBe('d70f0a5f78f3c10fff1a226d2d706b98be8262446971cfdbcd16b2e33c2e9964');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('e372465fcdbd5d5e9926da308bcd3ac529d1c4b3b7ee8ce957ec254d13b1958f');
     const A = 'ord-essai-complet';
     // The rider really was carrying all of it before the purge (his session, as that release answered it).
     const carried = f.answers['carried'] as Json;

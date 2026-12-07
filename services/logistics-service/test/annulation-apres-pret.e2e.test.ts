@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  CUSTODY_OPS, appPorts, attendre, banc, commande, confier, accepter, coursier, gardien, intake, moi, prisEnCharge, riderCustody,
+  CUSTODY_OPS, LOC, WIN, appPorts, attendre, banc, commande, confier, accepter, coursier, gardien, intake, moi, ops, prisEnCharge, riderCustody,
   stockes, tableau,
   type Banc, type Json,
 } from './banc-deux';
@@ -170,6 +170,40 @@ describe('the order alone on a live course, cancelled after « prêt »', () => 
     expect((await premiere).status).toBe(200);
     await libre(b, R, code);
     await finie(b, O, taskId);
+  }, 120_000);
+
+  it('the founder composes that order again while its cancel still waits on custody: refused as cancelled, and the book holds no task for it but the first', async () => {
+    const b = ouvrir();
+    const O = 'ord-annule-recompose';
+    const R = 'rider-annule-recompose';
+    const code = await coursier(b, R, 'rc');
+    const taskId = await commande(b, [O], 'rc');
+    await accepter(b, code, await confier(b, taskId, R, 'rc'), O, 'rc');
+    await codes(b, code);
+    await prisEnCharge(b, [O], code, { sceller: false });
+
+    // Custody's read after it cancelled the check waits: by then the course is taken back.
+    const tenue = b.retenir((path, corps) =>
+      path === '/produce/custodian' && corps.includes(O) && b.appels.some((a) => a.path === '/produce/pickup/annuler' && a.corps.includes(O)));
+    const annulation = intake(b, '/intake/funding', { orderId: O, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T2 });
+    await tenue.arrivee();
+    const compose = await ops(b, '/ops/task', { command_id: 'rc-t-encore', orderId: O, location: LOC, window: WIN });
+    tenue.lacher();
+    expect((await annulation).status).toBe(200);
+    await libre(b, R, code);
+
+    // Asked of the book: the queue and the order's record.
+    const queue = stockes(b.dir, 'snap:queue:v1').get('snap:queue:v1') as { tasks: [string, { orderId: string }][] };
+    const record = stockes(b.dir, `course:v1:${O}`).get(`course:v1:${O}`) as { tasks?: [string, Json][] } | undefined;
+    expect({
+      compose: { status: compose.status, json: compose.json },
+      enFile: queue.tasks.filter(([, q]) => q.orderId === O).map(([id]) => id),
+      auDossier: record?.tasks?.map(([id]) => id) ?? [],
+    }).toEqual({
+      compose: { status: 422, json: { ok: false, admitted: false, reason: 'order_cancelled' } },
+      enFile: [],
+      auDossier: [taskId],
+    });
   }, 120_000);
 
   it('control — already sealed: the parcel and its course stay the rider\'s', async () => {

@@ -1,3 +1,4 @@
+import { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen, type Wire } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
@@ -322,6 +323,93 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     expect(ids[1], 'the retry is the same act').toBe(ids[0]);
     expect(m.returnOpen).toBe(true);
     expect(s.shows('Rendre le colis au vendeur'), ecran(s)).toBe(true);
+    s.unmount();
+  }, 30_000);
+});
+
+/**
+ * Her « déjà payé » answer is this course's alone. The course can leave the
+ * session while that answer is still on its way: custody declares the parcel
+ * lost from the founder's desk (« only while a courier is the current
+ * custodian »), logistics closes the course and frees the rider, and the
+ * founder offers him the next one. The act waits up to 15 s and the session is
+ * read every 20 s, so the answer and the read that brings the next course can
+ * land together. The phone must then keep nothing of it for the next course.
+ *
+ * The next course is `logistiqueCourse` under its own assignment id (logistics
+ * mints one at every assign). The held answer is custody's own, unchanged; only
+ * its arrival time moves, as a slow network moves it, and it is dropped, as
+ * `fetch` drops it, if the act gives up first.
+ */
+describe('« déjà payé » arrives with the next course', () => {
+  it('the answer for the course that left lands with the read that brings the next one: the phone keeps nothing of it for the next course', async () => {
+    const disk = await import('./doubles/expo-file-system');
+    const SUIVANTE = 'ord-course-suivante';
+    const m = monde();
+    let suivanteOfferte = false;
+    const suivante = logistiqueCourse(freshCourse(), SUIVANTE);
+    const laSuivante: Route = (path, body) => {
+      if (!suivanteOfferte) return null;
+      const r = suivante(path, body);
+      if (r !== null && path === '/rider/moi') {
+        Object.assign((r.json['rider'] as { assignment: Record<string, unknown> }).assignment, { assignmentId: 'as-2', taskId: 'task-2' });
+      }
+      return r;
+    };
+    const w = wire([laSuivante, course(), custody(m)]);
+
+    const fauxFetch = globalThis.fetch;
+    let retenir = false;
+    let lacher: (() => void) | null = null;
+    (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+      const path = new URL(input, 'http://sera.test').pathname;
+      if (retenir && path === '/rider/return/open') {
+        retenir = false;
+        const reponse = await fauxFetch(input, init);
+        await new Promise<void>((ok, non) => {
+          lacher = ok;
+          init?.signal?.addEventListener('abort', () => non(new DOMException('The operation was aborted.', 'AbortError')));
+        });
+        return reponse;
+      }
+      const reponse = await fauxFetch(input, init);
+      if (path === '/rider/moi' && suivanteOfferte && lacher !== null) {
+        const l: () => void = lacher;
+        lacher = null;
+        l();
+      }
+      return reponse;
+    };
+    const memoire = (): unknown => {
+      const brut = disk.__files()['sera-act-memory.json'];
+      return brut === undefined ? undefined : (JSON.parse(brut) as Record<string, unknown>)['custody-act-memory.v1'];
+    };
+
+    const s = await mountRider();
+    await aLaPorte(s);
+    await retourDecide(s);
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    const avant = memoire();
+    expect(avant, 'the course that is leaving is the one the phone keeps').toMatchObject({ orderId: ORDER, assignmentId: 'as-1' });
+
+    // Ten seconds before the next read of the session, « Préparer le retour »: custody's answer is on its way.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    m.payee = true;
+    retenir = true;
+    await s.press(PREPARER);
+    expect(ouvertures(w)).toHaveLength(1);
+    expect(lacher, 'the answer is still on its way').not.toBeNull();
+
+    // The course left the session meanwhile and the next one is offered; the read and the answer land together.
+    suivanteOfferte = true;
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(lacher, 'the answer landed').toBeNull();
+    expect(memoire(), 'nothing of the course that left is kept for the next one').toEqual(avant);
+    expect(s.canPress('Accepter la course'), `the next course is offered: ${ecran(s)}`).toBe(true);
+    expect(s.shows(DEJA_PAYE), ecran(s)).toBe(false);
     s.unmount();
   }, 30_000);
 });

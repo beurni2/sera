@@ -1774,8 +1774,11 @@ export class LogisticsDO {
    * An offer he has not accepted is taken back without asking custody:
    * custody refuses any check unless logistics says the course was accepted
    * (the verify door's `courseAcceptee`), so no check of it can exist.
+   * The cancel is stored just before the course is taken back, once custody
+   * has answered: the object serves other requests while custody's reads
+   * below are awaited, and a compose for this order must meet the cancel.
    */
-  private async annulerAvantLeScelle(orderId: string, course: AssignmentRecord, now: string): Promise<'muet' | 'scelle' | 'repris'> {
+  private async annulerAvantLeScelle(orderId: string, course: AssignmentRecord, annulee: FundingFact, now: string): Promise<'muet' | 'scelle' | 'repris'> {
     if (course.status === 'acknowledged') {
       const lu = await this.controleDe(orderId);
       if (lu === 'muet') return 'muet';
@@ -1798,6 +1801,7 @@ export class LogisticsDO {
         }
       }
     }
+    this.fundingFacts[orderId] = annulee;
     const outcome = await this.dispatch.takeBack(course.assignmentId, 'annulation', now);
     if (!outcome.ok) return 'repris';
     if (!outcome.duplicate && this.desarmer(outcome.assignment)) {
@@ -2605,7 +2609,7 @@ export class LogisticsDO {
         if (this.reprisesEnCours.has(course.assignmentId)) return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
         this.reprisesEnCours.add(course.assignmentId);
         try {
-          const fin = await this.annulerAvantLeScelle(orderId, course, now);
+          const fin = await this.annulerAvantLeScelle(orderId, course, incoming, now);
           if (fin === 'muet') return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
         } finally {
           this.reprisesEnCours.delete(course.assignmentId);

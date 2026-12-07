@@ -323,7 +323,7 @@ async function parAnnulation() {
 /** « Retirer », pressed on this release woken on the rows the base release stored with the cancel. */
 async function parRetirer() {
   const f = annulationAncienne('comparaison-retirer');
-  expect(empreinte(f), 'the rows as the base release wrote them').toBe('5a52e665f6920171a3bc6d0a7957fc90ba9906f80a065beb591efa47ffe7c056');
+  expect(empreinte(f), 'the rows as the base release wrote them').toBe('b710738cfcdd1ac7360e121c30d1aba4375687b1c03ead7f94099d782427e02e');
   expect(f.answers['ramassage'], 'the supplier confirmed the code the rider said').toEqual({ ok: true, verdict: 'confirme' });
   expect(f.answers['annulation'], 'the cancel that release stored').toEqual({ ok: true, orderId: O, applied: true });
   const premier = both();

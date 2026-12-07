@@ -36,6 +36,10 @@ import { DOOR, aLaPorte, accord, delai, paye, porte, refus, remise, retourOuvert
  */
 
 const SCRIPT = 'dist-worker/worker.mjs';
+/** The release before this one, its lock, and its custody bundle as built from a clean checkout of it. */
+const BASE = '6642ea3dc4b524b87022a151d81311347b10968d';
+const LOCK_BASE = 'bef53202cecef9c03b9936ebbbfe6f53b32249bab0ba4aa6ccdc7d9a9f981783';
+const BUNDLE_CUSTODY_BASE = '43bbc23339d7446bce75d24c01001590809d04bada484a88cf0f17e55a4394b9';
 // porte-banc.ts's test values: the fixtures were stored under them.
 const OPS = 'test-ops-secret-porte-banc';
 const PRODUCE_KEY = 'test-produce-secret-porte-banc';
@@ -163,11 +167,11 @@ const garde = (e: Evenement): boolean => e.name === 'reconciliation.alert.v1' &&
 const memes = (events: Evenement[]): Evenement[] => events;
 
 const CAS: [string, string, (a: Record<string, Answer>) => void, (events: Evenement[]) => Evenement[]][] = [
-  ['oui-apres-son-refus', 'b4d5ac4452b8b017a49b8170110e87d4427d116e0f3462d524c5df81b82cf845', (a) => {
+  ['oui-apres-son-refus', '6d36e60e32e60a74c3cce24898355b56084c5059fa96a5b8f7a895bdd6ad8602', (a) => {
     expect(a['absence']!.json).toMatchObject({ ok: true, kind: 'window_opened' });
     expect(a['oui'], 'under rule 2 her yes after her refusal was refused').toEqual({ status: 409, json: { ok: false, reason: 'inspection_already_refused_buyer_risk' } });
   }, memes],
-  ['paye-apres-la-fin', '5062482a1f9be62ba4a9ce473cd3fd5de75b64baa12cb27b3506017c22d6ca21', (a) => {
+  ['paye-apres-la-fin', '73f301f0b1b603aed647815b211a1390707df40aa86ae7140d554468ac5bbfb7', (a) => {
     expect(a['fin']!.json).toMatchObject({ ok: true, kind: 'window_expired' });
     expect(a['paiement'], 'under rule 2 a payment after the window\'s end was refused').toEqual({ status: 409, json: { ok: false, reason: 'door_signal_course_settled' } });
     expect(a['retour']).toEqual({ status: 200, json: { ok: true, kind: 'return_opened' } });
@@ -179,16 +183,40 @@ const CAS: [string, string, (a: Record<string, Answer>) => void, (events: Evenem
     expect(events.filter(garde).map((e) => e.payload['fee_retained']), 'that release said « not kept »').toEqual([false]);
     return events.map((e) => (garde(e) ? { ...e, payload: { ...e.payload, fee_retained: true } } : e));
   }],
-  ['paiement-avant-accord', '6be20174709858787ecd2a6a4ca02c5fc9f6fa1ba6f5ff0f586286f3b84a6b7f', (a) => {
+  ['paiement-avant-accord', '81b375449c2f9369e1d5b6cec2711e3375e810e744153f639108b7a19e4a6d88', (a) => {
     expect(a['paiement1']).toEqual({ status: 409, json: { ok: false, reason: 'door_signal_not_awaited' } });
     expect(a['paiement2']).toEqual({ status: 409, json: { ok: false, reason: 'door_signal_not_awaited' } });
     expect(a['code'], 'under rule 2 her payment before her accord was not counted').toEqual({ status: 409, json: { ok: false, reason: 'door_payment_not_confirmed' } });
   }, memes],
-  ['refus-redits', 'ec3bbf500cb1f7af5059c9ea1629ea889c2e2754d798f53ffeb40b9f045013fb', (a) => {
+  ['refus-redits', 'd04c19f5e55bfb2c6021031d9f97020f132df9ae64092b8d16ad8f57c32a2586', (a) => {
     expect(a['preuveEncore']).toEqual({ status: 409, json: { ok: false, reason: 'evidence_already_submitted' } });
     expect(a['codeEncore']).toEqual({ status: 200, json: { ok: true, status: 'deja_livree' } });
   }, memes],
 ];
+
+/**
+ * Where every recorded file came from, as a person can check it again: the
+ * commit as git reports it in the checkout the recorder ran on, that checkout
+ * installed from its own lock, and the custody bundle built there — the hash
+ * an independent build of that commit gives.
+ */
+describe('each file the release before this one wrote says where it came from, as git and the build report it', () => {
+  const fichiers = readdirSync(join(import.meta.dirname, 'fixtures')).filter((n) => /^regle-deux-.*\.json$/.test(n)).sort();
+  it('every recorded file is listed', () => {
+    expect(fichiers.length).toBeGreaterThanOrEqual(CAS.length);
+  });
+  for (const nom of fichiers) {
+    it(nom, () => {
+      const h = (JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', nom), 'utf8')) as Fixture).header;
+      expect(h['base']).toBe(BASE);
+      expect(h['commit'], 'the commit, as git reports it').toBe(BASE);
+      expect(h['commitVerifiedBy']).toBe('git rev-parse HEAD in the checkout');
+      expect(h['installed'], 'installed from its own lock').toMatchObject({ lockfileSha256: LOCK_BASE, installedLockfileSha256: LOCK_BASE });
+      expect(String((h['installed'] as Json)['how'])).toContain('--frozen-lockfile');
+      expect(h['bundleSha256'], 'the custody bundle built from that checkout').toBe(BUNDLE_CUSTODY_BASE);
+    });
+  }
+});
 
 describe('a custody file the release before this one wrote under rule 2 replays here to the ledger it built', () => {
   for (const [scenario, empreinte, reponses, evenements] of CAS) {
@@ -225,7 +253,7 @@ describe('a custody file the release before this one wrote under rule 2 replays 
 describe('a file the release before this one wrote, her accord on it while her payment was refused « not awaited »', () => {
   it('her same accord, sent again, counts that payment once, and her code then hands the parcel over', async () => {
     const f = fixture('paiement-avant-accord');
-    expect(createHash('sha256').update(JSON.stringify(f.rows)).digest('hex')).toBe('6be20174709858787ecd2a6a4ca02c5fc9f6fa1ba6f5ff0f586286f3b84a6b7f');
+    expect(createHash('sha256').update(JSON.stringify(f.rows)).digest('hex')).toBe('81b375449c2f9369e1d5b6cec2711e3375e810e744153f639108b7a19e4a6d88');
     const { mf } = await reveille(f);
     const O = f.orderId;
     const paiements = async (): Promise<Json[]> =>
@@ -240,6 +268,35 @@ describe('a file the release before this one wrote, her accord on it while her p
     expect(await paiements(), 'still once').toHaveLength(1);
     expect((await remise(mf, O, 'd-2')).json).toMatchObject({ ok: true, status: 'custody_with_customer' });
     expect((await call(mf, 'GET', `/ops/ledger/verify?orderId=${O}`, OPS)).json).toEqual({ ok: true, valid: true, headMatches: true });
+  }, 60_000);
+});
+
+describe('a file the release before this one wrote, a payment the provider did not say was funded refused « not awaited » before her accord', () => {
+  it('her accord, and the same accord again, never count it: her code is refused and the parcel stays with the rider', async () => {
+    const f = fixture('en-attente-avant-accord');
+    expect(createHash('sha256').update(JSON.stringify(f.rows)).digest('hex'), 'the rows as the base release wrote them').toBe('0ab2edc15efc475890421231d579a1a32ab54ec7edb8cfe04f5a592c6f3c140c');
+    expect(f.answers['paiement']).toEqual({ status: 409, json: { ok: false, reason: 'door_signal_not_awaited' } });
+    const { mf, dir } = await reveille(f);
+    const O = f.orderId;
+    const registre = async (): Promise<Json> => (await call(mf, 'GET', `/ops/ledger?orderId=${O}`, OPS)).json;
+    const paiements = async (): Promise<Json[]> =>
+      ((await registre())['entries'] as Json[]).filter((e) => (e['payload'] as Json | undefined)?.['result'] === 'door_payment_confirmed');
+
+    expect((await accord(mf, O)).json).toEqual({ ok: true, kind: 'accepted' });
+    expect(await paiements(), 'her accord does not count it').toEqual([]);
+    // The phone's outbox delivers the same accord again.
+    expect((await accord(mf, O)).json).toMatchObject({ ok: true, kind: 'accepted', duplicate: true });
+    expect(await paiements(), 'nor does her accord sent again').toEqual([]);
+    expect((await remise(mf, O, 'd-1')).json).toEqual({ ok: false, reason: 'door_payment_not_confirmed' });
+    expect((await registre())['currentCustodian'], 'the parcel stays with the rider').toBe(`courier:${RIDER}`);
+    expect((await call(mf, 'GET', `/ops/ledger/verify?orderId=${O}`, OPS)).json).toEqual({ ok: true, valid: true, headMatches: true });
+
+    await mf.dispose();
+    const stockes = actes(dir);
+    expect(stockes.filter((c) => String(c['command_id']).startsWith('rejuge-')), 'nothing judged it again').toEqual([]);
+    expect(stockes.filter((c) => c['kind'] === 'door_signal').map((c) => c['command_id']), 'only the payment as the base release logged it').toEqual([
+      'door-signal-evt-ord-regle2-attente-a1',
+    ]);
   }, 60_000);
 });
 

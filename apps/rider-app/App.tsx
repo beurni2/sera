@@ -1265,12 +1265,13 @@ export default function App() {
    * « déjà payé » at the window's end already gives: her code is the road.
    */
   useEffect(() => {
-    if (!paidInsideWindow(returnOpenPhase) || dwellOrderId === null || dwellAssignmentId === null) return;
+    // The answer of a course that already left is not this course's to keep (REMEMBER's own guard).
+    if (!paidInsideWindow(returnOpenPhase) || dwellOrderId === null || dwellAssignmentId === null || !phasesDeCetteCourse) return;
     setExpirePhase(returnOpenPhase);
     setReturnOpenPhase(ACT_IDLE);
     setRemembered('arrived');
     void rememberAct(actMemoryStore, { orderId: dwellOrderId, assignmentId: dwellAssignmentId, stage: 'arrived' }).catch(() => setPersistFailed(true));
-  }, [returnOpenPhase, dwellOrderId, dwellAssignmentId, actMemoryStore]);
+  }, [returnOpenPhase, dwellOrderId, dwellAssignmentId, phasesDeCetteCourse, actMemoryStore]);
 
   const runAct = useCallback(
     (set: (p: ActPhase) => void, act: () => Promise<CustodyAnswer>) => {
