@@ -3,6 +3,45 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-07 · Batch 21 on Séra — canon 3.36.0, her accord and a door payment heard before it, repeats counted beside the file, door rule 3 read, a cancel before the seal ends a lone order's course · lanes S43 + S44 + coordinator · on the branch, NOT merged, NOT deployed
+
+**Founder.** His request (2026-12-07 15:23 UTC) to check the new audit and fix it in five batches; his choices card (« Yes, all of them », 15:29 UTC) and his words card (« Yes, all of them », 16:40 UTC). Build only: nothing merges or deploys before his word on the batch report.
+
+**What changed (lane S43, integrated by the coordinator: `9bccadd`, `7e49b9d`).**
+- *Her accord at the door, and a payment heard before it (custody).* A door payment the provider confirmed before her accord is kept and judged again when her accord lands, once, as its own logged act; only a held or captured payment is judged. While it waits, a money window does not end on her fault. The fee alert says what the return decided.
+- *Repeats (custody).* Three repeats that change nothing are counted beside the file instead of logged as new rows, by the founder's ruling; two older tests were rewritten to it (the total unchanged, the repeat counted).
+- *Door rule 3 (custody).* Rule 3 is read; no act writes it yet (the writer comes in batch 22). Every door act this release logs carries rule 2.
+- *A cancel before the seal (logistics).* An order carried alone and cancelled before its seal ends its course at the cancel: a check custody accepted is cancelled first, the rider is freed, nothing goes back to the queue. Custody silent, or the same cancel already under way, answers 503. An article given a course of its own after its bag was taken back closes on the single-order road. The cancel's ending was compared with « Retirer »'s on the board, the rider, the fresh code and the other order; they differ only by design (the cancel keeps its record and its 30-day finder, and names its refusal `order_cancelled`). That comparison stays as a permanent test.
+- *Rider app.* A new course starts with nothing ticked and no accord noted. On a pay-at-door course the money reasons are offered once her accord is held (in a bag, by the articles kept). An article left at its supplier is not shown, counted or waited on. « déjà payé » on « Préparer le retour » takes the road home off the screen and off the phone's memory. Once the taken-back card shows, the « repartie dans la file » sentence goes; when his session cannot be read again, it stays and the offer stays pressable.
+- *Tests.* Custody and logistics files recorded by the previous release are replayed on this one; tests where the cancel now ends the course take the cancel as the act; « Retirer » keeps its tests on a previous-release state.
+
+**What changed (lane S44, after the verifier, integrated as `a05bcb9`).**
+- A door payment logged « not awaited » is counted at her accord only when the provider said held or captured, so a row the previous release logged with any other status never hands her parcel over.
+- Shop+'s cancel for an order carried alone, before its seal, is stored before its course is taken back, so a new course composed while custody answers is refused `order_cancelled`.
+- The rider's « déjà payé » stage is written only for its own course.
+- The previous release's recordings were made again from a clean checkout of `6642ea3`: each header now carries the commit as git reports it, the frozen install from its own lock, and the two bundle hashes as built there (custody `43bbc233…`, logistics `60f9066b…`). One recording was added: a pending payment before her accord.
+
+**What changed (coordinator).** Canon pins to 3.36.0 (`14ed388` at `7650b31`, then `1fa4972` at `bf688eb`, the rule book's batch 21 wording), docs copied, drift check OK; the lock records 3.36.0 (`05f73f1`).
+
+**Release order.** Custody, then logistics, then the rider app after the merge; the dispatch console arrives with the merge. Séra before Shop+: Shop+'s crossing 6b pins Séra's count at her accord and fails against Séra main.
+
+**Evidence.**
+- *Lane S43.* Every rule red first, then green, on the real custody and logistics Workers under Miniflare with the ledger and book asked, and in rider walks with only `fetch` and native boundaries faked. Rider app 780, custody 624, logistics 914, typecheck ×3. 56 mutations, each anchored once, red, restored and checked with `cmp`; three survived, and each was read and explained; one of them is the judge-once lookup, kept on purpose.
+- *Coordinator re-runs.* S43's decisive files: custody 5 files / 54, logistics 8 / 54, rider 7 / 65. Boutik+ batch 21's 19 Séra-crossing files against this Séra: 69/69.
+- *Board (coordinator, at `7e49b9d`, nothing cached).* Frozen install and build green; 212 gate sections, each negative fixture failing as required; typecheck 11/11; tests 15/15 tasks — logistics 87 files / 914, custody 61 / 624, rider app 86 / 780, dispatch console 15 / 154, commerce core 7, evidence 5, observability 3, flags 3. The console's browser tests met a port taken by another run on the same machine; re-run alone: 64/64.
+- *Lane S44.* Each fix red first with observed output: the new recording replayed (her accord counted a pending payment), a new course composed while custody's answer was held at its fetch boundary (admitted), a walk where the answer lands for the next course (its stage overwritten), and the 13 recordings' provenance. Then green: custody 631, logistics 924, rider app 781, typecheck ×3; six mutations red, restored.
+- *Coordinator after S44.* Decisive files re-run in the lane's tree: custody 4 files / 41, logistics 2 / 15, rider 1 / 7. One more mutation (the funded check removed): the pending-payment replay turns red; restored. The integrated tree is identical to the lane's.
+- *Integrated (`a05bcb9`).* Typecheck green in custody, logistics and the rider app; custody 61 files / 631, logistics 88 / 924, rider app 86 / 781; both bundles identical to the lane's. Shop+'s batch 21 crossings against this Séra and Boutik+'s batch 21: 22/22. Boutik+'s 21 files that cross into Séra, against this Séra: 82/82.
+- *Board (coordinator, at `a05bcb9`, CI=true, nothing cached).* Frozen install, build and typecheck green; 212 gate sections, all green, each negative fixture failing as required; tests 15/15 tasks — logistics 924, custody 631, rider app 781, dispatch console 154, commerce core 7, evidence 5, observability 3, flags 3 (2 508); the console's browser tests 64/64.
+
+**Verifier.** One fresh-context pass on the S43 slice (`14ed388..7e49b9d`): no blocker, one major, two minor, five notes. Handled once by S44 and the coordinator, nothing re-inspected (the 2026-08-08 law): both minors and two notes are S44's four fixes above; one note was the lock (`05f73f1`). Kept as they are: signing in again during a check clears that course's ticks and its on-screen accord, and the rider ticks again (nothing is lost on the server); one mutation survives by design (a second layer behind custody's own refusal). The major is a disagreement held in the private batch record with its follow-on.
+
+**What did not change.** No money rule, waterfall, contract shape, binding, secret or setting. No dependency added. No time limit changed.
+
+**Still open.** Follow-ons and other open items are held in the private batch record until their fixes deploy.
+
+---
+
 ## 2026-12-07 · Batch 20 on Séra — DEPLOYED, MERGED, rider app published
 
 **Founder.** « Go » (2026-12-07 12:00 UTC): release in the report's order. Each deploy waited for his approval in the `production` environment.
