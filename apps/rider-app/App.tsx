@@ -2451,6 +2451,16 @@ export default function App() {
   const shiftActs = useMemo(() => resolveShiftActs(net), [net]);
   const [serviceBusy, setServiceBusy] = useState(false);
   const [serviceAvis, setServiceAvis] = useState<string | null>(null);
+  /**
+   * « Cette course est repartie dans la file » answers a refused « Accepter »
+   * before his session is read again. Once that read shows the taken-back
+   * card, the card's line is the true one on every road — a cancel sends
+   * nothing back to the queue — so the queue sentence goes.
+   */
+  const carteReprise = colisGardes === 0 && courseQuittee !== null;
+  useEffect(() => {
+    if (carteReprise && serviceAvis === 'course.repartie') setServiceAvis(null);
+  }, [carteReprise, serviceAvis]);
   const refreshSession = useCallback(() => {
     if (riderCode === null) return;
     void submitSignIn(sessionPort, riderCode).then((next) => {
