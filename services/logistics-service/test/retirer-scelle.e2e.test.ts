@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
 import { objetCustody } from './objet-custody';
+import { stockes } from './banc-deux';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -60,6 +61,8 @@ type Json = Record<string, unknown>;
 interface Hold {
   custody?: Miniflare;
   logistics?: Miniflare;
+  /** Where the dispatch object keeps its rows. */
+  logisticsDir: string;
   shop: Json[];
   /** Every call logistics made to custody: method, path, order, custody's status. */
   relais: { method: string; path: string; orderId: string; status: number }[];
@@ -90,7 +93,7 @@ async function shopRecorder(hold: Hold, request: Request): Promise<Response> {
 }
 
 function both(): { logistics: Miniflare; custody: Miniflare; hold: Hold } {
-  const hold: Hold = { shop: [], relais: [], cables: [] };
+  const hold: Hold = { shop: [], relais: [], cables: [], logisticsDir: mkdtempSync(join(tmpdir(), 'retirer-scelle-logistics-')) };
   hold.custody = new Miniflare({
     modules: [{ type: 'ESModule', path: 'custody-worker.mjs', contents: readFileSync(CUSTODY_SCRIPT, 'utf8') }],
     compatibilityDate: '2025-07-05',
@@ -122,7 +125,7 @@ function both(): { logistics: Miniflare; custody: Miniflare; hold: Hold } {
     modules: true,
     scriptPath: 'dist-worker/worker.mjs',
     durableObjects: { LOGISTICS: 'LogisticsDO' },
-    durableObjectsPersist: mkdtempSync(join(tmpdir(), 'retirer-scelle-logistics-')),
+    durableObjectsPersist: hold.logisticsDir,
     serviceBindings: {
       CUSTODY: (async (request: Request) => {
         const url = new URL(request.url);
@@ -412,15 +415,53 @@ describe('« Retirer » keeps a course whose parcel custody places with its ride
     expect(etats(await moi(logistics, code))).toEqual(['livree', 'en_cours']);
   }, LONG);
 
-  it('control: an order Shop+ cancelled before anything happened at the stall is retired as before, and its rider is free', async () => {
-    const { logistics, custody } = both();
+  it('control: an order Shop+ cancelled before anything happened at the stall is ended by the cancel itself, its rider is free, and « Retirer » then finds it gone and changes nothing', async () => {
+    const { logistics, custody, hold } = both();
     const O = 'ord-rscelle-avant';
-    const { code } = await confie(logistics, [O], 'rider-rscelle-avant', 'ra');
+    const AUTRE = 'ord-rscelle-autre';
+    const R = 'rider-rscelle-avant';
+    const { code, taskId } = await confie(logistics, [O], R, 'ra');
     await attendre(async () => (await custodyOps(custody, `/ledger?orderId=${O}`)).status, (s) => s === 200, `chain ${O}`);
-    await annule(logistics, O);
-    expect(await desk(logistics).retirer(O)).toEqual({ kind: 'ok', value: 'retire' });
+    await intake(logistics, '/intake/funding', { orderId: AUTRE, status: 'funded', paymentMode: 'FULL_PREPAY', asOf: T });
+    await intake(logistics, '/intake/readiness', { orderId: AUTRE, ready: true, asOf: T, supplierRef: SUPPLIER });
+    const autre = await ops(logistics, '/ops/task', { command_id: 'ra-autre-t', orderId: AUTRE, location: LOC, window: WIN });
+    expect(autre.status, JSON.stringify(autre.json)).toBe(200);
+    const pickup = (await moi(logistics, code))?.['codeVerification'] as string;
+    expect(typeof pickup).toBe('string');
+    const depuis = hold.relais.length;
+    expect(await annule(logistics, O)).toEqual({ ok: true, orderId: O, applied: true });
     expect(await moi(logistics, code)).toBeNull();
     expect((await registre(custody, O)).custodian).toBeNull();
+    // Custody now holds a fresh pickup code: the one his phone held is refused there.
+    await attendre(async () => hold.relais.slice(depuis).some((r) => r.method === 'POST' && r.path === '/produce/secrets/arm' && r.orderId === O && r.status === 200), (v) => v, 'the fresh code never reached custody');
+    expect((await objetCustody(custody, 'POST', '/verification', { orderId: O, command_id: 'ra-sonde', riderId: 'rider-rscelle-sonde', presentedPickupCode: pickup, evidenceBundleId: 'ev-ra-sonde', dwellSec: 150, checkResults: ALL_PASS, at: T })).json)
+      .toMatchObject({ ok: false, reason: 'pickup_code_refused' });
+    await attendre(async () => (stockes(hold.logisticsDir, 'snap:custody-outbox:v1').get('snap:custody-outbox:v1') as Json | undefined)?.[O], (row) => row === undefined, 'the fresh code\'s row never left');
+    const board = (await ops(logistics, '/ops/board')).json['board'] as { queued: Json[]; assignments: Json[]; riders: Json[] };
+    expect(JSON.stringify([board.queued, board.assignments])).not.toContain(O);
+    expect(board.riders.find((r) => r['riderId'] === R), 'the rider is free').toMatchObject({ assignable: true });
+    expect(JSON.stringify((await ops(logistics, '/ops/a-preparer')).json), 'not back on « à préparer »').not.toContain(O);
+    // Its record keeps the task, on exactly one 30-day clock; composed again, refused by its cancel.
+    const fiche = stockes(hold.logisticsDir, `course:v1:${O}`).get(`course:v1:${O}`) as { tasks?: [string, Json][] } | undefined;
+    expect(fiche?.tasks?.map(([t]) => t), 'the order\'s record keeps its task').toContain(taskId);
+    expect([...stockes(hold.logisticsDir, 'course-efface:v1:').keys()].filter((k) => k.endsWith(`:${O}`)), 'one 30-day finder').toHaveLength(1);
+    expect(await ops(logistics, '/ops/task', { command_id: 'ra-encore', orderId: O, location: LOC, window: WIN }))
+      .toEqual({ status: 422, json: { ok: false, admitted: false, reason: 'order_cancelled' } });
+
+    // « Retirer » afterwards: nothing left to take, and nothing written — the board, the stores, custody.
+    const boardAvant = (await ops(logistics, '/ops/board')).json;
+    const custodyAvant = [(await custodyOps(custody, `/ledger?orderId=${O}`)).json, (await custodyOps(custody, `/attestations?orderId=${O}`)).json];
+    const storesAvant = stockes(hold.logisticsDir, '');
+    const ecrits = hold.relais.length;
+    expect(await desk(logistics).retirer(O)).toEqual({ kind: 'ok', value: 'inconnu' });
+    expect(stockes(hold.logisticsDir, ''), 'no stored row changed').toEqual(storesAvant);
+    expect(hold.relais.slice(ecrits).filter((r) => r.method !== 'GET'), 'nothing sent to custody').toEqual([]);
+    expect((await ops(logistics, '/ops/board')).json).toEqual(boardAvant);
+    expect([(await custodyOps(custody, `/ledger?orderId=${O}`)).json, (await custodyOps(custody, `/attestations?orderId=${O}`)).json]).toEqual(custodyAvant);
+
+    // The other order: untouched, and given to the rider the cancel freed.
+    expect(board.queued.map((q) => q['orderId'])).toEqual([AUTRE]);
+    expect((await ops(logistics, '/ops/assign', { command_id: 'ra-autre-a', taskId: autre.json['taskId'], riderId: R })).json['ok']).toBe(true);
   }, LONG);
 
   it('control: « Retirer » of a course already delivered answers as before, and the parcel stays hers', async () => {

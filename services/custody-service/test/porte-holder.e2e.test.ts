@@ -311,8 +311,9 @@ describe('only the parcel\'s holder acts at the door; every door act names its r
     expect(rows.map((r) => [r.kind, r.command_id, r.riderId, r.attribution, r.recorded])).toEqual([
       ['delivery_evidence', 'r1-e', R1, 'rider_authenticated', true],
       ['confirm_drop', 'r1-d', R1, 'rider_authenticated', true],
-      ['confirm_drop', 'r1-d-again', R1, 'rider_authenticated', true],
     ]);
+    // His re-typed code changed nothing: counted beside the file, not written again.
+    expect((JSON.parse(raw) as Record<string, unknown>)['repetitions']).toEqual({ deja_livree: 1 });
     // R2 never held the course: no row of his, before the seal or after.
     expect(raw.includes(R2), 'R2 is nowhere in the attestations').toBe(false);
     for (const secret of [DROP, SEAL]) {

@@ -159,6 +159,9 @@ describe('the window\'s end and the road home wait for his arrival, by name', ()
     expect(expireOutcome(ref('not_arrived'))).toEqual(pasArrive);
     expect(returnOpenOutcome(ref('not_arrived'))).toEqual(pasArrive);
   });
+  it('door_payment_awaits_accord on the expiry: the accord screen is the way on, never a plain refusal', () => {
+    expect(expireOutcome(ref('door_payment_awaits_accord'))).toEqual({ title: 'delivery.inspection_not_accepted', tone: 'waiting' });
+  });
 });
 
 describe('subtleSha256Hex — the artifact’s signature, measured, never invented', () => {

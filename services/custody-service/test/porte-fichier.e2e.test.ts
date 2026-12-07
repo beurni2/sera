@@ -623,7 +623,8 @@ describe('a closed file answers its closing rider\'s replay and re-type, and nob
     expect(retape).toMatchObject({ status: 200, json: { ok: true, status: 'deja_livree' } });
     await attendre('B\'s message reached Shop+', async () => (validated(B).length > 0 ? true : undefined));
     expect(validated(B), 'sent once').toHaveLength(1);
-    expect((await lignes(w, B)).total, 'today\'s road: the re-type is one row').toBe(avantB.total + 1);
+    expect((await lignes(w, B)).total, 'the re-type is counted, not written again').toBe(avantB.total);
+    expect((await custodyCall(w.custody, 'GET', `/ops/attestations?orderId=${B}`, CUSTODY_OPS)).json['repetitions']).toEqual({ deja_livree: 1 });
   }, TIMEOUT);
 
   it('the two-key handover: after the course closed `returned`, a stranger is refused and writes nothing; the closing rider\'s exact replay answers « duplicate »; his fresh re-send takes today\'s road', async () => {

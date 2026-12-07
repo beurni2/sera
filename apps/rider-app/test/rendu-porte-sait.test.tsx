@@ -868,13 +868,21 @@ describe('absent, she comes back inside her window (card B)', () => {
     const state: CourseState = { status: 'active_unacknowledged', paymentMode: DOOR };
     const m = freshMonde(DOOR);
     const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press("La cliente est d'accord");
     await s.press('Un souci ?');
     await s.press('Argent pas prêt');
     await s.press('Réessayer');
-    expect(s.canPress("La cliente est d'accord"), ecran(s)).toBe(true);
+    expect(s.shows('Le code de la cliente'), `her accord is held: her code is the next step: ${ecran(s)}`).toBe(true);
+    await s.type(DROP);
+    expect(s.canPress('Confirmer la remise'), `her code, typed, can be sent: ${ecran(s)}`).toBe(true);
     expect(s.shows('Le temps est passé'), `the window is there: ${ecran(s)}`).toBe(true);
     expect(s.shows('La cliente ne veut plus'), `not on a money window: ${ecran(s)}`).toBe(false);
-    expect(w.calls.some((c) => c.path === '/rider/door/inspection')).toBe(false);
+    expect(w.calls.filter((c) => c.path === '/rider/door/inspection').map((c) => c.body?.['buyerAccepts']), 'her one accord, before the reason; nothing asked again on the money window').toEqual([true]);
+    const porte = w.calls.filter((c) => c.path === '/rider/door/inspection' || c.path === '/rider/door/refusal');
+    expect(porte.map((c) => [c.path, c.body?.['buyerAccepts'] ?? c.body?.['reasonCode']]), 'her accord comes before the money reason').toEqual([
+      ['/rider/door/inspection', true],
+      ['/rider/door/refusal', 'insufficient_balance'],
+    ]);
   });
 });
 

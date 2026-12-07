@@ -166,8 +166,14 @@ export interface RiderAssignment {
   readonly colis: RiderColis | null;
 }
 
-/** How one article of a package stands, as logistics heard it from custody. */
-export type EtatArticle = 'en_cours' | 'livree' | 'en_retour' | 'retournee';
+/**
+ * How one article of a package stands, as logistics heard it from custody.
+ * `non_enlevee`: the article never left its supplier (no courier took it
+ * under seal, no check of it was accepted) and is not this rider's to carry —
+ * read now, before logistics serves it, so a phone already in hand
+ * understands the word the day it comes.
+ */
+export type EtatArticle = 'en_cours' | 'livree' | 'en_retour' | 'retournee' | 'non_enlevee';
 
 export interface ArticleColis {
   readonly orderId: string;
@@ -182,7 +188,7 @@ export interface RiderColis {
   readonly articles: readonly ArticleColis[];
 }
 
-const ETATS_ARTICLE: readonly EtatArticle[] = ['en_cours', 'livree', 'en_retour', 'retournee'];
+const ETATS_ARTICLE: readonly EtatArticle[] = ['en_cours', 'livree', 'en_retour', 'retournee', 'non_enlevee'];
 /** Canon's bound on a package (`PACKAGE_ORDERS_MAX`), and a product name's. */
 const MAX_ARTICLES = 10;
 const MAX_LIBELLE = 80;

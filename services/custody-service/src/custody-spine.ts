@@ -101,14 +101,31 @@ export type SpineRefusal =
  * command it builds (never the caller), and an unmarked command — one logged
  * before the door followed what custody already knows — is judged by rule 1,
  * so an old file replays to the ledger it wrote. Rule 2 is today's, and the
- * spine's default.
+ * spine's default. Rule 3 is rule 2 plus two founder choices: a door payment
+ * is judged by the provider's own instant of it, and on a pay-at-door order
+ * her yes may replace her refusal inside the window it opened. It is read
+ * before any release writes it, so a file carrying it is never replayed by a
+ * release that would judge it as rule 1.
  */
-export type DoorRule = 1 | 2;
+export type DoorRule = 1 | 2 | 3;
 
 /** Reasons that say she was not there; they open the window that her own refusal may replace. */
 const ABSENCE_REASONS: readonly string[] = ['honest_absence', 'unusable_location'];
 /** Reasons about the door payment itself — nothing of the kind is owed on a prepaid order. */
 const MONEY_REASONS: readonly string[] = ['insufficient_balance', 'provider_failure'];
+
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+
+/**
+ * Rule 3 — when she paid: the provider's own instant of the confirmed
+ * payment, read only if it is an ISO instant no later than custody's own
+ * arrival of it (a later one is not a time she paid); otherwise the arrival.
+ */
+function momentDuPaiement(serverTime: unknown, arrivee: string): string {
+  if (typeof serverTime !== 'string' || !ISO_INSTANT.test(serverTime)) return arrivee;
+  const t = Date.parse(serverTime);
+  return Number.isFinite(t) && t <= Date.parse(arrivee) ? serverTime : arrivee;
+}
 
 /** A package's door is retried under its collection's one reference; a new
  *  collection is rare (a changed set). 25 is the door's attempt ceiling. */
@@ -171,6 +188,9 @@ export class CustodySpine {
   /** Her payment was confirmed while a window was open: while this holds,
    *  that window's end cannot turn her into a refusal (rule 2). */
   private paidInsideWindow = false;
+  /** The window whose end, unpaid, sent the parcel home — kept so rule 3 can
+   *  read when it ended. Never reset: a window ends once. */
+  private windowEndedHome: DeliveryOutcome | null = null;
   /** The founder hears once per file that she paid and then changed her mind. */
   private paidThenRefusedAlerted = false;
   /** COLIS-FOURNISSEUR-1 — the collection references Shop+ declared as paying this order's door leg. */
@@ -555,7 +575,7 @@ export class CustodySpine {
     // (see `confirmDropAndEmitEligibility`). After the held-proof answer, so a
     // proof already on record keeps answering as held.
     if (
-      rule === 2 &&
+      rule >= 2 &&
       (this.validRejection !== null || this.returnFlow !== null || this.changementAvisFinal || this.ladderOutcome?.family === 'return')
     ) {
       return { ok: false, reason: 'return_in_progress' };
@@ -712,7 +732,7 @@ export class CustodySpine {
     // founder's) that the rider has not opened yet.
     if (
       this.validRejection !== null || this.returnFlow !== null || this.changementAvisFinal ||
-      (rule === 2 && this.ladderOutcome?.family === 'return')
+      (rule >= 2 && this.ladderOutcome?.family === 'return')
     ) {
       return { ok: false, reason: 'return_in_progress' };
     }
@@ -821,10 +841,23 @@ export class CustodySpine {
     // re-sends it), and a different one is refused by a name that says what
     // was recorded — never read as her accord.
     if (this.doorInspection !== null || this.validRejection !== null) {
-      if (rule === 2) {
+      if (rule >= 2) {
         // A return the window or the founder decided after her inspection
         // stays decided, whatever was inspected before it.
         if (this.validRejection === null && this.ladderOutcome?.family === 'return') return { ok: false, reason: 'return_in_progress' };
+        if (rule >= 3 && this.sonOuiRemplaceSonRefus(input)) {
+          const accord = runDoorInspection(input);
+          if (accord.kind === 'invalid') return { ok: false, reason: accord.reason };
+          if (accord.kind !== 'accepted') return this.repeatedInspection(input);
+          this.ledger.append({
+            packageId: this.chain.package_id,
+            kind: 'validation_decision',
+            payload: { result: 'door_inspection_recorded', inspectionResult: accord.session.inspectionResult, category: accord.session.inspectionCategory, replaces: 'buyer_risk_refusal' },
+            at,
+          });
+          this.doorInspection = accord.session;
+          return { ok: true, kind: 'accepted' };
+        }
         return this.repeatedInspection(input);
       }
       return { ok: false, reason: 'inspection_already_recorded' };
@@ -844,7 +877,7 @@ export class CustodySpine {
     }
     // Rule 2: a return already decided — the window ended in her refusal, or
     // the founder sent it home — stays decided; no inspection reopens it.
-    if (rule === 2 && this.ladderOutcome?.family === 'return') return { ok: false, reason: 'return_in_progress' };
+    if (rule >= 2 && this.ladderOutcome?.family === 'return') return { ok: false, reason: 'return_in_progress' };
     if (definitif && !this.enColis) return { ok: false, reason: 'change_of_mind_not_in_package' };
     if (definitif && this.ladderOutcome !== null) return { ok: false, reason: 'ladder_already_open' };
     const outcome = runDoorInspection(input);
@@ -853,7 +886,7 @@ export class CustodySpine {
     // absence (founder, card B); inside any other window there is no second
     // window, and it is refused before anything is written.
     const replacesAbsence =
-      rule === 2 && outcome.kind === 'invalid_rejection' && !definitif && this.ladderOutcome !== null;
+      rule >= 2 && outcome.kind === 'invalid_rejection' && !definitif && this.ladderOutcome !== null;
     if (replacesAbsence) {
       const open = this.ladderOutcome as DeliveryOutcome;
       if (open.family !== 'retry' || !ABSENCE_REASONS.includes(open.reasonCode)) {
@@ -893,7 +926,7 @@ export class CustodySpine {
       // Buyer-risk refusal → the ordinary-buyer-fault ladder class (derived).
       const ladder = this.recordDoorRefusal(outcome.ladderReasonCode, at, rule);
       // Rule 2: her refusal is this attempt's one inspection.
-      if (rule === 2 && ladder.ok) this.doorInspection = outcome.session;
+      if (rule >= 2 && ladder.ok) this.doorInspection = outcome.session;
       return { ok: true, kind: 'invalid_rejection', ladder };
     }
     // Valid rejection: fault-attributed protection claim (§6.5), no ladder,
@@ -915,6 +948,27 @@ export class CustodySpine {
    * by what was recorded. Pure: the classification reads the request through
    * the same policy, and nothing is appended or emitted.
    */
+  /**
+   * Rule 3 (founder, card B on a pay-at-door order): inside the window her
+   * refusal at the door opened, still unpaid and not going home, her yes
+   * for this order replaces her refusal — the window stays, and her payment
+   * then counts as on any accord.
+   */
+  private sonOuiRemplaceSonRefus(input: DoorInspectionInput): boolean {
+    return (
+      this.paymentMode === 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' &&
+      input.orderId === this.chain.order_id &&
+      input.buyerAccepts === true &&
+      this.validRejection === null &&
+      this.returnFlow === null &&
+      !this.doorPaymentConfirmed &&
+      this.doorInspection !== null &&
+      this.doorInspection.inspectionResult !== 'accepted' &&
+      this.ladderOutcome?.family === 'retry' &&
+      this.ladderOutcome.reasonCode === 'change_of_mind'
+    );
+  }
+
   private repeatedInspection(input: DoorInspectionInput):
     | { ok: true; kind: 'accepted'; duplicate: true }
     | { ok: true; kind: 'invalid_rejection'; ladder: { ok: true; outcome: DeliveryOutcome }; duplicate: true }
@@ -1045,6 +1099,19 @@ export class CustodySpine {
     // money is still only the provider's word.
     const pourCetteCommande =
       payloadOrder === this.chain.order_id || (typeof payloadOrder === 'string' && this.doorReferences.has(payloadOrder));
+    // Rule 3 (founder choice): the provider says she paid before her window
+    // ended, so she paid in time. A return that window's end decided, not yet
+    // opened by the rider, is undone, and her payment counts below.
+    if (rule >= 3 && pourCetteCommande && this.payeAvantLaFin(momentDuPaiement(event.envelope.serverTime, at))) {
+      const fenetre = this.windowEndedHome as DeliveryOutcome;
+      this.ladderOutcome = fenetre;
+      this.ledger.append({
+        packageId: this.chain.package_id,
+        kind: 'validation_decision',
+        payload: { result: 'window_end_undone', family: fenetre.family, reasonCode: fenetre.reasonCode, command_id: event.envelope.command_id },
+        at,
+      });
+    }
     // E2 gap (COURSE-LIVRÉE precedent): a course REFUSED HOME — valid
     // rejection, or a return flow opened by either §6.4 arm — will never
     // await this signal again, yet `door_signal_not_awaited` told the
@@ -1061,7 +1128,7 @@ export class CustodySpine {
       this.paymentMode === 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' &&
       pourCetteCommande &&
       (this.validRejection !== null || this.returnFlow !== null ||
-        (rule === 2 && (this.ladderOutcome?.family === 'return' || this.lostDeclared || this.pickupRefusal !== null)));
+        (rule >= 2 && (this.ladderOutcome?.family === 'return' || this.lostDeclared || this.pickupRefusal !== null)));
     const awaiting =
       this.paymentMode === 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' &&
       pourCetteCommande &&
@@ -1070,7 +1137,7 @@ export class CustodySpine {
       this.returnFlow === null &&
       !this.doorPaymentConfirmed &&
       !this.eligibilityEmittedForOrder.has(this.chain.order_id) &&
-      (rule !== 2 || (this.custodyWithCourier && !settled));
+      (rule < 2 || (this.custodyWithCourier && !settled));
     if (!awaiting) {
       if (settled) {
         if (this.settledAlertedSignalCommandIds.has(event.envelope.command_id)) {
@@ -1081,7 +1148,7 @@ export class CustodySpine {
           scenario: 'door_paid_but_course_refused',
           order_id: this.chain.order_id,
           fault_class: this.validRejection?.faultClass ?? this.ladderOutcome?.faultClass ?? 'unknown',
-          fee_retained: this.feeRetainedForOrder.has(this.chain.order_id),
+          fee_retained: this.fraisRetenusDecides(),
         }, at);
         return { ok: false, reason: 'door_signal_course_settled', alert };
       }
@@ -1115,6 +1182,48 @@ export class CustodySpine {
 
   isDoorPaymentConfirmed(): boolean {
     return this.doorPaymentConfirmed;
+  }
+
+  /** A provider's door confirmation that names this order, or a collection
+   *  reference declared for it (`consumeDoorPaidSignal`'s own test). Pure. */
+  signalNommeCetteCommande(raw: unknown): boolean {
+    const parsed = PlatformEventSchema.safeParse(raw);
+    if (!parsed.success || parsed.data.name !== 'payment.door_leg_confirmed.v1') return false;
+    const payloadOrder = (parsed.data.payload as Record<string, unknown>)['order_id'];
+    return payloadOrder === this.chain.order_id || (typeof payloadOrder === 'string' && this.doorReferences.has(payloadOrder));
+  }
+
+  /** A pay-at-door window open because the money was not ready, still unpaid. Pure. */
+  fenetreArgentOuverte(): boolean {
+    return (
+      this.paymentMode === 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' &&
+      this.ladderOutcome?.family === 'retry' &&
+      MONEY_REASONS.includes(this.ladderOutcome.reasonCode) &&
+      !this.doorPaymentConfirmed
+    );
+  }
+
+  /**
+   * Rule 3 — her window ended unpaid and sent the parcel home, the rider has
+   * not opened that return, and she paid before the window's end: after her
+   * accord, still unpaid, with the parcel still with its courier.
+   */
+  private payeAvantLaFin(paidAt: string): boolean {
+    const fenetre = this.windowEndedHome;
+    return (
+      this.paymentMode === 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' &&
+      fenetre !== null &&
+      fenetre.attempt.windowExpiresAt !== undefined &&
+      this.ladderOutcome?.family === 'return' &&
+      this.returnFlow === null &&
+      this.validRejection === null &&
+      !this.lostDeclared &&
+      this.custodyWithCourier &&
+      !this.doorPaymentConfirmed &&
+      !this.eligibilityEmittedForOrder.has(this.chain.order_id) &&
+      this.doorInspection?.inspectionResult === 'accepted' &&
+      Date.parse(paidAt) < Date.parse(fenetre.attempt.windowExpiresAt)
+    );
   }
 
   /**
@@ -1157,7 +1266,7 @@ export class CustodySpine {
     // — a valid rejection recorded, or a return flow open — cannot open a
     // retry window; refused by the same name the drop and the inspection use.
     if (this.validRejection !== null || this.returnFlow !== null) return { ok: false, reason: 'return_in_progress' };
-    if (rule === 2) {
+    if (rule >= 2) {
       // Nothing is owed at the door of a prepaid order, so no money reason.
       if (this.paymentMode === 'FULL_PREPAY' && MONEY_REASONS.includes(reasonCode)) {
         return { ok: false, reason: 'nothing_due_at_door' };
@@ -1195,7 +1304,7 @@ export class CustodySpine {
       payload: { result: 'door_refusal_recorded', family: step.outcome.family, reasonCode: step.outcome.reasonCode },
       at,
     });
-    if (rule === 2 && this.doorPaymentConfirmed) this.alertPaidThenRefused(reasonCode, at);
+    if (rule >= 2 && this.doorPaymentConfirmed) this.alertPaidThenRefused(reasonCode, at);
     return { ok: true, outcome: step.outcome };
   }
 
@@ -1218,20 +1327,21 @@ export class CustodySpine {
       return { ok: false, reason: 'order_already_delivered' };
     }
     // Rule 2: a package already going home has no window left to expire.
-    if (rule === 2 && (this.validRejection !== null || this.returnFlow !== null)) {
+    if (rule >= 2 && (this.validRejection !== null || this.returnFlow !== null)) {
       return { ok: false, reason: 'return_in_progress' };
     }
     if (this.ladderOutcome === null) return { ok: false, reason: 'no_buyer_fault_refusal' };
     // Rule 2: she paid inside the window — it ends in her hands, never in a refusal.
-    if (rule === 2 && this.paidInsideWindow && this.ladderOutcome.family === 'retry') {
+    if (rule >= 2 && this.paidInsideWindow && this.ladderOutcome.family === 'retry') {
       return { ok: false, reason: 'door_already_paid' };
     }
     const step = resolveExpiredWindow({ retryOutcome: this.ladderOutcome, now });
     if (!step.ok) return step;
+    if (step.outcome.family === 'return') this.windowEndedHome = this.ladderOutcome;
     this.ladderOutcome = step.outcome;
     // Rule 2: a reschedule ends this attempt — the next passage gets its own
     // one inspection; her confirmed payment stays hers.
-    if (rule === 2 && step.outcome.family === 'reschedule') this.doorInspection = null;
+    if (rule >= 2 && step.outcome.family === 'reschedule') this.doorInspection = null;
     this.ledger.append({
       packageId: this.chain.package_id,
       kind: 'validation_decision',
@@ -1266,10 +1376,7 @@ export class CustodySpine {
       payload: { sealKind: 'return_seal' },
       at: args.at,
     });
-    // REPROGRAMMATION-2: the fee stays ONLY on a refusal at the door; a return
-    // the dispatcher applied after an absence retains nothing (a record either
-    // way — Séra emits signals, never amounts).
-    const feeRetained = !this.dispatcherReturnFeeWaived;
+    const feeRetained = this.fraisRetenusDecides();
     if (feeRetained) this.feeRetainedForOrder.add(this.chain.order_id);
     const refused = this.emit('delivery.refused.v1', `door-refusal-${this.chain.order_id}`, {
       order_id: this.chain.order_id,
@@ -1289,6 +1396,18 @@ export class CustodySpine {
   }
 
   /**
+   * Whether the delivery fee stays on this return, decided with the return —
+   * read by its opening and by the founder's alert alike, so the alert says
+   * what the opening records before as after it. REPROGRAMMATION-2: the fee
+   * stays ONLY on a refusal at the door; a return the dispatcher applied
+   * after an absence retains nothing, nor does a valid refusal (a record
+   * either way — Séra emits signals, never amounts).
+   */
+  private fraisRetenusDecides(): boolean {
+    return this.validRejection === null && this.ladderOutcome?.family === 'return' && !this.dispatcherReturnFeeWaived;
+  }
+
+  /**
    * RETOUR-VIVANT-1 (SE6.1/SE6.2 live) — the ONE return-open act on the rider
    * road, dispatched by the spine's OWN state, never by a caller's claim: a
    * recorded VALID rejection sends the package home on the seller's or
@@ -1303,10 +1422,15 @@ export class CustodySpine {
     | { ok: false; reason: SpineRefusal } {
     // Rule 2: a return opens once. The same seal again is the opening already
     // recorded (nothing appended, nothing emitted); any other seal is refused.
-    if (rule === 2 && this.returnFlow !== null) {
+    if (rule >= 2 && this.returnFlow !== null) {
       return this.returnFlow.returnSealId === args.returnSealId
         ? { ok: true, events: [], duplicate: true }
         : { ok: false, reason: 'return_in_progress' };
+    }
+    // Rule 3: her payment counted inside her window — also one heard after its
+    // end that undid the return — so the parcel is hers, never sent home.
+    if (rule >= 3 && this.paidInsideWindow && this.ladderOutcome?.family === 'retry') {
+      return { ok: false, reason: 'door_already_paid' };
     }
     if (this.validRejection !== null) return this.openValidRejectionReturn(args);
     if (this.ladderOutcome?.family === 'return' && this.ladderOutcome.faultClass === 'buyer') {

@@ -1194,13 +1194,14 @@ export class LogisticsDO {
    * law: a replay of an article already settled answers `deja_…`.
    */
   private async reglerColis(orderId: string, kind: Exclude<Reglement, 'perdue' | 'non_enlevee'>, at: string): Promise<Response | null> {
-    const entree = Object.entries(this.colisCourses)
-      .filter(([, c]) => c.orderIds.includes(orderId))
-      .sort(([a], [b]) => {
-        // The LIVE course first, if one carries this order.
-        const vivant = (id: string): number => (ACTIVE_ASSIGNMENT_STATUSES.includes(this.book.get(id)?.status ?? '') ? 0 : 1);
-        return vivant(a) - vivant(b);
-      })[0];
+    // The LIVE course decides: an article re-composed alone after its bag was
+    // taken back rides a course with no package entry, and closes on the
+    // single order's road (`null`). An old bag's entry is read only when no
+    // live course carries the order.
+    const vivante = this.courseDe(orderId);
+    const entree: [string, ColisCourse] | undefined = vivante !== undefined
+      ? (this.colisCourses[vivante.assignmentId] === undefined ? undefined : [vivante.assignmentId, this.colisCourses[vivante.assignmentId]!])
+      : Object.entries(this.colisCourses).find(([, c]) => c.orderIds.includes(orderId));
     if (entree === undefined) return null;
     const [assignmentId, colis] = entree;
     const deja = colis.reglement[orderId];
@@ -1763,6 +1764,48 @@ export class LogisticsDO {
     } catch {
       return 'muet';
     }
+  }
+
+  /**
+   * A cancelled order carried alone, not sealed: custody cancels an accepted
+   * check, then its course is taken back as « Reprendre » does (see the
+   * funding door). `muet` when custody's word is missing — nothing moved.
+   * A seal on record, or landed meanwhile, leaves the course untouched.
+   * An offer he has not accepted is taken back without asking custody:
+   * custody refuses any check unless logistics says the course was accepted
+   * (the verify door's `courseAcceptee`), so no check of it can exist.
+   */
+  private async annulerAvantLeScelle(orderId: string, course: AssignmentRecord, now: string): Promise<'muet' | 'scelle' | 'repris'> {
+    if (course.status === 'acknowledged') {
+      const lu = await this.controleDe(orderId);
+      if (lu === 'muet') return 'muet';
+      if (lu.commencee) return 'scelle';
+      if (lu.verifie) {
+        const custody = this.env.CUSTODY;
+        const key = this.env.SERA_PRODUCE_SECRET ?? '';
+        if (custody === undefined || key === '') return 'muet';
+        try {
+          const res = await custody.fetch(new Request('https://custody/produce/pickup/annuler', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+            body: JSON.stringify({ orderId, command_id: `annulation-${orderId}`, at: now }),
+          }));
+          const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+          if (res.status === 409 && answer?.['reason'] === 'custody_begun') return 'scelle';
+          if (!res.ok && !(res.status === 409 && answer?.['reason'] === 'verification_not_accepted')) return 'muet';
+        } catch {
+          return 'muet';
+        }
+      }
+    }
+    const outcome = await this.dispatch.takeBack(course.assignmentId, 'annulation', now);
+    if (!outcome.ok) return 'repris';
+    if (!outcome.duplicate && this.desarmer(outcome.assignment)) {
+      await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+    }
+    for (const id of this.ordresDeCourse(outcome.assignment)) await this.readCustodian(id, now);
+    await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
+    return 'repris';
   }
 
   /**
@@ -2533,16 +2576,41 @@ export class LogisticsDO {
       const ignore = financementIgnore(this.fundingFacts[orderId], incoming);
       if (ignore !== null) return Response.json({ ok: true, orderId, applied: false, reason: ignore });
       /**
-       * An article of a package on the road that Shop+ cancels — it does so
-       * only once the rider refused it at the stall — ends « never picked
-       * up » when custody's fresh word agrees: no courier ever took it and no
-       * check at the stall was accepted. It is still at its seller, so it is
-       * neither counted on the fleet book nor sent home, and the course ends
-       * once the rest has. Custody silent: nothing is written, and Shop+
+       * An article of a package on the road that Shop+ cancels ends « never
+       * picked up » when custody's fresh word agrees: no courier ever took it
+       * and no check at the stall was accepted. It is still at its seller, so
+       * it is neither counted on the fleet book nor sent home, and the course
+       * ends once the rest has. Custody silent: nothing is written, and Shop+
        * sends the same fact again.
        */
       const course = status === 'cancelled' ? this.courseDe(orderId) : undefined;
       const colisCourse = course === undefined ? undefined : this.colisCourses[course.assignmentId];
+      /**
+       * Founder choice: « Annuler et rembourser » keeps working after « prêt »
+       * until a rider has sealed the parcel, and Séra refuses the rider's
+       * pickup check once it hears of the cancel. An order carried ALONE on a
+       * live course, cancelled before its seal, leaves the road: a check
+       * custody accepted is cancelled by custody's own act for a check
+       * cancelled before the seal, and the course is taken back as
+       * « Reprendre » does — so the rider is free, the stall's check answers
+       * « non confirmé », and his later check or seal is refused (he no
+       * longer holds the course). The cancelled order's task then ends with
+       * no return to the queue (`finirAnnulee` below). The course is marked
+       * first, as « Reprendre » marks it, so no check or seal lands while
+       * custody answers. A parcel already sealed is the rider's: nothing of
+       * its road moves here. Custody silent: nothing is written, Shop+ sends
+       * the same fact again.
+       */
+      if (course !== undefined && colisCourse === undefined) {
+        if (this.reprisesEnCours.has(course.assignmentId)) return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+        this.reprisesEnCours.add(course.assignmentId);
+        try {
+          const fin = await this.annulerAvantLeScelle(orderId, course, now);
+          if (fin === 'muet') return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+        } finally {
+          this.reprisesEnCours.delete(course.assignmentId);
+        }
+      }
       let jamaisEnleve = false;
       if (colisCourse !== undefined && colisCourse.reglement[orderId] === undefined) {
         const mot = await this.jamaisEnleve(orderId);

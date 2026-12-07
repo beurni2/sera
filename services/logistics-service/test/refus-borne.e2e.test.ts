@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
+import { annulationAncienne, empreinte, ouvrirSousLesMemesNoms, remettre, type AnnulationAncienne } from './annulation-ancienne';
 
 /**
  * ═══ A REFUSED ORDER LEAVES THE HOT FACTS — on the REAL Worker ═══
@@ -44,8 +45,7 @@ afterEach(async () => {
   live = [];
 });
 
-function logistique(custody?: (request: Request) => Promise<Response>): { mf: Miniflare; dir: string } {
-  const dir = mkdtempSync(join(tmpdir(), 'refus-borne-'));
+function logistique(custody?: (request: Request) => Promise<Response>, dir: string = mkdtempSync(join(tmpdir(), 'refus-borne-'))): { mf: Miniflare; dir: string } {
   const mf = new Miniflare({
     modules: true,
     scriptPath: 'dist-worker/worker.mjs',
@@ -69,13 +69,13 @@ function logistique(custody?: (request: Request) => Promise<Response>): { mf: Mi
  * one custody ANSWER on its way back — custody has already answered, the
  * answer is late — while other requests run, as a slow network does.
  */
-function custodyVraie(logistics: () => Miniflare) {
+function custodyVraie(logistics: () => Miniflare, dir: string = mkdtempSync(join(tmpdir(), 'refus-borne-custody-'))) {
   const custody = new Miniflare({
     modules: [{ type: 'ESModule', path: 'custody-worker.mjs', contents: readFileSync(CUSTODY_SCRIPT, 'utf8') }],
     compatibilityDate: '2025-07-05',
     compatibilityFlags: ['nodejs_compat'],
     durableObjects: { CUSTODY: 'CustodyDO', PACKAGE_CLAIM: 'PackageClaimDO' },
-    durableObjectsPersist: mkdtempSync(join(tmpdir(), 'refus-borne-custody-')),
+    durableObjectsPersist: dir,
     serviceBindings: { LOGISTICS: ((request: Request) => logistics().dispatchFetch(request.url, request as never)) as never },
     bindings: {
       SERA_CUSTODY_OPS_SECRET: CUSTODY_OPS,
@@ -109,7 +109,32 @@ function custodyVraie(logistics: () => Miniflare) {
       lacher: () => lacher(),
     };
   };
-  return { custody, binding, retenirReponse };
+  return { custody, dir, binding, retenirReponse };
+}
+
+/**
+ * Shop+'s cancel as the release before this one stored it: on a course still
+ * live (this release ends such a course at the cancel). Its rows, recorded by
+ * that release's own bundles (see annulation-ancienne.ts), are put back under
+ * fresh objects, and both Workers of this release wake on them; the answers
+ * that release gave before the act come with them.
+ */
+async function reveille(scenario: string): Promise<{ vraie: ReturnType<typeof custodyVraie>; mf: Miniflare; dir: string; f: AnnulationAncienne }> {
+  const f = annulationAncienne(scenario);
+  let avant!: Miniflare;
+  const premiere = custodyVraie(() => avant);
+  const ouverte = logistique(premiere.binding);
+  avant = ouverte.mf;
+  const ouverts = await ouvrirSousLesMemesNoms(f, ouverte.mf, ouverte.dir, OPS, premiere.custody, premiere.dir);
+  await ouverte.mf.dispose();
+  await premiere.custody.dispose();
+  live = live.filter((m) => m !== ouverte.mf && m !== premiere.custody);
+  remettre(f, ouverts);
+  let lg!: Miniflare;
+  const vraie = custodyVraie(() => lg, premiere.dir);
+  const { mf, dir } = logistique(vraie.binding, ouverte.dir);
+  lg = mf;
+  return { vraie, mf, dir, f };
 }
 
 function stored(dir: string): Map<string, Uint8Array> {
@@ -227,16 +252,6 @@ async function confiee(d: Portes, orderId: string, riderId: string, tag: string,
   const granted = await d.ops('/ops/assign', { command_id: `a-${tag}`, taskId, riderId });
   expect(granted.status, JSON.stringify(granted.json)).toBe(200);
   return { taskId, assignmentId: (granted.json['assignment'] as Json)['assignmentId'] as string };
-}
-
-async function chaineOuverte(custody: Miniflare, orderId: string): Promise<void> {
-  for (let i = 0; i < 80; i += 1) {
-    const res = await custody.dispatchFetch(`http://custody/ops/ledger?orderId=${orderId}`, { headers: { Authorization: `Bearer ${CUSTODY_OPS}` } });
-    await res.text();
-    if (res.status === 200) return;
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  throw new Error('custody never opened the chain');
 }
 
 async function jusqua(pret: () => boolean, pourquoi: string): Promise<void> {
@@ -436,25 +451,24 @@ describe('a refused order leaves the hot facts, on the real Worker', () => {
   });
 
   it('R6 — « Retirer » on an order custody does not place with a courier leaves no custody fact for it', async () => {
-    let lg!: Miniflare;
-    const vraie = custodyVraie(() => lg);
-    const { mf, dir } = logistique(vraie.binding);
-    lg = mf;
+    // The rider on shift, the order funded and ready as of t1, composed and
+    // offered to him, custody's chain open, the board read once (it answered
+    // 200 and kept custody's word), then Shop+'s cancel as of t2 stored on the
+    // live offer by the release before this one, its pickup row at rest: the
+    // recorded rows, woken here.
+    const { vraie, mf, dir, f } = await reveille('refus-r6-ordinaire');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('a531686c12a0884dabd92f50712568afd926941ffc86ff3a17ae03d7664d2ff5');
     const d = portes(mf);
-    const [, t1, t2] = instants();
+    const t2 = f.answers['t2'] as string;
     const RIDER = 'rider-retire-ordinaire';
-    await inscrire(d, RIDER);
     const O = 'ord-retire-ordinaire';
-    await confiee(d, O, RIDER, 'ro', t1);
-    await chaineOuverte(vraie.custody, O);
-    // The board asks custody and keeps its word.
-    expect((await d.ops('/ops/board')).status).toBe(200);
-    const fait = lu<Record<string, Json>>(dir, 'snap:custody-facts:v1')?.[O];
+    // The board asked custody and kept its word.
+    const fait = f.answers['fact'] as Json | undefined;
     console.log(`REFUS custody's word kept by the board before « Retirer »: ${JSON.stringify(fait)}`);
     expect(fait, 'the board stored custody\'s word first').toBeDefined();
     expect(fait?.['custodian']).not.toBe(`courier:${RIDER}`);
+    expect(f.answers['annulation'], 'the cancel that release stored').toEqual({ ok: true, orderId: O, applied: true });
 
-    await intake(d, '/intake/funding', finance(O, 'cancelled', t2));
     await jusqua(() => sortie(dir, O)?.['phase'] === 'done', 'the pickup code never reached custody');
     // The fresh code « Retirer » sends to custody: custody's answer is late.
     const tenue = vraie.retenirReponse((path) => path === '/produce/secrets/arm');
@@ -472,25 +486,20 @@ describe('a refused order leaves the hot facts, on the real Worker', () => {
   }, 60_000);
 
   it('R6 — « Retirer » on an order a courier took while it was asking keeps that courier\'s word, from custody itself', async () => {
-    let lg!: Miniflare;
-    const vraie = custodyVraie(() => lg);
-    const { mf, dir } = logistique(vraie.binding);
-    lg = mf;
+    // The rider on shift, the order funded and ready as of t1, composed,
+    // assigned and accepted, the supplier confirmed the code the rider said,
+    // custody's chain open, his session carrying the pickup and seal codes,
+    // then Shop+'s cancel as of t2 stored on the live course by the release
+    // before this one: the recorded rows, woken here.
+    const { vraie, mf, dir, f } = await reveille('refus-r6-course');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('736b4806db18e7ba7834fd10e87f739e3aaccd61da1f927f5520facff3ee32bc');
     const d = portes(mf);
-    const [, t1, t2] = instants();
+    const { code, t2 } = f.answers as { code: string; t2: string };
     const RIDER = 'rider-retire-course';
-    const code = await inscrire(d, RIDER);
     const O = 'ord-retire-course';
-    const { assignmentId } = await confiee(d, O, RIDER, 'rc', t1);
-    expect(await d.acts.accepterCourse(code, assignmentId)).toEqual({ ok: true });
-    const lu1 = await d.session.signIn(code);
-    if (!lu1.ok) throw new Error('sign-in refused');
-    expect((await d.intake('/intake/ramassage/verify', { command_id: 'rc-ram', orderId: O, code: lu1.session.assignment?.codeRamassage })).json).toEqual({ ok: true, verdict: 'confirme' });
-    await chaineOuverte(vraie.custody, O);
-    const lu2 = await d.session.signIn(code);
-    if (!lu2.ok) throw new Error('sign-in refused');
-    const a = lu2.session.assignment as unknown as Json;
-    await intake(d, '/intake/funding', finance(O, 'cancelled', t2));
+    expect(f.answers['ramassage'], 'the supplier confirmed the code the rider said').toEqual({ ok: true, verdict: 'confirme' });
+    const a = f.answers['course'] as Json;
+    expect(f.answers['annulation'], 'the cancel that release stored').toEqual({ ok: true, orderId: O, applied: true });
 
     // « Retirer » asks custody twice before it forgets the course; the second answer, given before the stall, arrives late.
     let lus = 0;

@@ -244,10 +244,11 @@ const COURSE_NOT_ACCEPTED = 'X-Rider-Course-Not-Accepted';
  *     (`/door-reference`, no money: it only lets that reference be heard),
  *     and — PORTE-CUSTODY part A (2026-08-14) — it forwards
  *     the provider-actored `payment.door_leg_confirmed.v1` to
- *     `/door-signal`, the Option-B door-payment truth. The key is
- *     TRANSPORT on that second act: the SPINE checks the event's actor
- *     class itself, refuse-closed, so Shop+'s key cannot manufacture a
- *     door payment — only carry the provider's word. NOTHING else: not
+ *     `/door-signal`, the Option-B door-payment truth. On that act custody
+ *     judges the event's name, its sender class, its order and that it is
+ *     funded (held or captured), refuse-closed; the amount is Shop+'s to
+ *     judge against its Quote before it forwards — Séra restates no amount
+ *     (SE-I09). NOTHING else: not
  *     the pickup code (Shop+ is not the carrier), not `/order/open`
  *     (Shop+ does not know the dispatch chain).
  *

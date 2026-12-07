@@ -6,6 +6,7 @@ import { deserialize } from 'node:v8';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
 import { objetCustody } from './objet-custody';
+import { annulationAncienne, empreinte, ouvrirSousLesMemesNoms, remettre, type AnnulationAncienne } from './annulation-ancienne';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -62,6 +63,7 @@ interface Hold {
   custody?: Miniflare;
   logistics?: Miniflare;
   logisticsDir: string;
+  custodyDir: string;
   /** Every call logistics made to custody, in order. */
   appels: Appel[];
   /** Hold the next logistics→custody call `match` names until `lacher()`. */
@@ -86,7 +88,7 @@ function spawnCustody(hold: Hold): void {
     compatibilityDate: '2025-07-05',
     compatibilityFlags: ['nodejs_compat'],
     durableObjects: { CUSTODY: 'CustodyDO', PACKAGE_CLAIM: 'PackageClaimDO' },
-    durableObjectsPersist: mkdtempSync(join(tmpdir(), 'garde-custody-')),
+    durableObjectsPersist: hold.custodyDir,
     serviceBindings: {
       LOGISTICS: (async (request: Request) => {
         const url = new URL(request.url);
@@ -112,9 +114,10 @@ function spawnCustody(hold: Hold): void {
   hold.custody = mf;
 }
 
-function both(): Hold {
+function both(logisticsDir: string = mkdtempSync(join(tmpdir(), 'garde-logistics-')), custodyDir: string = mkdtempSync(join(tmpdir(), 'garde-custody-'))): Hold {
   const hold: Hold = {
-    logisticsDir: mkdtempSync(join(tmpdir(), 'garde-logistics-')),
+    logisticsDir,
+    custodyDir,
     appels: [],
     retenir: () => ({ arrivee: async () => undefined, lacher: () => undefined }),
   };
@@ -164,6 +167,24 @@ function both(): Hold {
   hold.logistics = mf;
   spawnCustody(hold);
   return hold;
+}
+
+/**
+ * Shop+'s cancel as the release before this one stored it: on a course still
+ * live (this release ends such a course at the cancel). Its rows, recorded by
+ * that release's own bundles (see annulation-ancienne.ts), are put back under
+ * fresh objects, and both Workers of this release wake on them; the answers
+ * that release gave before the act come with them.
+ */
+async function reveille(scenario: string): Promise<{ hold: Hold; f: AnnulationAncienne }> {
+  const f = annulationAncienne(scenario);
+  const premier = both();
+  const ouverts = await ouvrirSousLesMemesNoms(f, premier.logistics!, premier.logisticsDir, OPS, premier.custody!, premier.custodyDir);
+  await premier.logistics!.dispose();
+  await premier.custody!.dispose();
+  live = live.filter((m) => m !== premier.logistics && m !== premier.custody);
+  remettre(f, ouverts);
+  return { hold: both(premier.logisticsDir, premier.custodyDir), f };
 }
 
 async function ops(hold: Hold, path: string, body?: unknown): Promise<{ status: number; json: Json }> {
@@ -388,17 +409,20 @@ describe('only the rider Séra assigned takes the goods at the stall', () => {
 
 describe('« Retirer » replaces the pickup code like every other ending', () => {
   it('the founder retires an accepted course after the supplier confirmed: the rider\'s code is refused by name, the ledger never names a courier, custody holds a fresh code, and the order never comes back', async () => {
-    const hold = both();
+    // Composed, assigned (custody answered the first pickup arm 200), accepted,
+    // the supplier confirmed the code the rider said, then Shop+'s cancel
+    // stored on the live course by the release before this one: its recorded
+    // rows, woken here.
+    const { hold, f } = await reveille('garde-retire');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('dd4ce934f307e4ad069964f3aabee8a25fa2ff965dfe804d69d82eadbb65afc8');
     const O = 'ord-garde-retire';
-    const taskId = await commande(hold, O);
-    const code = await rider(hold, 'rider-garde-retire');
-    const as = await confier(hold, taskId, 'rider-garde-retire', 'a-retire');
-    await pickupArme(hold, as, [O]);
-    const { pickup, scelle } = await accepteEtConfirme(hold, code, as, O, 'retire');
+    const { code, assignmentId: as, pickup, scelle } = f.answers as { code: string; assignmentId: string; pickup: string; scelle: string };
+    expect(f.answers['ramassage'], 'the supplier confirmed the code the rider said').toEqual({ ok: true, verdict: 'confirme' });
+    expect(typeof pickup, 'the accepted, confirmed course carried its pickup code').toBe('string');
+    expect(f.answers['annulation'], 'the cancel that release stored').toEqual({ ok: true, orderId: O, applied: true });
 
     // The replacement is held on the wire, so the rider's tap lands before custody has it.
     const tenue = hold.retenir((path, corps) => path === '/produce/secrets/arm' && corps.includes(`"arm-pickup-fin-${as}"`));
-    await annulee(hold, O);
     const retire = await ops(hold, '/ops/order/retirer', { command_id: 'ret-1', orderId: O });
     expect(retire.json, JSON.stringify(retire.json)).toMatchObject({ ok: true, status: 'retire' });
 
@@ -529,16 +553,19 @@ describe('« Retirer » replaces the pickup code like every other ending', () =>
   }
 
   it('« Retirer » while the fresh code is still on its way: a re-run in that window finds nothing and names nothing removed; once custody holds the code, the row leaves', async () => {
-    const hold = both();
+    // Composed, assigned (custody answered the first pickup arm 200), accepted,
+    // the supplier confirmed the code the rider said, then Shop+'s cancel
+    // stored on the live course by the release before this one: its recorded
+    // rows, woken here.
+    const { hold, f } = await reveille('garde-retire-tenu');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('f9aa446c456a3e64621d6364beee0c131315950cef48e91931d088901feaac53');
     const O = 'ord-garde-retire-tenu';
-    const taskId = await commande(hold, O);
-    const code = await rider(hold, 'rider-garde-tenu');
-    const as = await confier(hold, taskId, 'rider-garde-tenu', 'a-tenu');
-    await pickupArme(hold, as, [O]);
-    await accepteEtConfirme(hold, code, as, O, 'tenu');
+    const as = f.answers['assignmentId'] as string;
+    expect(f.answers['ramassage'], 'the supplier confirmed the code the rider said').toEqual({ ok: true, verdict: 'confirme' });
+    expect(typeof f.answers['pickup'], 'the accepted, confirmed course carried its pickup code').toBe('string');
+    expect(f.answers['annulation'], 'the cancel that release stored').toEqual({ ok: true, orderId: O, applied: true });
 
     const tenue = hold.retenir((path, corps) => path === '/produce/secrets/arm' && corps.includes(`"arm-pickup-fin-${as}"`));
-    await annulee(hold, O);
     expect((await ops(hold, '/ops/order/retirer', { command_id: 'ret-tenu-1', orderId: O })).json).toMatchObject({ ok: true, status: 'retire' });
     await tenue.arrivee();
     expect(outboxChaud(hold)[O]).toMatchObject({ phase: 'arm', retire: true, assignmentId: as });

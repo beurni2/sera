@@ -13,8 +13,8 @@ import { objetCustody } from './objet-custody';
  * dispatch queue. » Founder ruling (2026-12-03): « … erased everywhere 30
  * days after delivery or a closed refund. »
  *
- * A task waiting for a rider — composed and never offered, offered and
- * declined or left to lapse, accepted and taken back — whose order Shop+
+ * A task waiting for a rider — composed and never offered, offered (the
+ * cancel takes the offer back), accepted and taken back — whose order Shop+
  * cancels leaves the founder's desk as soon as no live course carries it:
  * it moves to the order's own record, with her place and her voice
  * reference, the way a closed course does, and the 30-day rule then takes
@@ -56,7 +56,7 @@ describe('a cancelled order whose task still waits', () => {
     await finie(b, O, taskId);
   }, 60_000);
 
-  it('offered when the cancel arrives, then declined by the rider: it ends at the decline', async () => {
+  it('offered when the cancel arrives: it ends at the cancel — his screen shows no course, and his accept or decline afterwards answers as a closed course does', async () => {
     const b = banc();
     ouverts.push(b);
     const O = 'ord-attente-declinee';
@@ -65,11 +65,15 @@ describe('a cancelled order whose task still waits', () => {
     const taskId = await commande(b, [O], 'att2');
     const assignmentId = await confier(b, taskId, R, 'att2');
     await annuler(b, O);
-    expect((await riderDoor(b, '/rider/assignment/decline', code, { assignmentId })).status).toBe(200);
+    await finie(b, O, taskId);
+    // What the rider app's walk over this road stands in for (rendu-annulation-course).
+    expect((await moi(b, code))['assignment'], 'his session shows no course').toBeNull();
+    expect(await riderDoor(b, '/rider/assignment/ack', code, { assignmentId })).toEqual({ status: 409, json: { ok: false, reason: 'not_active', anchored: false } });
+    expect(await riderDoor(b, '/rider/assignment/decline', code, { assignmentId })).toEqual({ status: 409, json: { ok: false, reason: 'not_active', leaseReleased: false } });
     await finie(b, O, taskId);
   }, 60_000);
 
-  it('admitted by the producer\'s wire, offered when the cancel arrives, then declined: it ends, and the same wire answers « cancelled »', async () => {
+  it('admitted by the producer\'s wire, offered when the cancel arrives: it ends at the cancel, a decline afterwards answers as a closed course does, and the same wire answers « cancelled »', async () => {
     const b = banc();
     ouverts.push(b);
     const O = 'ord-attente-fil';
@@ -86,12 +90,13 @@ describe('a cancelled order whose task still waits', () => {
     expect((await intake(b, '/intake/task-ready', fil)).json).toMatchObject({ ok: true, admitted: true });
     const assignmentId = await confier(b, taskId, R, 'att10');
     await annuler(b, O);
-    expect((await riderDoor(b, '/rider/assignment/decline', code, { assignmentId })).status).toBe(200);
+    await finie(b, O, taskId);
+    expect(await riderDoor(b, '/rider/assignment/decline', code, { assignmentId })).toEqual({ status: 409, json: { ok: false, reason: 'not_active', leaseReleased: false } });
     await finie(b, O, taskId);
     expect(await intake(b, '/intake/task-ready', fil), 'the same wire again').toEqual({ status: 422, json: { ok: false, admitted: false, reason: 'order_cancelled' } });
   }, 60_000);
 
-  it('offered when the cancel arrives, the offer left to lapse: it ends at the sweep that gives it back', async () => {
+  it('offered when the cancel arrives, the offer left to lapse: it ends at the cancel, and the sweep past its time gives nothing back', async () => {
     const b = banc();
     ouverts.push(b);
     const O = 'ord-attente-expiree';
@@ -100,8 +105,9 @@ describe('a cancelled order whose task still waits', () => {
     const taskId = await commande(b, [O], 'att3');
     await confier(b, taskId, R, 'att3');
     await annuler(b, O);
+    await finie(b, O, taskId);
     const balai = await ops(b, '/ops/expire-due', { nowIso: new Date(Date.now() + 6 * 60_000).toISOString() });
-    expect((balai.json['requeued'] as Json[]).map((r) => r['taskId'])).toEqual([taskId]);
+    expect((balai.json['requeued'] as Json[]).map((r) => r['taskId'])).toEqual([]);
     await finie(b, O, taskId);
   }, 60_000);
 
