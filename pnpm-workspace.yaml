@@ -65,6 +65,6 @@ onlyBuiltDependencies:
 # rule book carries his batch 21 rulings and the door payment's time; no shape
 # changes.
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#7650b3121935cdddd1e944c95fb8744a6dbf32a0&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#7650b3121935cdddd1e944c95fb8744a6dbf32a0&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#7650b3121935cdddd1e944c95fb8744a6dbf32a0&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#bf688ebf85a781f04408bfb0c310c31657ea5377&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#bf688ebf85a781f04408bfb0c310c31657ea5377&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#bf688ebf85a781f04408bfb0c310c31657ea5377&path:packages/ui-tokens"
