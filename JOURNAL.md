@@ -3,6 +3,16 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-07 · Batch 20 on Séra — DEPLOYED, MERGED, rider app published
+
+**Founder.** « Go » (2026-12-07 12:00 UTC): release in the report's order. Each deploy waited for his approval in the `production` environment.
+
+**Deployed from the designated branch at `8eacc71`, before the merge.** custody-deploy 41 green at 12:26 UTC: « PROVENANCE OK — live custody Worker is 8eacc71… speaking canon 3.35.0 ». logistics-deploy 56 green at 12:31 UTC: « PROVENANCE OK … 8eacc71 … canon 3.35.0 ».
+
+**Merge.** PR #28 merged as `9433d38` (merge commit) at 12:31 UTC. On main: ci 281 green. expo-preview 195 green at 12:47 UTC: the rider app update was published. The dispatch console has no deploy of its own; its changes arrived with the merge. Batch 20 is fully released on Séra.
+
+---
+
 ## 2026-12-06 · FIN-SERA-1 + canon 3.35.0 + the live check three times a day — « Le coursier ne revient pas », no code cut while a rider carries, the supplier number's shape, the closed-course card after a restart, and no cache keeps an answer · lane S42 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** Batch 20 « You can start working on the next batch » (2026-12-06 17:07 UTC). His card « Yes, all of them » (17:58 UTC) settled the batch's choices, among them: a desk button « Le coursier ne revient pas » that cancels a rider's unsealed pickup check and makes a new pickup code; no new or cut rider code while he carries a parcel; a supplier number of letters without accents, digits and dashes (his numbers « are all like F-0012 », 18:41 UTC); the live check three times a day with the age of its last pass. His card « Yes, add the sentence » (21:20 UTC) is the Boutik+ console's half of the button.
