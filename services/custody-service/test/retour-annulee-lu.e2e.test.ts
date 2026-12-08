@@ -139,7 +139,11 @@ describe('the founder\'s return of a cancelled order — written by the test\'s 
     expect(Object.keys(avant.registre.entries.at(-1)!.payload), 'no family, no reason, no fee').toEqual(['result']);
     expect(avant.evenements.map((e) => e.name), 'no refusal is told to Shop+').not.toContain('delivery.refused.v1');
     expect(avant.evenements.at(-1)).toMatchObject({ name: 'return.logistics_requested.v1', payload: { order_id: O } });
-    expect(JSON.stringify([avant.registre.entries.at(-1), avant.evenements.at(-1)]), 'no fee field on what the decision wrote').not.toMatch(/fee/i);
+    // Field names only: the hashes are hex and can hold the letters by chance.
+    const noms = (v: unknown): string[] => (v === null || typeof v !== 'object' ? [] : Array.isArray(v) ? v.flatMap(noms) : Object.entries(v).flatMap(([k, x]) => [k, ...noms(x)]));
+    const ecrits = noms([avant.registre.entries.at(-1), avant.evenements.at(-1)]);
+    expect(ecrits, 'the decision wrote fields').toContain('payload');
+    expect(ecrits.filter((k) => /fee/i.test(k)), 'no fee field on what the decision wrote').toEqual([]);
     await ecrit.dispose();
     live = live.filter((m) => m !== ecrit);
 

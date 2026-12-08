@@ -94,9 +94,10 @@ describe('the proposal shows the area; her place and voice come with « Accepter
     s.unmount();
   });
 
-  it('the door answers « indisponible » (502, the voice store slow or down): the Android player drops to its idle end — the same honest line, the retry, and the course goes on', async () => {
-    // Séra's door gives the player no sound (logistics-service/test/repere-audio-delai.e2e.test.ts
-    // proves the 502); the player itself is all the phone sees, and on Android a failed load ends idle.
+  it('the Android player drops to its idle end on a failed load: the same honest line, the retry, and the course goes on', async () => {
+    // The native player loads the note itself, so no walk can see the door's answer: the 502 when the
+    // voice store is slow or down is proven on the real Worker (logistics-service/test/repere-audio-delai.e2e.test.ts).
+    // What the phone sees is the player's own end, and on Android a failed load ends idle.
     __modeChargement('idle');
     const s = await signedIn([avecPin(freshCourse())]);
     await s.press('Accepter la course');

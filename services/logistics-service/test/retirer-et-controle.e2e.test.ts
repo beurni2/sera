@@ -218,4 +218,34 @@ describe('« Retirer » while the rider checks the goods: never a check left on 
     expect(await retrait).toEqual({ status: 409, json: { ok: false, reason: 'pickup_verified_not_sealed', orderIds: [A] } });
     expect((await tableau(b)).assignments.find((a) => a['assignmentId'] === assignmentId)).toMatchObject({ riderId: 'rider-boss', status: 'acknowledged' });
   }, 60_000);
+
+  it('« Reprendre » marks the course while « Retirer »\'s first answer travels: « Retirer » answers « ask again » and touches nothing; « Reprendre » keeps its mark and ends as it would alone', async () => {
+    const { b, f } = await reveille();
+    const { code, assignmentId } = f.answers as { code: string; assignmentId: string };
+    const premiere = b.versCustody.retenir(lectureDe(A, 1));
+    const retrait = ops(b, '/ops/order/retirer', { command_id: 'ret-rc3', orderId: A });
+    await premiere.arrivee();
+    // « Reprendre » reads custody, marks the course, and reads again under its mark: that answer is late.
+    const sousSaMarque = b.versCustody.retenir(lectureDe(A, 2));
+    const reprise = ops(b, '/ops/assignment/take-back', { command_id: 'rep-rc3', assignmentId, custodyNotBegun: true });
+    try {
+      await sousSaMarque.arrivee();
+
+      premiere.lacher();
+      expect(await retrait, '« Retirer » met another act\'s mark').toEqual({ status: 503, json: { ok: false, reason: 'custody_unverifiable' } });
+      expect((await tableau(b)).assignments.find((a) => a['assignmentId'] === assignmentId), 'the course is untouched').toMatchObject({ riderId: 'rider-boss', status: 'acknowledged' });
+      const avant = await ledger(b, A);
+      expect(await verifier(b, code, A, PICKUP, 'rc3'), '« Reprendre »\'s mark still holds').toEqual(NON_ACCEPTEE);
+      expect(await ledger(b, A), 'nothing written for it').toBe(avant);
+    } finally {
+      // Both held answers are let go and both acts awaited whatever happened above: nothing is left in flight.
+      premiere.lacher();
+      sousSaMarque.lacher();
+      await Promise.allSettled([retrait, reprise]);
+    }
+    const repris = await reprise;
+    expect(repris.status, JSON.stringify(repris.json)).toBe(200);
+    expect((repris.json['assignment'] as Json)['status']).toBe('taken_back_by_dispatch');
+    expect((await tableau(b)).assignments.find((a) => a['assignmentId'] === assignmentId), 'the book, asked: « Reprendre » took the course back').toBeUndefined();
+  }, 60_000);
 });

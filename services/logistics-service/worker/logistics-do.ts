@@ -4054,6 +4054,10 @@ export class LogisticsDO {
         return Response.json({ ok: false, reason: 'commande_payee_en_cours', orderIds: payees }, { status: 409 });
       }
       const surLaRoute = aRetirer.filter((orderId) => this.courseDe(orderId)?.status === 'acknowledged' && routeOuverte(orderId));
+      // Another act marked one of these courses while custody answered: its mark is its own, ask again.
+      if (courses.some((course) => this.reprisesEnCours.has(course.assignmentId))) {
+        return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+      }
       for (const course of courses) this.reprisesEnCours.add(course.assignmentId);
       try {
         if (lus.length > 0) {

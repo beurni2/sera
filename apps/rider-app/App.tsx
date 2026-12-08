@@ -2520,7 +2520,8 @@ export default function App() {
           label={t('sos.close')}
           onPress={() => {
             setCourseQuittee(null);
-            void forgetDerniereCourse(derniereCourseStore).catch(() => setPersistFailed(true));
+            // The phone keeps one course: with a new course live, that record is the new course's, and it stays.
+            if (dwellOrderId === null) void forgetDerniereCourse(derniereCourseStore).catch(() => setPersistFailed(true));
           }}
         />
       </FasoCard>

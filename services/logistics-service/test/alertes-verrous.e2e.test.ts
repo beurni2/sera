@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { CUSTODY_OPS, controleApresScelle, monde, ops, troisVerrous, verrouLu, type Monde } from './verrous-reels';
+import { CUSTODY_OPS, controleAnnule, controleApresScelle, monde, ops, troisVerrous, verrouLu, type Monde } from './verrous-reels';
 
 /**
  * ═══ A LOCK REACHES THE FOUNDER'S ALERTS — ONE ROW PER LOCK, AND AGAIN AFTER HIS UNLOCK ═══
@@ -119,5 +119,18 @@ describe('each lock reaches the founder\'s alerts — both real Workers', () => 
     // Custody's wires run at once on an act that arms one: give them the time a real alert takes above.
     await new Promise((r) => setTimeout(r, 3_000));
     expect(await lignesDe(w, X), 'nothing to tell the founder').toEqual([]);
+  }, TIMEOUT);
+
+  it('a stray check after the right one, then the founder cancels the check: the lock holds since the stray check, and its ONE row reaches his alerts', async () => {
+    w = await monde();
+    const { X } = await controleAnnule(w, 'av4');
+    expect((await verrouLu(w, X)).pickupCheck, 'the check is to pass again: locked').toBe(true);
+    const depuis = ((await custodyLit(w, X))['pickupCheck'] as Json)['since'] as string;
+    expect(Number.isFinite(Date.parse(depuis))).toBe(true);
+    expect(await attendreLignes(w, X, 1)).toEqual([
+      { id: `pickup_check_locked:${X}:${depuis}`, scenario: 'pickup_check_locked', orderId: X, since: depuis },
+    ]);
+    await new Promise((r) => setTimeout(r, 2_000));
+    expect(await lignesDe(w, X), 'one row').toHaveLength(1);
   }, TIMEOUT);
 });

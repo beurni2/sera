@@ -342,17 +342,19 @@ const ALERTES_PORTE_PAYEE: readonly (readonly [key: string, scenario: string])[]
 /**
  * A lock custody set after five wrong tries (founder's card « Lock it, you
  * unlock »): the founder is told on his alerts, as of a door payment refused.
- * One row per kind of lock, armed in the commit's one put only from a lock
- * event THIS act raised, and only while that lock still holds after it: a
- * replayed file re-derives its old lock events, and a stray check after the
- * seal strikes a lock over a step already done. A row already sent is armed
- * again by the next lock (after his unlock), as the impossible-custody row
- * is; a row still waiting keeps the lock it carries.
+ * One row per kind of lock, armed in the commit's one put whenever the act
+ * leaves that lock holding and no row was armed yet for the lock's instant:
+ * the act that set it, or a later one that made it hold again (the founder's
+ * cancel of a check that had passed, over five refusals). The row carries the
+ * lock event of that instant. A lock over a step already done does not hold,
+ * so a stray check after it tells nothing. A row already sent is armed again
+ * by the next lock (after his unlock), as the impossible-custody row is; a
+ * row still waiting keeps the lock it carries.
  */
-const ALERTES_VERROU: readonly (readonly [key: string, scenario: string, tient: (spine: CustodySpine) => boolean])[] = [
-  ['custody:alerte-verrou-controle-outbox:v1', 'pickup_check_locked', (spine) => spine.pickupCheckLock().locked],
-  ['custody:alerte-verrou-code-outbox:v1', 'drop_code_locked', (spine) => spine.dropCodeLock().locked],
-  ['custody:alerte-verrou-retour-outbox:v1', 'return_handover_locked', (spine) => spine.returnHandoverLock().locked],
+const ALERTES_VERROU: readonly (readonly [key: string, scenario: string, verrou: (spine: CustodySpine) => { locked: boolean; since: string | null }])[] = [
+  ['custody:alerte-verrou-controle-outbox:v1', 'pickup_check_locked', (spine) => spine.pickupCheckLock()],
+  ['custody:alerte-verrou-code-outbox:v1', 'drop_code_locked', (spine) => spine.dropCodeLock()],
+  ['custody:alerte-verrou-retour-outbox:v1', 'return_handover_locked', (spine) => spine.returnHandoverLock()],
 ];
 
 /**
@@ -1033,9 +1035,6 @@ export class CustodyDO {
   private passeEnCours = false;
   private log: LoggedCommand[] = [];
   private spine: CustodySpine | null = null;
-  /** How many of the spine's events were already there at the last load or
-   *  commit: the events past it are the ones the act being committed raised. */
-  private evenementsCommis = 0;
   /** Non-null once the rebuilt ledger stops matching the head this object
    *  recorded. Every custody route then refuses — a custody file that cannot
    *  vouch for its own history serves nothing. */
@@ -1281,7 +1280,6 @@ export class CustodyDO {
     const rows = await this.state.storage.list<LoggedCommand>({ prefix: LOG_PREFIX });
     this.log = [...rows.values()];
     this.spine = this.chain === null ? null : this.replay(this.chain, this.log);
-    this.evenementsCommis = this.spine?.allEvents().length ?? 0;
     await this.checkIntegrity();
     this.loaded = true;
   }
@@ -2492,12 +2490,13 @@ export class CustodyDO {
         armAlerte = true;
       }
     }
-    const raisedNow = this.spine?.allEvents().slice(this.evenementsCommis) ?? [];
-    for (const [key, scenario, tient] of ALERTES_VERROU) {
-      const verrou = raisedNow.find((e) => e.name === 'reconciliation.alert.v1' && e.payload['scenario'] === scenario);
-      if (verrou === undefined || this.spine === null || !tient(this.spine)) continue;
+    for (const [key, scenario, lu] of ALERTES_VERROU) {
+      const lock = this.spine === null ? null : lu(this.spine);
+      if (lock === null || !lock.locked) continue;
+      const verrou = this.spine!.allEvents().find((e) => e.name === 'reconciliation.alert.v1' && e.payload['scenario'] === scenario && e.envelope.serverTime === lock.since);
+      if (verrou === undefined) continue;
       const stored = await this.state.storage.get<AlerteOutbox>(key);
-      if (stored !== undefined && stored.status !== 'delivered') continue;
+      if (stored !== undefined && (stored.status !== 'delivered' || stored.body.envelope.serverTime === lock.since)) continue;
       puts[key] = { status: 'pending', attempts: 0, body: verrou } satisfies AlerteOutbox;
       armAlerte = true;
     }
@@ -2536,7 +2535,6 @@ export class CustodyDO {
     }
     await this.state.storage.put(puts);
     this.log = next;
-    this.evenementsCommis = this.spine?.allEvents().length ?? 0;
     if (armRefus || armRetour || armDrop || armLost || armAlerte) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
     if (prendReveil && veille !== undefined) await this.state.storage.setAlarm(veille.due).catch((e) => this.rearmeEchoue(e));
   }
@@ -2909,7 +2907,6 @@ export class CustodyDO {
         if (won instanceof Response) return won;
         this.chain = chain;
         this.spine = this.replay(chain, this.log);
-        this.evenementsCommis = this.spine.allEvents().length;
         /**
          * ONE WRITE, chain AND head. The head binds the chain (round-4 blocker),
          * so the chain must never exist without one — a chain row written alone

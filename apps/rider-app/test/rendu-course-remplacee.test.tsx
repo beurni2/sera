@@ -223,6 +223,34 @@ describe('a course taken back and replaced before the phone reads again', () => 
     s.unmount();
   });
 
+  it('replaced, « Fermer », the phone killed, then Séra takes the new course back before any seal: the relaunch still says « Séra a repris cette course. »', async () => {
+    const [premiere, seconde] = [course(5), course(6)];
+    const m = monde(premiere);
+    const { s } = await ouvrir(m);
+    await s.press('Oui', 2);
+
+    m.course = seconde;
+    await s.poll();
+    expect(s.shows(REPRISE), ecran(s)).toBe(true);
+    expect(s.shows('Vérifier le colis'), `the new course is on screen: ${ecran(s)}`).toBe(true);
+    await s.press('Fermer');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(s.shows(REPRISE), 'the card closed').toBe(false);
+
+    // The phone is killed with the new course live; Séra takes it back before any seal.
+    s.unmount();
+    m.course = null;
+    wire([logistics(m), custody(m)]);
+    const s2 = await mountRider();
+    await s2.type(CODE);
+    await s2.press('Entrer');
+    expect(s2.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
+    expect(s2.shows(REPRISE), `the new course's record outlived « Fermer »: ${ecran(s2)}`).toBe(true);
+    expect(s2.shows(AIDE), ecran(s2)).toBe(true);
+    expect(s2.canPress('Fermer'), ecran(s2)).toBe(true);
+    s2.unmount();
+  });
+
   it('control — a course this phone handed to the buyer, then a new course in the same read: no card, the new course', async () => {
     const [premiere, seconde] = [course(3), course(4)];
     const m = monde(premiere);

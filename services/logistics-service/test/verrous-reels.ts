@@ -357,6 +357,31 @@ export async function controleApresScelle(w: Monde, tag: string): Promise<{ X: s
   return { X };
 }
 
+/**
+ * One prepaid article: four wrong pickup checks, the right one, then one more
+ * wrong check — the fifth refusal, after the check passed, so no lock holds —
+ * then the founder cancels that check from his desk (« Le coursier ne revient
+ * pas »): the check is to pass again, and the five refusals lock it.
+ */
+export async function controleAnnule(w: Monde, tag: string): Promise<{ X: string }> {
+  const X = `ord-${tag}-x`;
+  const course = await courseConfiee(w, [X], `rider-${tag}`, tag, 'FULL_PREPAY');
+  for (let i = 1; i <= 4; i += 1) {
+    attendu(await riderCustody(w, '/rider/verification', course.code, {
+      orderId: X, command_id: `${tag}-p${i}`, presentedPickupCode: `FAUX-${i}`, evidenceBundleId: `ev-${tag}-p${i}`, dwellSec: 150, checkResults: ALL_PASS,
+    }), 409, `wrong check ${i} on ${X}`, { reason: 'pickup_code_refused' });
+  }
+  const a = await assignment(w, course.code);
+  attendu(await riderCustody(w, '/rider/verification', course.code, {
+    orderId: X, command_id: `${tag}-v`, presentedPickupCode: a['codeVerification'], evidenceBundleId: `ev-${tag}-v`, dwellSec: 150, checkResults: ALL_PASS,
+  }), 200, `verification ${X}`, { kind: 'accepted' });
+  attendu(await riderCustody(w, '/rider/verification', course.code, {
+    orderId: X, command_id: `${tag}-p5`, presentedPickupCode: 'FAUX-5', evidenceBundleId: `ev-${tag}-p5`, dwellSec: 150, checkResults: ALL_PASS,
+  }), 409, `a stray check after the right one on ${X}`);
+  attendu(await ops(w, '/ops/course/coursier-absent', { command_id: `${tag}-absent`, orderId: X }), 200, `the founder cancels the check on ${X}`, { status: 'annule' });
+  return { X };
+}
+
 export interface DeuxVerrousUneCourse {
   readonly assignmentId: string;
   readonly riderId: string;
