@@ -3,6 +3,31 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-08 · Batch 23 on Séra — canon 3.38.0, the never-carries list, a seal needs a check first, two more founder alerts, a removed rider's number kept from a new person, the logistics floor raised · lane S46 + coordinator · on the branch, NOT merged, NOT deployed
+
+**Founder.** « After the merge you can start the next batch, I will do the taps later » (2026-12-08 10:30 UTC) = build batch 23 once batch 22 was merged. His card « Yes, all of them » (11:13 UTC): the batch 23 words (the riders desk list, its refusal, the two alert lines, « 1 article »), and the rule-book sentence « When a release starts saving something new, its rollback floor goes up in that same release, to the first release that can read it. » His choice 10 of 2026-12-07: a short list on his riders desk, « this rider never carries for this supplier », that Séra refuses — never a phone-number match. Build only: nothing merges or deploys before his word on the batch report.
+
+**What changed (lane S46, integrated by the coordinator: `d50cf32` merged as `f5b8105`; the verifier's fixes `5104445` merged as `1e1b080`).**
+- *The never-carries list (logistics + custody).* The founder's pairs (a rider id and a supplier number, never a name or a phone) live in the logistics book, read and changed on `/ops/riders/exclusions` (only `riderId`, `supplierId`, `exclu`; anything else is refused as malformed; adding twice keeps the first time). « Confier » refuses such a course by name (409 `rider_excluded_for_supplier`), and custody refuses that rider's pickup check and seal by name. Logistics names the list to custody only when it applies (the course answer carries `fournisseurExclu` only when true, so older answers stay byte for byte). It reads the supplier number Boutik+ puts on the order's readiness; an order whose readiness names no supplier is outside the list. A rider who already holds a parcel keeps its task. The list reads only its own entries (`Object.hasOwn` at every read).
+- *A seal needs a check (custody).* A seal with no accepted check at the stall is refused before anything is written. Logistics reads a stall file with no check and no seal as never picked up.
+- *Two more founder alerts.* A door payment custody refused because it came from another account than expected (any non-empty sender name, never kept), and a cancel that reaches an order whose parcel a rider already sealed. Boutik+'s alerts card has their lines in batch 23 too.
+- *« Retirer un coursier »* writes the mark that keeps his number from a new person (batch 22 shipped its reader).
+- *A « prêt » that lands after the cancel* opens nothing (pinned by a test).
+- *Rider app.* One item reads « 1 article ».
+- *Rollback.* The logistics floor goes up from logistics-deploy 53 to 58 (`1c370e0`), the first release that reads the removed-rider mark, by the founder's floor rule; the pause lines for 53–57 are gone, and ROLLBACK.md states the rule. Custody's floor stays at custody-deploy 42. Release order: custody first, then logistics.
+
+**What changed (coordinator).** Canon pin to 3.38.0 (`b064725` at `040cd0c`), docs copied, frozen install clean, lock diff sha and version only; then moved to the canon's final 3.38.0 commit (`1f7c6ed` at `f7b7bea`: the shared phone-shape check, which Séra does not call, and rule-book wording, among it « a parcel he already carries stays with him » on the never-carries list), docs copied, frozen install clean, drift check OK, typecheck green. Séra's recorded answers for the list door, the assign refusal and rider registration are in the canon (`49aae02`), recorded from a green run of Séra's own suites.
+
+**Evidence.**
+- *Lane S46.* Each rule red first, then green, on the real custody and logistics Workers under Miniflare with the ledger and book asked. Logistics 951, custody 646, rider app 796, typechecks green. Load-bearing lines mutation-tested, each anchor matched once, red, restored.
+- *Verifier fixes.* The four new or changed test files 20/20, typecheck green; seven mutations (the list's own-entry reads at assign, verify and add, take-off, the three-field rule, the sender name) each red, anchors counted once, files restored.
+- *Rollback.* rollback tests 35/35 after the floor move.
+- *Board (coordinator, at `b064725`, CI=true, nothing cached).* Every gate green, each negative fixture failing as required; custody 64 files / 646, logistics 99 / 953, rider app 91 / 796, dispatch console 154 and the rest green; recorded answers green with the new doors. The console's browser tests could not launch the bundled browser on this machine; run again alone with the machine's browser path, 64/64.
+
+**Verifier.** One fresh-context pass on the lane (`f5b8105`): no blocker, one major, five minor, four notes; 17 re-runs green, 10 of 11 mutations red. Handled once, nothing re-inspected (the 2026-08-08 law): the major (the floor must rise with the release that writes the removed-rider mark) is the floor move and the ROLLBACK line; four minors are `5104445`. One minor, about when the new cancel-after-seal alert is raised, is left for batch 24 (the coordinator's private notes say why). The four notes (the order of two reads in « Confier », what the wrong-sender outbox row keeps, the alert's time, the points left untested) are recorded in the same notes. On whether the other records batch 23 starts saving (the never-carries list, custody's wrong-sender alert, the cancel-after-seal alert) also raise a floor, the founder chose « No, keep rollback possible » (card, 2026-12-08 15:18 UTC): the floors stay at logistics-deploy 58 and custody-deploy 42, and ROLLBACK.md lists what pauses after a rollback below batch 23.
+
+---
+
 ## 2026-12-08 · Batch 22 on Séra — DEPLOYED, MERGED, rider app published
 
 **Founder.** His card « Yes, release batch 22 » (2026-12-08 10:16 UTC): release batch 22 in the report's order, Séra first after the rule book. Each deploy waited for his approval in the `production` environment.
