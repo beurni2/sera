@@ -546,6 +546,12 @@
     "screenClass": "status"
   },
   {
+    "key": "offline.etape_non_gardee",
+    "fr": "Le téléphone n'a pas gardé l'étape de cette course. Gardez l'application ouverte.",
+    "register": "money",
+    "screenClass": "status"
+  },
+  {
     "key": "offline.toggle",
     "fr": "Basculer hors ligne (essai)",
     "register": "neutral",
@@ -1540,6 +1546,12 @@
     "fr": "Cinq mauvais codes ont été tapés. Gardez le colis et appelez Séra. Quand Séra débloque, retapez le code de la cliente.",
     "register": "money",
     "screenClass": "instruction"
+  },
+  {
+    "key": "delivery.commande_annulee",
+    "fr": "Cette commande est annulée. Ne remettez pas le colis. Gardez-le et appelez Séra.",
+    "register": "money",
+    "screenClass": "status"
   },
   {
     "key": "delivery.not_validated",

@@ -10,8 +10,8 @@ import { attendre, banc, coursier, courseAcceptee, gardien, livrerArticle, ops, 
  * Founder ruling 2026-12-01: « Articles already delivered or already going
  * home keep their road. » The lost-parcel door declares, article by article,
  * what the rider still holds. An article this book already settled on the
- * course (delivered, home, left at the stall) is refused by the door's own
- * reason before custody is asked anything — so a custody file put back to an
+ * course (delivered, home, left at the stall) is refused by its name, as the
+ * ruling says, before custody is asked anything — so a custody file put back to an
  * earlier moment (a restore) can never turn a delivered article into a lost
  * one. « Renvoyer au vendeur » already keeps settled articles out the same way.
  *
@@ -71,7 +71,7 @@ describe('a package with one article delivered, its custody file restored: « Co
 
     const avant = b.appels.length;
     expect(await ops(b, '/ops/colis/perdu', { command_id: 'pal-ab', orderId: A, montants: [{ orderId: A, amount: 4_000 }, { orderId: B, amount: 6_000 }] }))
-      .toEqual({ status: 400, json: { ok: false, reason: 'montants_incomplets' } });
+      .toEqual({ status: 409, json: { ok: false, reason: 'pas_chez_le_livreur', orderIds: [B] } });
     expect(b.appels.slice(avant).filter((a) => a.path === '/produce/custodian' || /perdu|lost/.test(a.path)), 'custody is asked nothing').toEqual([]);
     expect(await gardien(b, B), 'a delivered article is never declared lost').toBe(`courier:${R}`);
     expect(await gardien(b, A)).toBe(`courier:${R}`);

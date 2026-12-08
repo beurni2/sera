@@ -66,8 +66,8 @@ const isTaxonomyReason = (code: string): code is DeliveryFailureReason =>
   (REFUSAL_LADDER_POLICY_V1.escalatingReasons as readonly string[]).includes(code) ||
   (REFUSAL_LADDER_POLICY_V1.nonEscalatingReasons as readonly string[]).includes(code);
 
-function windowExpiry(at: string): string {
-  return new Date(Date.parse(at) + REFUSAL_LADDER_POLICY_V1.retryWindowMin * 60_000).toISOString();
+function windowExpiry(at: string, windowMin: number): string {
+  return new Date(Date.parse(at) + windowMin * 60_000).toISOString();
 }
 
 /**
@@ -80,6 +80,8 @@ export function openRetryWindow(args: {
   orderId: string;
   reasonCode: string;
   at: string;
+  /** The length the caller's file was opened under; the policy's when not named. */
+  windowMin?: number;
 }): LadderStep | LadderRefusal {
   if (!isTaxonomyReason(args.reasonCode)) {
     return { ok: false, reason: 'reason_not_in_taxonomy', detail: args.reasonCode };
@@ -91,7 +93,7 @@ export function openRetryWindow(args: {
     reasonCode: args.reasonCode,
     humanReasonRef: `reason.${args.reasonCode}`,
     faultClass: REFUSAL_LADDER_POLICY_V1.faultByReason[args.reasonCode],
-    attempt: { number: 1, at: args.at, windowExpiresAt: windowExpiry(args.at) },
+    attempt: { number: 1, at: args.at, windowExpiresAt: windowExpiry(args.at, args.windowMin ?? REFUSAL_LADDER_POLICY_V1.retryWindowMin) },
   });
   return { ok: true, outcome };
 }

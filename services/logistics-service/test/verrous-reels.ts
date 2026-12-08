@@ -337,6 +337,26 @@ export async function troisVerrous(w: Monde, tag: string): Promise<TroisVerrous>
   };
 }
 
+/**
+ * One prepaid article: four wrong pickup checks, the right one, the seal and
+ * the road to her door — then one more wrong check, the fifth refusal of the
+ * file. It strikes after the step it guards is done: no lock holds.
+ */
+export async function controleApresScelle(w: Monde, tag: string): Promise<{ X: string }> {
+  const X = `ord-${tag}-x`;
+  const course = await courseConfiee(w, [X], `rider-${tag}`, tag, 'FULL_PREPAY');
+  for (let i = 1; i <= 4; i += 1) {
+    attendu(await riderCustody(w, '/rider/verification', course.code, {
+      orderId: X, command_id: `${tag}-p${i}`, presentedPickupCode: `FAUX-${i}`, evidenceBundleId: `ev-${tag}-p${i}`, dwellSec: 150, checkResults: ALL_PASS,
+    }), 409, `wrong check ${i} on ${X}`, { reason: 'pickup_code_refused' });
+  }
+  await jusquaLaPorte(w, X, course.code, `${tag}x`);
+  attendu(await riderCustody(w, '/rider/verification', course.code, {
+    orderId: X, command_id: `${tag}-p5`, presentedPickupCode: 'FAUX-5', evidenceBundleId: `ev-${tag}-p5`, dwellSec: 150, checkResults: ALL_PASS,
+  }), 409, `a check after the seal on ${X}`);
+  return { X };
+}
+
 export interface DeuxVerrousUneCourse {
   readonly assignmentId: string;
   readonly riderId: string;

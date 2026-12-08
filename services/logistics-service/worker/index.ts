@@ -206,7 +206,7 @@ const ROUTES: ReadonlySet<string> = new Set([
   '/ops/flotte/moto/confier', '/ops/flotte/moto/entree', '/ops/order/retirer', '/ops/remise/debloquer', '/ops/reprogrammer', '/ops/restauration',
   '/ops/retour/decider', '/ops/rider-code/mint', '/ops/rider-code/reveal', '/ops/rider-code/revoke', '/ops/rider-codes',
   '/ops/riders', '/ops/riders/certify', '/ops/riders/exclusions', '/ops/riders/remove', '/ops/shift/exception', '/ops/shift/exceptions', '/ops/sos',
-  '/ops/sos/ack', '/ops/stockage', '/ops/task',
+  '/ops/sos/ack', '/ops/sos/fausse-alerte', '/ops/stockage', '/ops/task',
   '/produce/alerte', '/produce/course-livree', '/produce/course-retournee', '/produce/reprogrammation', '/produce/retour-ouvert',
   '/rider/ack-privacy', '/rider/assignment/ack', '/rider/assignment/decline', '/rider/moi', '/rider/repere-audio',
   '/rider/shift/end', '/rider/shift/start', '/rider/sos',
@@ -215,6 +215,53 @@ const ROUTES: ReadonlySet<string> = new Set([
 ]);
 
 const routeDe = (pathname: string): string => (ROUTES.has(pathname) ? pathname : 'unmatched');
+
+/**
+ * The two SOS doors read a BOUNDED body, before the object: the keyless one
+ * (anyone on the internet may knock) and the rider's, which reads its body
+ * before it knows the code is wrong. Boutik+'s offer service keeps the same
+ * rule (`lireBorne` and `CORPS_MAX`, copied rather than imported), as does
+ * custody's 64 KiB command bound: a declared length over the cap is refused
+ * at once, an undeclared one is counted as it streams and refused the byte
+ * it crosses. An SOS carries a few hundred bytes.
+ */
+const CORPS_MAX = 64 * 1024;
+
+async function lireBorne(request: Request, max: number): Promise<Uint8Array | null> {
+  const declared = Number(request.headers.get('Content-Length') ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > max) return null;
+  if (request.body === null) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+/** The same request, its body now the bytes read under the bound. */
+async function borne(request: Request): Promise<Request | null> {
+  const bytes = await lireBorne(request, CORPS_MAX);
+  if (bytes === null) return null;
+  const headers = new Headers(request.headers);
+  headers.delete('Content-Length');
+  return new Request(request.url, { method: request.method, headers, body: bytes });
+}
+const tropGros = (): Response => Response.json({ ok: false, reason: 'body_too_large' }, { status: 413 });
 /**
  * Every answer of this service but the liveness probe (GET /health) is
  * private: no cache — a browser's, a proxy's, the phone's own — may keep it.
@@ -372,7 +419,9 @@ async function repondre(request: Request, env: Env, resolu: { classe?: string; a
     // key, and the object answers it from the SOS book alone.
     if (url.pathname === '/sos/inconnu') {
       if (request.method !== 'POST') return withCors(Response.json({ ok: false, reason: 'not_found' }, { status: 404 }), request, env);
-      return withCors(await stub().fetch(request), request, env);
+      const bornee = await borne(request);
+      if (bornee === null) return withCors(tropGros(), request, env);
+      return withCors(await stub().fetch(bornee), request, env);
     }
 
     if (url.pathname.startsWith('/rider/')) {
@@ -381,6 +430,11 @@ async function repondre(request: Request, env: Env, resolu: { classe?: string; a
       // act stays outside it: a rider in danger is never told to wait.
       const sos = request.method === 'POST' && url.pathname === '/rider/sos';
       if (!sos && !(await admis(env.LIMITE_PORTE_LIVREUR, request))) return withCors(refusLimite(), request, env);
+      if (sos) {
+        const bornee = await borne(request);
+        if (bornee === null) return withCors(tropGros(), request, env);
+        return withCors(await stub().fetch(bornee), request, env);
+      }
       // Personal codes are resolved inside the DO (the hashes live there);
       // its refusal is the same uniform 401 this router speaks.
       return withCors(await stub().fetch(request), request, env);

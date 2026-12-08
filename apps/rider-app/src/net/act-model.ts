@@ -167,6 +167,8 @@ export function inspectionOutcome(answer: CustodyAnswer): ActOutcomeKeys {
     // A package's article: her final change of mind is already its one inspection.
     if (answer.reason === 'change_of_mind_recorded') return { title: 'inspect.deja_refus', tone: 'waiting' };
     if (answer.reason === 'return_in_progress') return { title: 'retour.deja_decide', tone: 'waiting' };
+    // Shop+ cancelled the order after the seal: no accord, no door payment, the parcel stays his.
+    if (answer.reason === 'order_cancelled') return { title: 'delivery.commande_annulee', tone: 'refused' };
     return REFUSED;
   }
   // Her own refusal (card B), recorded on her window: the window says what is next.
@@ -212,6 +214,8 @@ export function dropOutcome(answer: CustodyAnswer): ActOutcomeKeys {
     }
     // A return home is already decided: the road home takes the screen.
     if (answer.reason === 'return_in_progress') return { title: 'retour.deja_decide', tone: 'refused' };
+    // Shop+ cancelled the order after the seal: custody refuses the hand-over and nothing is written.
+    if (answer.reason === 'order_cancelled') return { title: 'delivery.commande_annulee', tone: 'refused' };
     return REFUSED;
   }
   if (answer.kind === 'recorded') return REFUSED;

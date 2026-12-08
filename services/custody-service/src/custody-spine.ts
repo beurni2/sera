@@ -109,6 +109,14 @@ export type SpineRefusal =
  */
 export type DoorRule = 1 | 2 | 3;
 
+/**
+ * The one retry window's length, in minutes, by the rule its refusal was
+ * judged by. The rule is stamped on the file, so a later change to the
+ * policy's `retryWindowMin` never moves a window an old file already opened
+ * (a replay would land on another ledger). Rules 1–3 all opened 15 minutes.
+ */
+const FENETRE_MIN_PAR_REGLE: Readonly<Record<DoorRule, number>> = { 1: 15, 2: 15, 3: 15 };
+
 /** Reasons that say she was not there; they open the window that her own refusal may replace. */
 const ABSENCE_REASONS: readonly string[] = ['honest_absence', 'unusable_location'];
 /** Reasons about the door payment itself — nothing of the kind is owed on a prepaid order. */
@@ -382,9 +390,12 @@ export class CustodySpine {
     return { kind: 'invalid' as const, reason: 'pickup_check_locked' as const };
   }
 
-  /** Locked = five refused checks since the last unlock. */
+  /** Locked = five refused checks since the last unlock, while the check is
+   *  still to pass. A file can hold five refusals and then the right code and
+   *  the seal (written before the doors refused while locked, or a stray check
+   *  after the seal): the step is done, and a lock on it would be false. */
   pickupCheckLock(): { locked: boolean; since: string | null } {
-    const locked = this.pickupCheckStrikes >= PICKUP_CHECK_STRIKES_TO_LOCK;
+    const locked = this.pickupCheckStrikes >= PICKUP_CHECK_STRIKES_TO_LOCK && !this.verificationAccepted && this.registeredSealId === null;
     return { locked, since: locked ? this.pickupLockedAt : null };
   }
 
@@ -1323,7 +1334,7 @@ export class CustodySpine {
     // refusal — to mint a fresh window, slide expiry, or swap the reason
     // before fault applies — refuses closed.
     if (this.ladderOutcome !== null) return { ok: false, reason: 'ladder_already_open' };
-    const step = openRetryWindow({ taskId: this.chain.task_id, orderId: this.chain.order_id, reasonCode, at });
+    const step = openRetryWindow({ taskId: this.chain.task_id, orderId: this.chain.order_id, reasonCode, at, windowMin: FENETRE_MIN_PAR_REGLE[rule] });
     if (!step.ok) return step;
     this.ladderOutcome = step.outcome;
     this.ledger.append({
@@ -1570,6 +1581,37 @@ export class CustodySpine {
     );
   }
 
+  /**
+   * Founder choice 4 — the parcel of an order Shop+ cancelled after the seal
+   * goes home on the founder's word. The return opens here, as a door return
+   * opens, but with no refusal: no ladder outcome, no `delivery.refused.v1`,
+   * no fee — the cancel already settled the money on Shop+'s side. Custody
+   * still moves only on the two-key handover at the stall. Refused by the
+   * road's standing names when the parcel is not the rider's to send home.
+   */
+  openCancelledOrderReturn(at: string):
+    | { ok: true; events: readonly PlatformEvent[] }
+    | { ok: false; reason: SpineRefusal } {
+    if (this.lostDeclared) return { ok: false, reason: 'colis_declare_perdu' };
+    if (this.eligibilityEmittedForOrder.has(this.chain.order_id)) return { ok: false, reason: 'order_already_delivered' };
+    if (!this.custodyWithCourier) return { ok: false, reason: 'custody_not_with_courier' };
+    if (this.validRejection !== null || this.returnFlow !== null) return { ok: false, reason: 'return_in_progress' };
+    this.ledger.append({
+      packageId: this.chain.package_id,
+      kind: 'validation_decision',
+      payload: { result: 'cancelled_order_return_opened' },
+      at,
+    });
+    // No return seal: the parcel was never opened at her door, its custody seal stands.
+    this.returnFlow = { state: 'opened', returnSealId: '' };
+    const returnRequested = this.emit('return.logistics_requested.v1', `return-open-${this.chain.order_id}`, {
+      order_id: this.chain.order_id,
+      task_id: this.chain.task_id,
+      package_id: this.chain.package_id,
+    }, at);
+    return { ok: true, events: [returnRequested] };
+  }
+
   /** Arm the SE6.2 two-key handover secrets (single-use, hashed at rest). */
   armReturnKeys(sellerAcceptanceSecret: string, riderConfirmationSecret: string):
     | { ok: true }
@@ -1631,9 +1673,11 @@ export class CustodySpine {
     return { ok: true, event };
   }
 
-  /** Locked = five wrong keys at the handover since the last unlock. */
+  /** Locked = five wrong keys at the handover since the last unlock, while
+   *  the parcel is still to be handed back: once handed back, there is
+   *  nothing left to lock. */
   returnHandoverLock(): { locked: boolean; since: string | null } {
-    const locked = this.returnKeyStrikes >= RETURN_KEY_STRIKES_TO_LOCK;
+    const locked = this.returnKeyStrikes >= RETURN_KEY_STRIKES_TO_LOCK && this.returnFlow?.state !== 'closed';
     return { locked, since: locked ? this.returnLockedAt : null };
   }
 

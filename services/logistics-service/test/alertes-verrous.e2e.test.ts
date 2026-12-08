@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { CUSTODY_OPS, monde, ops, troisVerrous, type Monde } from './verrous-reels';
+import { CUSTODY_OPS, controleApresScelle, monde, ops, troisVerrous, verrouLu, type Monde } from './verrous-reels';
 
 /**
  * ═══ A LOCK REACHES THE FOUNDER'S ALERTS — ONE ROW PER LOCK, AND AGAIN AFTER HIS UNLOCK ═══
@@ -110,5 +110,14 @@ describe('each lock reaches the founder\'s alerts — both real Workers', () => 
     ]);
     expect((await ops(w, '/ops/alertes/ack', { id: premiere!['id'], by: 'fondateur' })).json, 'the first stays as he left it')
       .toMatchObject({ ok: true, duplicate: true, alerte: { id: premiere!['id'], acknowledgedBy: 'fondateur' } });
+  }, TIMEOUT);
+
+  it('a stray check after the seal is a fifth refusal over a step already done: no lock holds, no row is raised', async () => {
+    w = await monde();
+    const { X } = await controleApresScelle(w, 'av3');
+    expect((await verrouLu(w, X)).pickupCheck, 'the check passed: not locked').toBe(false);
+    // Custody's wires run at once on an act that arms one: give them the time a real alert takes above.
+    await new Promise((r) => setTimeout(r, 3_000));
+    expect(await lignesDe(w, X), 'nothing to tell the founder').toEqual([]);
   }, TIMEOUT);
 });

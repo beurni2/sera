@@ -397,19 +397,27 @@ describe('« Retirer » keeps a course whose parcel custody places with its ride
 
   it('a package both sealed and both cancelled: « Retirer le colis » names both; once she has one, it names only the one he still holds', async () => {
     const { logistics, custody, hold } = both();
+    // A bag both sealed and both cancelled in his hands: both are named.
+    const X = 'ord-rscelle-px';
+    const Y = 'ord-rscelle-py';
+    const sac = await confie(logistics, [X, Y], 'rider-rscelle-x', 'rx');
+    await alEtal(custody, logistics, [X, Y], [], sac.code, 'rx');
+    for (const o of [X, Y]) await annule(logistics, o, sac.colis);
+    const session = await moi(logistics, sac.code);
+    expect(await ops(logistics, '/ops/order/retirer', { command_id: 'rp-ret-1', orderId: X, colisEntier: true }))
+      .toEqual({ status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [X, Y] } });
+    expect(await moi(logistics, sac.code)).toEqual(session);
+
+    // Another bag: she takes A before Shop+'s cancellation of it reaches Séra (a
+    // cancel that lands first is refused at her door: commande-annulee-porte),
+    // then both are cancelled: only the one he still holds is named.
     const A = 'ord-rscelle-pa';
     const B = 'ord-rscelle-pb';
     const { code, colis } = await confie(logistics, [A, B], 'rider-rscelle-p', 'rp');
     const { drop } = await alEtal(custody, logistics, [A, B], [], code, 'rp');
-    for (const o of [A, B]) await annule(logistics, o, colis);
-
-    const session = await moi(logistics, code);
-    expect(await ops(logistics, '/ops/order/retirer', { command_id: 'rp-ret-1', orderId: A, colisEntier: true }))
-      .toEqual({ status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [A, B] } });
-    expect(await moi(logistics, code)).toEqual(session);
-
     await remise(hold, custody, code, A, drop, 'rp');
     expect((await registre(custody, A)).custodian).toBe('customer');
+    for (const o of [A, B]) await annule(logistics, o, colis);
     expect(await ops(logistics, '/ops/order/retirer', { command_id: 'rp-ret-2', orderId: B, colisEntier: true }))
       .toEqual({ status: 409, json: { ok: false, reason: 'custody_begun', orderIds: [B] } });
     expect(etats(await moi(logistics, code))).toEqual(['livree', 'en_cours']);

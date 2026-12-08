@@ -40,8 +40,26 @@ Each service has a **floor**: the oldest release that reads everything the servi
   - Custody's alert about a door payment from the wrong sender is refused as unreadable; custody keeps it and sends it again on its own wait, so it lands once logistics moves forward. Nothing is lost.
   - An order Shop+ cancels after its parcel was sealed no longer adds a line to the founder's alerts. A line already there stays and can be closed as usual.
   - « Retirer un coursier » no longer marks his number as used; a number already marked stays refused. Until Séra moves forward again, do not register a new rider under the number of one you removed.
+- `custody-service` on any release before batch 24: what batch 24 added waits:
+  - When five wrong tries lock the check at the stall, the buyer's code or the two return keys, the founder is no longer told on his alerts. The lock still holds, and he unlocks it as before. A lock alert already waiting stays stored, untouched, and is sent once custody moves forward.
+  - At the door, an order Shop+ cancelled after its parcel was sealed is no longer refused: the rider could hand it over, and a pay-at-door order could ask her payment. Until Séra moves forward again, when Shop+ cancels an order whose parcel is sealed, call the rider and tell him to keep the parcel.
+  - The board can again show the check at the stall, or the return keys, as locked after that step was already done (the parcel taken, or handed back). The parcel is not affected.
+  - When Boutik+ sends a stall code again, custody can again say the code was used after a check that was refused without using it.
+- `logistics-service` on any release before batch 24: what batch 24 added waits:
+  - An SOS with no name is no longer counted per address (three open at most); the twenty in all still holds. The counts already stored stay untouched. The two SOS doors no longer refuse a message over 64 KiB.
+  - « Fausse alerte » answers « not found ». An alert already marked shows as answered; its mark stays stored, untouched. The SOS list shows every alert again, answered ones included.
+  - The buyer's voice note: the 30-second wait on the voice store and its « indisponible » answer are gone. The rider's phone says « écoute impossible » after its own ten seconds, as before.
+  - The board no longer lists a parcel a rider holds with no course (« colis sans course »).
+  - Custody's three lock alerts are refused as unreadable; custody keeps them and sends them again, so they land once logistics moves forward. Nothing is lost.
+  - Logistics no longer tells custody that an order is cancelled at the door, so custody refuses no hand-over: take the same care as for custody above.
+  - An order Shop+ cancels while no course carries it, but whose parcel was already sealed, no longer adds a line to the founder's alerts.
+  - « Retirer » reads custody once, before it marks the course, as before. What it moved out of the hot book into the order's own stored record stays there, untouched; the older release gives the same answers without it.
+  - Declaring a parcel lost asks custody again about an article this course already settled; custody's answer decides, as before.
+  - When Shop+ cancels the first article of a bag that is waiting, the rest of the bag stays off « à préparer ». A task already ended this way stays ended, and its bag shows.
 
 **Batch 23 ships custody first, then logistics.** Custody already reads the « on the list » answer logistics adds, and treats it as « not on the list » while logistics has not moved; and the one alert the older logistics cannot read waits at custody, sent again until logistics reads it.
+
+**Batch 24 ships custody first, then logistics**, as batch 23 did. Until logistics moves, custody's three lock alerts wait at custody and are sent again until logistics reads them, and custody refuses no hand-over, because the older logistics never says an order is cancelled. Custody batch 24 also reads a new kind of entry in a parcel's file — the founder sending home the parcel of a cancelled order — that nothing writes yet; batch 25 writes it, and its floor is decided with batch 25.
 
 **The reader comes first.** A change to what a service stores always ships in two releases: first a release that can read the new record, then the release that writes it. So the release before a writer can always read what the writer stored. When a release starts saving something new, its floor goes up in that same release, to the first release that can read it; raising a floor is the founder's decision, and he makes it with that release.
 

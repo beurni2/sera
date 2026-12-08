@@ -72,8 +72,9 @@ async function opsPost(mf: Miniflare, path: string, body: unknown): Promise<{ st
   return { status: res.status, json: (await res.json()) as Json };
 }
 
+/** The whole book: an answered alert leaves the default read (see sos-historique). */
 async function tableau(mf: Miniflare): Promise<Json[]> {
-  const res = await mf.dispatchFetch('http://logistics/ops/sos', { headers: { Authorization: `Bearer ${OPS}` } });
+  const res = await mf.dispatchFetch('http://logistics/ops/sos?tout=1', { headers: { Authorization: `Bearer ${OPS}` } });
   expect(res.status).toBe(200);
   return ((await res.json()) as { incidents: Json[] }).incidents;
 }

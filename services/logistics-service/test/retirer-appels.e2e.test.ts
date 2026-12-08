@@ -10,8 +10,9 @@ import { attendre, banc, CUSTODY_OPS, courseAcceptee, coursier, intake, ops, T, 
  * articles made a hundred reads, past what one request may make on the
  * platform, so the founder's press died half-way.
  *
- *   · a paid package whose road is still open is refused at once, by name,
- *     with no read of custody at all — the answer does not depend on one;
+ *   · a paid package whose road is still open is refused by name after one
+ *     read per article — the read that first refuses goods checked and not
+ *     sealed, as « Retirer » always answered them;
  *   · a package that may leave asks custody at most three times per article
  *     (its first read, its read under the mark, its holder after it leaves):
  *     thirty for ten.
@@ -45,13 +46,13 @@ async function colisDeDix(b: Banc, tag: string): Promise<{ ids: string[]; assign
 }
 
 describe('« Retirer le colis » on a package of ten — both real Workers', () => {
-  it('paid, its road open: refused by name with no read of custody', async () => {
+  it('paid, its road open: refused by name, with at most one read of custody per article', async () => {
     b = banc();
     const { ids, assignmentId } = await colisDeDix(b, 'rap');
     const avant = b.appels.length;
     const r = await ops(b, '/ops/order/retirer', { command_id: 'rap-ret', orderId: ids[0], colisEntier: true });
     expect(r).toEqual({ status: 409, json: { ok: false, reason: 'commande_payee_en_cours', orderIds: ids } });
-    expect(lectures(b, avant), 'custody reads for a refusal that needs none').toBe(0);
+    expect(lectures(b, avant), 'custody reads for a paid package of ten').toBeLessThanOrEqual(10);
     const board = (await ops(b, '/ops/board')).json['board'] as { assignments: Record<string, unknown>[] };
     expect(board.assignments.some((a) => a['assignmentId'] === assignmentId), 'the course is untouched').toBe(true);
   }, 240_000);

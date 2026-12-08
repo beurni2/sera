@@ -328,6 +328,18 @@ export class ReadyQueue {
     return { tasks, commandIds };
   }
 
+  /**
+   * A RETIRED order's admitting command ids leave for its cold record, as a
+   * closed order's do above (`admittedBy`: its tasks' ids, read before the
+   * purge forgot them). An id that also admitted a task still held here stays.
+   */
+  prendreCommandes(admittedBy: readonly string[]): string[] {
+    const held = new Set([...this.tasks.values()].map((q) => q.admittedByCommandId));
+    const commandIds = [...new Set(admittedBy)].filter((id) => !held.has(id) && this.processedCommandIds.has(id));
+    for (const id of commandIds) this.processedCommandIds.delete(id);
+    return commandIds;
+  }
+
   /** SE-LIVE-1 — durable composition, ADDITIVE ONLY: the LogisticsDO persists
    * this store as a plain snapshot and rebuilds it on wake. The snapshot is
    * the WHOLE truth of this store; no admission behavior changes. */

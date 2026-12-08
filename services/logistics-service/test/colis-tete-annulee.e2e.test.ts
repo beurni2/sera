@@ -117,6 +117,11 @@ describe('the first article of a waiting package is cancelled — both real Work
     const archivees = tachesArchivees(b.dir);
     expect(archivees.has(T1), 'the first task is not lost').toBe(true);
     expect(archivees.has(T2), 'the second task is not lost').toBe(true);
+    const fiches = stockes(b.dir, 'course:v1:');
+    const [dossier] = [...new Set(archivees.values())];
+    expect(new Set(archivees.values()).size, 'both tasks in one record').toBe(1);
+    const autre = [A, B].find((o) => o !== dossier)!;
+    expect(fiches.get(`course:v1:${autre}`), 'the other article points at that record and keeps its own cancel').toMatchObject({ tete: dossier, funding: { status: 'cancelled' } });
     const queue = stockes(b.dir, 'snap:queue:v1').get('snap:queue:v1') as { tasks: [string, Json][] };
     expect(queue.tasks.map(([id]) => id).filter((id) => id === T1 || id === T2), 'neither is kept hot').toEqual([]);
   }, 240_000);

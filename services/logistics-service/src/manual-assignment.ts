@@ -604,6 +604,19 @@ export class AssignmentBook {
     return { assignments, commands };
   }
 
+  /**
+   * A RETIRED order's dedupe entries leave the book for its cold record, as a
+   * closed order's leave with it above: they name only its assignments, which
+   * « Retirer » already forgot, and `assign()`'s replay law re-evaluates once a
+   * remembered assignment is gone — so nothing answers differently without them.
+   */
+  prendreCommandes(assignmentIds: readonly string[]): [string, AssignOutcome][] {
+    const ids = new Set(assignmentIds);
+    const commands = [...this.appliedCommandIds.entries()].filter(([, outcome]) => outcome.ok && ids.has(outcome.assignment.assignmentId));
+    for (const [commandId] of commands) this.appliedCommandIds.delete(commandId);
+    return commands;
+  }
+
   /** SE-LIVE-1 — durable composition, ADDITIVE ONLY: full-store snapshot for
    * the LogisticsDO (AssignOutcome carries only JSON-plain data, including
    * the canonical event). No assignment rule above changes. */

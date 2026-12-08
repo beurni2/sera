@@ -181,7 +181,9 @@ describe('a cancelled order whose task still waits', () => {
     const P2 = 'ord-attente-colis-2';
     const taskId = await commande(b, [P1, P2], 'att6');
     await annuler(b, P1);
-    expect(((await tableau(b))['queued'] as Json[]).map((q) => q['taskId']), 'still waiting for its paid order').toEqual([taskId]);
+    // The cancelled first article's task can never be given: it no longer waits, and the paid article waits on « à préparer » as its own line.
+    expect(((await tableau(b))['queued'] as Json[]).map((q) => q['taskId']), 'the cancelled first article\'s task no longer waits').not.toContain(taskId);
+    expect(((await ops(b, '/ops/a-preparer')).json['attente'] as Json[]).map((l) => l['orderId']), 'still waiting for its paid order').toEqual([P2]);
     await annuler(b, P2);
     await finie(b, P1, taskId);
     expect(JSON.stringify(await tableau(b)).includes(P2)).toBe(false);

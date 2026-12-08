@@ -17,6 +17,14 @@ import {
 } from '../src/net/act-model';
 import type { CustodyAnswer } from '../src/net/custody-acts';
 
+/** Where an anchor stands in the text it slices — asserted present, so no slice
+ *  can go empty or run to the end of the file when the app's text moves. */
+function ancre(dans: string, texte: string, depuis?: number): number {
+  const i = depuis === undefined ? dans.indexOf(texte) : dans.indexOf(texte, depuis);
+  expect(i, `anchor missing: ${texte}`).toBeGreaterThan(-1);
+  return i;
+}
+
 /**
  * VRAI-ROUTE-RIDER (founder rulings 2026-08-10) — the road is real.
  *
@@ -47,8 +55,8 @@ const answered = (answer: CustodyAnswer): ActPhase => ({ kind: 'answered', answe
 describe('VRAI-ROUTE — the held-package arm runs seal -> En route -> arrivé -> code', () => {
   // The whole wired held-package arm, between its two gates.
   const held = app.slice(
-    app.indexOf('packageIsHeld(sealPhase, remembered) ?'),
-    app.indexOf('sealScreenIsDue(verifyPhase, remembered) ?'),
+    ancre(app, 'packageIsHeld(sealPhase, remembered) ?'),
+    ancre(app, 'sealScreenIsDue(verifyPhase, remembered) ?'),
   );
   const at = (marker: string): number => {
     const i = held.indexOf(marker);
@@ -105,16 +113,16 @@ describe('VRAI-ROUTE — the held-package arm runs seal -> En route -> arrivé -
    */
   it('the arrival screen does NOT repeat the landmark — the course-wide card carries it', () => {
     const arrivalScreen = held.slice(
-      held.indexOf('!roadArrived(arrivePhase, remembered) ? ('),
-      held.indexOf('!evidenceIsHeld(evidencePhase) ? ('),
+      ancre(held, '!roadArrived(arrivePhase, remembered) ? ('),
+      ancre(held, '!evidenceIsHeld(evidencePhase) ? ('),
     );
     expect(arrivalScreen, 'a second card for the same place').not.toContain('lines={assignmentLines}');
     // …and the one that does carry it stands above the whole road, outside
     // every rung (so no rung can be reached without the destination on
     // screen) — which is why it is sliced from `app`, before `held` begins.
     const courseWide = app.slice(
-      app.indexOf('liveAssignment !== null ? ('),
-      app.indexOf('packageIsHeld(sealPhase, remembered) ?'),
+      ancre(app, 'liveAssignment !== null ? ('),
+      ancre(app, 'packageIsHeld(sealPhase, remembered) ?'),
     );
     expect(courseWide).toContain('lines={assignmentLines}');
     expect(courseWide).toContain("t('assignment.no_landmark')");
@@ -145,13 +153,13 @@ describe('VRAI-ROUTE — the held-package arm runs seal -> En route -> arrivé -
   });
 
   it('the remember effect writes the road rungs from the LEDGER answers only', () => {
-    const remember = app.slice(app.indexOf('const stage: ActStage | null'), app.indexOf("}).catch(() => setPersistFailed(true));"));
+    const remember = app.slice(ancre(app, 'const stage: ActStage | null'), ancre(app, "garderEtape('etape', () => rememberAct(actMemoryStore, { orderId, assignmentId, stage }));"));
     expect(remember).toContain("arriveDone(arrivePhase)");
     expect(remember).toContain("departDone(departPhase)");
     // the highest rung wins — arrival is checked before departure, departure
     // before the seal.
-    expect(remember.indexOf('arriveDone')).toBeLessThan(remember.indexOf('departDone'));
-    expect(remember.indexOf('departDone')).toBeLessThan(remember.indexOf('holdsPackage'));
+    expect(ancre(remember, 'arriveDone')).toBeLessThan(ancre(remember, 'departDone'));
+    expect(ancre(remember, 'departDone')).toBeLessThan(ancre(remember, 'holdsPackage'));
   });
 });
 
