@@ -113,10 +113,11 @@ const refus = (mf: Miniflare, O: string, cmd: string, reasonCode: string): Promi
 const delai = (mf: Miniflare, O: string, cmd: string): Promise<Answer> => objet(mf, '/door/expire', { orderId: O, command_id: cmd, at: new Date(Date.now() + 16 * 60_000).toISOString() });
 const retourOuvert = (mf: Miniflare, O: string, cmd: string): Promise<Answer> => rider(mf, '/return/open', { orderId: O, command_id: cmd, returnSealId: `RETSEAL-${O}` });
 const remise = (mf: Miniflare, O: string, cmd: string): Promise<Answer> => rider(mf, '/delivery/drop', { orderId: O, command_id: cmd, dropCode: `DROP-${O}` });
-/** Shop+ forwards the provider's word on her door payment; `serverTime` is the provider's own instant of it. */
-function paye(mf: Miniflare, O: string, attempt: number, opts: { status?: string; serverTime?: string } = {}): Promise<Answer> {
+/** Shop+ forwards the provider's word on her door payment; `serverTime` is the provider's own instant of it.
+ *  `heardAt` sends it to the object itself, heard at that instant, as the window's end is sent (`delai`). */
+function paye(mf: Miniflare, O: string, attempt: number, opts: { status?: string; serverTime?: string; heardAt?: string } = {}): Promise<Answer> {
   const evt = `evt-${O}`;
-  return call(mf, 'POST', '/produce-shop/door-signal', SHOP_ARM_KEY, {
+  const body = {
     orderId: O,
     command_id: `door-signal-${evt}-a${attempt}`,
     event: {
@@ -124,7 +125,8 @@ function paye(mf: Miniflare, O: string, attempt: number, opts: { status?: string
       envelope: { command_id: evt, correlation_id: `corr-${O}`, aggregateVersion: 1, actor: 'shop:commerce-core', serverTime: opts.serverTime ?? T, version: '1' },
       payload: { provider: 'sandbox-provider', payment_attempt_id: `payatt-${evt}`, collectRef: `collect-${O}`, amount: 11_500, fee: 0, status: opts.status ?? 'captured', order_id: O, redelivery: 0 },
     },
-  });
+  };
+  return opts.heardAt === undefined ? call(mf, 'POST', '/produce-shop/door-signal', SHOP_ARM_KEY, body) : objet(mf, '/door-signal', { ...body, at: opts.heardAt });
 }
 
 /** Opened, both machine codes armed, checked and sealed, on the road, arrived, evidence landed. */
@@ -182,6 +184,7 @@ const ROADS: Road[] = [
     },
   },
   {
+    // Rule 3: the provider's instant of her payment after her window's end, heard after it: the return the end decided opens.
     name: 'paye-apres-la-fin-retour-ouvert',
     orderId: 'ord-r42-fin',
     play: async (mf, O) => {
@@ -189,8 +192,10 @@ const ROADS: Road[] = [
       const oui = await accord(mf, O);
       const argent = await refus(mf, O, 'r-1', 'insufficient_balance');
       const fin = await delai(mf, O, 'x-1');
-      const paiement = await paye(mf, O, 1);
+      const apresLaFin = new Date(Date.now() + 16 * 60_000).toISOString();
+      const paiement = await paye(mf, O, 1, { serverTime: apresLaFin, heardAt: apresLaFin });
       const retour = await retourOuvert(mf, O, 'ro-1');
+      must(paiement.json['reason'] === 'door_signal_course_settled' && retour.json['kind'] === 'return_opened', `${O}: the road paid inside the window: ${JSON.stringify({ paiement, retour })}`);
       return { oui, argent, fin, paiement, retour };
     },
   },
