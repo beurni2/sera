@@ -300,6 +300,40 @@ describe('a file release 6642ea3 wrote, a payment the provider did not say was f
   }, 60_000);
 });
 
+describe('a file release 6642ea3 wrote, her payment uncounted after her accord, then a money window opened here', () => {
+  it('the window\'s end is refused by name while her payment waits for her accord: nothing written to the ledger or the log, the parcel stays with the rider', async () => {
+    const f = fixture('paiement-avant-accord');
+    expect(createHash('sha256').update(JSON.stringify(f.rows)).digest('hex'), 'the rows as the base release wrote them').toBe('81b375449c2f9369e1d5b6cec2711e3375e810e744153f639108b7a19e4a6d88');
+    const { mf, dir } = await reveille(f);
+    const O = f.orderId;
+    // Her accord is on the file, so on this release her money reason opens
+    // a window — while the payment that release refused « not awaited »
+    // still waits to be counted by her accord.
+    expect((await refus(mf, O, 'r-argent', 'insufficient_balance')).json).toMatchObject({ ok: true, kind: 'window_opened' });
+    const registre = async (): Promise<Json> => (await call(mf, 'GET', `/ops/ledger?orderId=${O}`, OPS)).json;
+    const evenementsDe = async (): Promise<unknown> => (await call(mf, 'GET', `/ops/events?orderId=${O}`, OPS)).json['events'];
+    const avant = await registre();
+    const evenementsAvant = await evenementsDe();
+    expect(avant['currentCustodian']).toBe(`courier:${RIDER}`);
+
+    // The window's end, past its fifteen minutes: refused by name, each time.
+    for (const id of ['x-1', 'x-2']) {
+      const fin = await delai(mf, O, id);
+      expect({ status: fin.status, json: fin.json }, id).toEqual({ status: 409, json: { ok: false, reason: 'door_payment_awaits_accord' } });
+    }
+    expect(await registre(), 'nothing written to the ledger').toEqual(avant);
+    expect(await evenementsDe(), 'nothing raised').toEqual(evenementsAvant);
+    expect((await registre())['currentCustodian'], 'the parcel stays with the rider').toBe(`courier:${RIDER}`);
+    expect((await call(mf, 'GET', `/ops/ledger/verify?orderId=${O}`, OPS)).json).toEqual({ ok: true, valid: true, headMatches: true });
+
+    await mf.dispose();
+    const ecrits = f.rows
+      .filter(([k]) => texte(k).startsWith('custody:cmd:'))
+      .map(([, v]) => String((deserialize(Buffer.from(v, 'base64')) as { cmd: Json }).cmd['command_id']));
+    expect(actes(dir).map((c) => String(c['command_id'])).sort(), 'nothing written to the log but her refusal').toEqual([...ecrits, 'r-argent'].sort());
+  }, 60_000);
+});
+
 /** Every act the object logged in `dir`, as stored. */
 function actes(dir: string): Json[] {
   const out: Json[] = [];
