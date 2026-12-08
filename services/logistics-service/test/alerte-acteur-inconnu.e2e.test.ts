@@ -167,6 +167,13 @@ describe('a door payment from a sender Séra does not know reaches the founder o
       expect(await produce(JSON.parse(JSON.stringify(body))), nom).toEqual({ status: 400, json: { ok: false, reason: 'malformed' } });
     }
     expect(await lignes(logistics, P), 'an unreadable body stores nothing').toEqual([]);
+
+    // The sender is whatever the refused signal claimed: a long name still reaches him, and is still not kept.
+    const L = 'ord-acteur-inconnu-long';
+    const long = 'x'.repeat(300);
+    expect(await produce(alerte(L, { actor: long })), 'a sender name of 300 characters').toEqual({ status: 200, json: { ok: true, duplicate: false } });
+    expect(await lignes(logistics, L)).toEqual([{ id: `${SCENARIO}:${L}`, scenario: SCENARIO, orderId: L, since: T }]);
+    expect(JSON.stringify(stockes(dir, `alerte:v1:${SCENARIO}:`).get(`alerte:v1:${SCENARIO}:${L}`)), 'the long name is not kept').not.toContain(long);
   }, 60_000);
 
   it('seam — custody refuses the signal and records its alert; refused by the older logistics, the alert is sent again on its own and lands once logistics reads it: one line on his read', async () => {
