@@ -3,6 +3,38 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-08 · Batch 22 on Séra — canon 3.37.0, a shared rider phone starts fresh, the phone's copies leave, the rider book's rewind heals, door rule 3 written, one cancelled article of a ready bag, her accord before a money reason, a written rollback floor · lane S45 + coordinator · on the branch, NOT merged, NOT deployed
+
+**Founder.** « go » to build batch 22 (2026-12-08 01:01 UTC). His cards (02:57 UTC): « Yes, raise all four » (the custody floor raised to custody-deploy 42; logistics stays at 53) and « Yes, all of them » (the new words, the rider's among them). Build only: nothing merges or deploys before his word on the batch report.
+
+**What changed (lane S45, integrated by the coordinator: `3ff9adc`, then six follow-ups to `1d430a4`).**
+- *One phone, two riders (rider app).* When another rider signs in, the first rider's course card, waiting messages and seal state do not act or show under the second; an SOS is sent only under the rider who raised it. The whole phone is never wiped.
+- *The phone's copies.* The full-size and resized photos of a faulty parcel are deleted from the phone's files once sent or once the course is over, on every road. After a stall refusal and the buyer's refund, her place leaves the rider's phone with no act by the founder. An answered SOS with no rider name stops keeping the phone's id.
+- *A removed rider id (logistics).* The roster reads a removal mark, so a new person registered under an old id never takes over its records. This release reads the mark only; the writer comes in a later release (the reader first).
+- *The rider book's rewind (logistics + custody).* After one rewind, a parcel sealed after the bookmark comes back to its rider's day sheet and to « Colis perdu », and a course that ended after the bookmark ends again. No book row is deleted or cut. The heal asks custody within the board's existing budget, so a busy day takes several board opens (RESTAURATION.md says so).
+- *Door rule 3 written (custody).* Every door act now writes rule 3, whose reader shipped in custody-deploy 42: a door payment the provider dates before her window ended counts as in time; if the parcel has not left, its decided return is undone; on a pay-at-door order card B means what it means on a prepaid one.
+- *One cancelled article of a ready bag (logistics + custody + rider app).* When Shop+'s existing cancel arrives for one order of a bag after « prêt » and before the seal, that article ends « non enlevé », its pickup check is refused, the rest of the bag goes on, and the rider reads « Un article de ce sac est annulé. Laissez-le chez le fournisseur. »
+- *Her accord before a money reason (custody).* At a pay-at-door order, a money reason recorded before her accord is refused by the service (409 `inspection_not_accepted`), keeping the spine's existing refusal order; the phone keeps asking for her accord first.
+- *Alerts.* The custody alert about a parcel's file is said again when what it says changes, so a later fault is not swallowed by an earlier one.
+- *Rollback (workflow and runbook).* Every Worker upload carries its release stamp; the rollback lists releases, refuses an empty, unknown, off-main, below-floor, already-live or not-last version before anything changes, switches by the API without force, and asks before keys go back. Floors: custody-deploy 42 (`64836eb`), logistics-deploy 53 (`c38d969`), in `docs/runbooks/rollback-floors.json`; ROLLBACK.md lists, per floor, what batch 22 added that waits.
+
+**What changed (coordinator).** Canon pins to 3.37.0 (`0e45f02` at `ef6ae72`, then `16932d1` at `4410edc`, the rule book's floor wording), docs copied, drift check OK.
+
+**Evidence.**
+- *Lane S45.* Each rule red first, then green, on the real custody and logistics Workers under Miniflare with the ledger and book asked, and in rider walks with only `fetch` and native boundaries faked (two riders on one phone with an SOS waiting; a stall refusal then the refund; a cancelled bag article; a pickup check refused during an account change, then sent again). Custody 63 files / 641, logistics 93 / 936, rider app 90 / 792, rollback 35. 41 mutations, each anchored once, red, restored and checked; one is equivalent (read and explained).
+- *Older release reads this one.* A hand-run proof builds custody-deploy 42 from a clean checkout of `64836eb` and wakes files written by this release on seven roads covering every door act: each wakes valid on 42 with the same ledger and events, and its rows untouched.
+- *Board (coordinator, at `3ff9adc`, CI=true, nothing cached).* Every gate green, each negative fixture failing as required; custody 641, logistics 936, rider app 792, dispatch console 154 and the rest green; the console's browser tests 64/64 (run with the machine's browser path).
+- *Coordinator at `1d430a4`.* Gates green, rollback 35/35, the changed custody files 19/19, the rider walk 4/4, rider typecheck green. No product code changed after the board.
+- *Crossings.* Boutik+ batch 22's files that cross into Séra, against `3ff9adc`: 26 app files and 5 offer files green; its full board with this Séra beside it: supplier app 1 685, offer 896, none skipped.
+
+**Verifier.** One fresh-context pass on `16932d1..3ff9adc`: no blocker, no major, three minor, seven notes. Handled once, nothing re-inspected (the 2026-08-08 law): the three minors and three notes are the six follow-up commits (a test for an older file's window end, the restore page's wording, the rollback page's « what waits », a walk, the hand proof's road, one end-to-end case). The other notes are kept as they are and held in the private batch record.
+
+**What did not change.** No money rule, waterfall, contract shape, binding, secret or setting. No dependency added. No time limit, count or size added.
+
+**Still open.** Follow-ons are held in the private batch record until their fixes deploy.
+
+---
+
 ## 2026-12-08 · Batch 21 on Séra — DEPLOYED, MERGED, rider app published
 
 **Founder.** « go » (2026-12-07 23:31 UTC): release batch 21 in the report's order, Séra first after the rule book. Each deploy waited for his approval in the `production` environment.
