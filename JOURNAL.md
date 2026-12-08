@@ -3,6 +3,16 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-08 · Batch 21 on Séra — DEPLOYED, MERGED, rider app published
+
+**Founder.** « go » (2026-12-07 23:31 UTC): release batch 21 in the report's order, Séra first after the rule book. Each deploy waited for his approval in the `production` environment.
+
+**Deployed from the designated branch at `64836eb`, before the merge.** custody-deploy 42 green at 00:08 UTC: « PROVENANCE OK — live custody Worker is 64836eb… speaking canon 3.36.0 ». logistics-deploy 57 green at 00:10 UTC: « PROVENANCE OK — live logistics Worker is 64836eb… speaking canon 3.36.0 ».
+
+**Merge.** PR #29 merged as `7fc71e7` (merge commit) at 00:11 UTC. On main: ci 283 green. expo-preview 196 green at 00:28 UTC: « publish allowed — 7fc71e7… is main's newest commit and ci is green on it », the rider app update was published (preview branch, android and ios). The dispatch console has no deploy of its own; its changes arrived with the merge. Batch 21 is fully released on Séra.
+
+---
+
 ## 2026-12-07 · Batch 21 on Séra — canon 3.36.0, her accord and a door payment heard before it, repeats counted beside the file, door rule 3 read, a cancel before the seal ends a lone order's course · lanes S43 + S44 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** His request (2026-12-07 15:23 UTC) to check the new audit and fix it in five batches; his choices card (« Yes, all of them », 15:29 UTC) and his words card (« Yes, all of them », 16:40 UTC). Build only: nothing merges or deploys before his word on the batch report.
