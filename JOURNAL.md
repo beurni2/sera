@@ -3,6 +3,18 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-08 · Batch 23 on Séra — DEPLOYED, MERGED, rider app published
+
+**Founder.** His card « Yes, release batch 23 » (2026-12-08 16:53 UTC): release batch 23 in the report's order, Séra first after the rule book (canon PR #17 merged as `5921c6f`). Each deploy waited for his approval in the `production` environment.
+
+**Deployed from the designated branch at `8873561`, before the merge.** custody-deploy 44 green at 17:18 UTC: « PROVENANCE OK — live custody Worker is 8873561… speaking canon 3.38.0 ». logistics-deploy 59 green at 17:21 UTC: « PROVENANCE OK — live logistics Worker is 8873561… speaking canon 3.38.0 ».
+
+**Merge.** PR #31 merged as `88f3686` (merge commit) at 17:21 UTC. On main: ci 288 green. expo-preview 199 green at 17:40 UTC: « publish allowed — 88f3686… is main's newest commit and ci is green on it », the rider app update was published. The dispatch console's changes arrived with the merge.
+
+**Live check.** live-watch, dispatched on main after the release, green: custody and logistics each « canon=3.38.0 live=8873561 main=88f3686 — OK: live runs main ». Batch 23 is fully released on Séra.
+
+---
+
 ## 2026-12-08 · Batch 23 on Séra — canon 3.38.0, the never-carries list, a seal needs a check first, two more founder alerts, a removed rider's number kept from a new person, the logistics floor raised · lane S46 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** « After the merge you can start the next batch, I will do the taps later » (2026-12-08 10:30 UTC) = build batch 23 once batch 22 was merged. His card « Yes, all of them » (11:13 UTC): the batch 23 words (the riders desk list, its refusal, the two alert lines, « 1 article »), and the rule-book sentence « When a release starts saving something new, its rollback floor goes up in that same release, to the first release that can read it. » His choice 10 of 2026-12-07: a short list on his riders desk, « this rider never carries for this supplier », that Séra refuses — never a phone-number match. Build only: nothing merges or deploys before his word on the batch report.
