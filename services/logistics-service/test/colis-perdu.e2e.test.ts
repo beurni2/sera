@@ -469,6 +469,11 @@ describe('the founder declares a parcel lost on the road — both real Workers',
     expect((await riderCustody(custody, '/rider/delivery/evidence', code, {
       orderId: O, command_id: `e-${O}`, bundle: { taskId: chain['task_id'], packageId: chain['package_id'], custodySealId: codeScelle, artifacts: [], capturedAt: T },
     })).status).toBe(200);
+    // A money reason comes after her accord at the door.
+    expect((await riderCustody(custody, '/rider/door/inspection', code, {
+      orderId: O, command_id: 'pr-acc', inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+      custodySealIntact: true, buyerAccepts: true, startedAt: T, completedAt: T, evidenceBundleId: `sans-photo-porte-${O}`,
+    })).status, 'her accord at the door').toBe(200);
     expect((await riderCustody(custody, '/rider/door/refusal', code, { orderId: O, command_id: 'pr-ref', reasonCode: 'insufficient_balance' })).json).toMatchObject({ ok: true, kind: 'window_opened' });
     const expired = await objetCustody(custody, 'POST', '/door/expire', { orderId: O, command_id: 'pr-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() });
     expect(expired.json['outcome']).toMatchObject({ family: 'return' });

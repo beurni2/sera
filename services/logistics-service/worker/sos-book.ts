@@ -228,8 +228,17 @@ export async function acknowledge(
   const existing = await store.get(sosKey(commandId));
   if (existing === undefined) return { ok: false, reason: 'unknown_incident' };
   if (existing.state === 'acknowledged') return { ok: true, incident: existing, duplicate: true };
-  const acked: SosIncident = { ...existing, state: 'acknowledged', acknowledgedAt: at, acknowledgedBy: by };
+  // The phone's own id serves only the one-open-alert-per-phone rule, which
+  // reads open alerts alone: an answered alert keeps who answered and when,
+  // never the phone. Alerts answered before this rule lose it here too.
+  const { phoneId: _oublie, ...sansTelephone } = existing;
+  const acked: SosIncident = { ...sansTelephone, state: 'acknowledged', acknowledgedAt: at, acknowledgedBy: by };
   await store.put(sosKey(commandId), acked);
+  for (const ancien of await store.list()) {
+    if (ancien.state !== 'acknowledged' || ancien.phoneId === undefined) continue;
+    const { phoneId: _aussi, ...reste } = ancien;
+    await store.put(sosKey(ancien.commandId), reste);
+  }
   return { ok: true, incident: acked, duplicate: false };
 }
 

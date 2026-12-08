@@ -92,6 +92,7 @@ Restarts the book without changing anything. Use it only if step 2 says the rest
 2. A custody file: ask for its ledger check and see that it says the ledger holds together.
 3. **Have Shop+ send each order on your list (section 2) to Séra again.** In your Boutik+ console, open the order's card in Commandes and press **« Renvoyer à Séra »**. Shop+ then sends again every fact of that order that Séra took, each as it was first sent: the buyer's code, the door signal (under a new attempt), any door reference, the payment and the paid status. For an order the supplier refused, or whose course was refused, it sends only the payment and the cancellation. For a parcel already declared lost it sends nothing, and the console says so. « C'est noté » means Shop+ will send it within its next pass; « déjà en route » means it is already waiting to go; « rien à renvoyer » means Séra never took anything for it. Do it for every order on the list, one by one.
 4. Until that button is in your console, nothing sends them again. Then the way back is to undo the rewind (step 3), which also brings back what the rewind removed.
+5. The logistics book: open your board, then open it again a minute later, and keep going until every paid parcel shows where it should. Each open, Séra asks custody again, a few parcels at a time, where each paid parcel is and which courses it already ended (on a busy day this takes several opens). So a parcel sealed after the moment shows on its rider's day sheet, and a course that ended after the moment ends again.
 
 ---
 
@@ -133,7 +134,7 @@ Each run makes its own key, puts it on the one service it names, uses it, and **
 
 While a rolled-back version is live, Cloudflare refuses every key change on that service (« Secret edit failed … the latest version of your Worker isn't currently deployed »): a run can neither put its key on nor take it off. Never release the bad version again just to get the key on. A key left on a rolled-back version is removed by hand as above.
 
-Putting the key on and taking it off each make a new version of the service, so **every run adds two versions** to the list the « rollback » workflow shows. Like a release, a new version can restart the book: a rewind that is set but waiting can happen at the run's own last step. For any later rollback (see ROLLBACK.md), paste a version id from that list instead of leaving **version** empty — « the version before the current one » may be a version from a restore run. If you ever go back to one of those by mistake, it carries a run's key that nobody holds: that rollback run goes red at its end, and you remove `RESTAURATION_CLE` by hand as above.
+Putting the key on and taking it off each make a new version of the service, so **every run adds two versions** to the list the « rollback » workflow shows. Like a release, a new version can restart the book: a rewind that is set but waiting can happen at the run's own last step. For any later rollback (see ROLLBACK.md), **version** is required: paste a version id from that list. A rollback with **version** left empty is refused, and nothing changes. Some versions on that list come from restore runs. If you ever go back to one of those by mistake, it carries a run's key that nobody holds: that rollback run goes red at its end, and you remove `RESTAURATION_CLE` by hand as above.
 
 ---
 

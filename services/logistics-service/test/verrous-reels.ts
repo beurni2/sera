@@ -274,10 +274,14 @@ async function verificationVerrouillee(w: Monde, orderId: string, code: string, 
   }
 }
 
-/** A pay-at-door article at the door, refused (the buyer could not pay), on
- *  its way home with the supplier's confirmation, then five wrong key pairs
- *  at the handover: its return handover locks. */
+/** A pay-at-door article at the door, her accord, then refused (the buyer
+ *  could not pay), on its way home with the supplier's confirmation, then five
+ *  wrong key pairs at the handover: its return handover locks. */
 async function retourVerrouille(w: Monde, orderId: string, code: string, ids: string): Promise<void> {
+  attendu(await riderCustody(w, '/rider/door/inspection', code, {
+    orderId, command_id: `${ids}acc`, inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+    custodySealIntact: true, buyerAccepts: true, startedAt: T, completedAt: T, evidenceBundleId: `sans-photo-porte-${orderId}`,
+  }), 200, `accord ${orderId}`);
   attendu(await riderCustody(w, '/rider/door/refusal', code, { orderId, command_id: `${ids}ref`, reasonCode: 'insufficient_balance' }), 200, `refusal ${orderId}`);
   const expire = await objetCustody(w.custody, 'POST', '/door/expire', { orderId, command_id: `${ids}exp`, at: new Date(Date.now() + 16 * 60_000).toISOString() });
   if (expire.status !== 200) throw new Error(`expire ${orderId} → ${expire.status} ${expire.text}`);

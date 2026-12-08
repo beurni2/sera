@@ -9,30 +9,30 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { DOOR, aLaPorte, accord, delai, paye, porte, refus, remise, retourOuvert, type Porte } from './porte-banc';
 
 /**
- * ═══ RULE 3 IS READ, NEVER WRITTEN, IN THIS RELEASE ═══
+ * ═══ RULE 3 IS WRITTEN ON EVERY DOOR ACT, AND RULE 2 FILES STILL REPLAY ═══
  *
  * The door rule an act is judged by is stored with the act, and the custody
- * object replays its whole log on every wake. This release teaches the object
- * to READ rule 3 (the provider's own payment time; her yes inside card B), but
- * writes rule 2 on every door act, as the release before it did: a reader
- * ships before its writer, so the release before this one still opens every
- * file this one writes, and a file that release wrote replays here exactly.
+ * object replays its whole log on every wake. The release before this one
+ * taught the object to READ rule 3 (the provider's own payment time; her yes
+ * inside card B) while it still wrote rule 2; this release writes rule 3 on
+ * every door act. A reader ships before its writer, so the release before
+ * this one opens every file this one writes, and a file written under rule 2
+ * replays here exactly.
  *
- *   1. Files the release before this one wrote under rule 2 — recorded by its
- *      own bundle (`enregistre-regle-deux.ts`; each fixture's header says the
- *      commit, the date and the steps) and never edited (a hash over the rows
- *      is pinned) — wake on this release to the very ledger and events they
+ *   1. Files release 6642ea3 wrote under rule 2 — recorded by its own bundle
+ *      (`enregistre-regle-deux.ts`; each fixture's header says the commit,
+ *      the date and the steps) and never edited (a hash over the rows is
+ *      pinned) — wake on this release to the very ledger and events they
  *      built, every stored row still there as written. Each is a road rule 3
- *      would judge differently: her yes after her refusal, a payment after
- *      the window's end, a payment before her accord, and acts sent again.
- *   2. Every door act this release logs carries rule 2: in the source, and in
+ *      judges differently: her yes after her refusal, a payment after the
+ *      window's end, a payment before her accord, and acts sent again.
+ *   2. Every door act this release logs carries rule 3: in the source, and in
  *      the rows the object stores.
- *   3. A door act marked 3 is read as rule 3, never as rule 1 — what the
- *      release that writes 3 needs from this one. No act here writes 3, so
- *      the mark is set on a file this release wrote, in the mark's own bytes,
- *      and the head's log hash is folded again over it as a writer of 3 would
- *      (the fold certified first against the head the object wrote); the same
- *      file marked 1 is the control that the mark decides how it replays.
+ *   3. A door act marked 3 is read as rule 3, never as rule 1: a file this
+ *      release wrote wakes to the ledger it built; the same file with each
+ *      mark set to 1 in the mark's own bytes, and the head's log hash folded
+ *      again over it (the fold certified first against the head the object
+ *      wrote), is the control that the mark decides how it replays.
  */
 
 const SCRIPT = 'dist-worker/worker.mjs';
@@ -200,7 +200,7 @@ const CAS: [string, string, (a: Record<string, Answer>) => void, (events: Evenem
  * installed from its own lock, and the custody bundle built there — the hash
  * an independent build of that commit gives.
  */
-describe('each file the release before this one wrote says where it came from, as git and the build report it', () => {
+describe('each file release 6642ea3 wrote says where it came from, as git and the build report it', () => {
   const fichiers = readdirSync(join(import.meta.dirname, 'fixtures')).filter((n) => /^regle-deux-.*\.json$/.test(n)).sort();
   it('every recorded file is listed', () => {
     expect(fichiers.length).toBeGreaterThanOrEqual(CAS.length);
@@ -218,7 +218,7 @@ describe('each file the release before this one wrote says where it came from, a
   }
 });
 
-describe('a custody file the release before this one wrote under rule 2 replays here to the ledger it built', () => {
+describe('a custody file release 6642ea3 wrote under rule 2 replays here to the ledger it built', () => {
   for (const [scenario, empreinte, reponses, evenements] of CAS) {
     it(`${scenario}: the same ledger and the events it built, every stored row still there as written`, async () => {
       const f = fixture(scenario);
@@ -250,7 +250,7 @@ describe('a custody file the release before this one wrote under rule 2 replays 
   }
 });
 
-describe('a file the release before this one wrote, her accord on it while her payment was refused « not awaited »', () => {
+describe('a file release 6642ea3 wrote, her accord on it while her payment was refused « not awaited »', () => {
   it('her same accord, sent again, counts that payment once, and her code then hands the parcel over', async () => {
     const f = fixture('paiement-avant-accord');
     expect(createHash('sha256').update(JSON.stringify(f.rows)).digest('hex')).toBe('81b375449c2f9369e1d5b6cec2711e3375e810e744153f639108b7a19e4a6d88');
@@ -271,7 +271,7 @@ describe('a file the release before this one wrote, her accord on it while her p
   }, 60_000);
 });
 
-describe('a file the release before this one wrote, a payment the provider did not say was funded refused « not awaited » before her accord', () => {
+describe('a file release 6642ea3 wrote, a payment the provider did not say was funded refused « not awaited » before her accord', () => {
   it('her accord, and the same accord again, never count it: her code is refused and the parcel stays with the rider', async () => {
     const f = fixture('en-attente-avant-accord');
     expect(createHash('sha256').update(JSON.stringify(f.rows)).digest('hex'), 'the rows as the base release wrote them').toBe('0ab2edc15efc475890421231d579a1a32ab54ec7edb8cfe04f5a592c6f3c140c');
@@ -300,6 +300,40 @@ describe('a file the release before this one wrote, a payment the provider did n
   }, 60_000);
 });
 
+describe('a file release 6642ea3 wrote, her payment uncounted after her accord, then a money window opened here', () => {
+  it('the window\'s end is refused by name while her payment waits for her accord: nothing written to the ledger or the log, the parcel stays with the rider', async () => {
+    const f = fixture('paiement-avant-accord');
+    expect(createHash('sha256').update(JSON.stringify(f.rows)).digest('hex'), 'the rows as the base release wrote them').toBe('81b375449c2f9369e1d5b6cec2711e3375e810e744153f639108b7a19e4a6d88');
+    const { mf, dir } = await reveille(f);
+    const O = f.orderId;
+    // Her accord is on the file, so on this release her money reason opens
+    // a window — while the payment that release refused « not awaited »
+    // still waits to be counted by her accord.
+    expect((await refus(mf, O, 'r-argent', 'insufficient_balance')).json).toMatchObject({ ok: true, kind: 'window_opened' });
+    const registre = async (): Promise<Json> => (await call(mf, 'GET', `/ops/ledger?orderId=${O}`, OPS)).json;
+    const evenementsDe = async (): Promise<unknown> => (await call(mf, 'GET', `/ops/events?orderId=${O}`, OPS)).json['events'];
+    const avant = await registre();
+    const evenementsAvant = await evenementsDe();
+    expect(avant['currentCustodian']).toBe(`courier:${RIDER}`);
+
+    // The window's end, past its fifteen minutes: refused by name, each time.
+    for (const id of ['x-1', 'x-2']) {
+      const fin = await delai(mf, O, id);
+      expect({ status: fin.status, json: fin.json }, id).toEqual({ status: 409, json: { ok: false, reason: 'door_payment_awaits_accord' } });
+    }
+    expect(await registre(), 'nothing written to the ledger').toEqual(avant);
+    expect(await evenementsDe(), 'nothing raised').toEqual(evenementsAvant);
+    expect((await registre())['currentCustodian'], 'the parcel stays with the rider').toBe(`courier:${RIDER}`);
+    expect((await call(mf, 'GET', `/ops/ledger/verify?orderId=${O}`, OPS)).json).toEqual({ ok: true, valid: true, headMatches: true });
+
+    await mf.dispose();
+    const ecrits = f.rows
+      .filter(([k]) => texte(k).startsWith('custody:cmd:'))
+      .map(([, v]) => String((deserialize(Buffer.from(v, 'base64')) as { cmd: Json }).cmd['command_id']));
+    expect(actes(dir).map((c) => String(c['command_id'])).sort(), 'nothing written to the log but her refusal').toEqual([...ecrits, 'r-argent'].sort());
+  }, 60_000);
+});
+
 /** Every act the object logged in `dir`, as stored. */
 function actes(dir: string): Json[] {
   const out: Json[] = [];
@@ -319,22 +353,22 @@ function actes(dir: string): Json[] {
 
 const DOOR_KINDS = ['delivery_evidence', 'confirm_drop', 'door_inspection', 'door_signal', 'open_return', 'door_refusal', 'door_expire'];
 
-describe('this release writes rule 2 on every door act', () => {
-  it('in the source: every mark the object writes is 2, and nothing writes 3', () => {
+describe('this release writes rule 3 on every door act', () => {
+  it('in the source: every mark the object writes is 3, and nothing writes 2', () => {
     const src = readFileSync(join(import.meta.dirname, '..', 'worker', 'custody-do.ts'), 'utf8');
     const marques = [...src.matchAll(/doorRule:\s*([^,\n}]+)/g)].map((m) => m[1]!.trim());
     // One is the replay's own read (`doorRule: _rule`, the mark set aside before contents are compared).
     expect(marques.filter((v) => v.startsWith('_'))).toEqual(['_rule']);
     // Every other is a mark written: the seven door acts, and her payment judged again after her accord.
-    expect(marques.filter((v) => !v.startsWith('_'))).toEqual(['2', '2', '2', '2', '2', '2', '2', '2']);
+    expect(marques.filter((v) => !v.startsWith('_'))).toEqual(['3', '3', '3', '3', '3', '3', '3', '3']);
     for (const dossier of ['worker', 'src']) {
       for (const n of readdirSync(join(import.meta.dirname, '..', dossier)).filter((x) => x.endsWith('.ts'))) {
-        expect(readFileSync(join(import.meta.dirname, '..', dossier, n), 'utf8'), `${dossier}/${n}`).not.toMatch(/doorRule:\s*3/);
+        expect(readFileSync(join(import.meta.dirname, '..', dossier, n), 'utf8'), `${dossier}/${n}`).not.toMatch(/doorRule:\s*2/);
       }
     }
   });
 
-  it('in the stored rows: every door act the object logged — each of the seven kinds, and the payment judged again — carries 2', async () => {
+  it('in the stored rows: every door act the object logged — each of the seven kinds, and the payment judged again — carries 3', async () => {
     const portes: Porte[] = [];
     try {
       // A payment before her accord (judged again at her accord), then her code.
@@ -357,7 +391,7 @@ describe('this release writes rule 2 on every door act', () => {
       const logges = portes.flatMap((p) => actes(p.dir)).filter((c) => DOOR_KINDS.includes(c['kind'] as string));
       expect([...new Set(logges.map((c) => c['kind']))].sort(), 'each door kind was logged').toEqual([...DOOR_KINDS].sort());
       expect(logges.some((c) => String(c['command_id']).startsWith('rejuge-')), 'the payment judged again was logged').toBe(true);
-      expect(logges.filter((c) => c['doorRule'] !== 2).map((c) => `${String(c['kind'])}:${String(c['doorRule'])}`)).toEqual([]);
+      expect(logges.filter((c) => c['doorRule'] !== 3).map((c) => `${String(c['kind'])}:${String(c['doorRule'])}`)).toEqual([]);
     } finally {
       for (const p of portes) await p.fermer().catch(() => undefined);
     }
@@ -396,19 +430,19 @@ function remplace(octets: Buffer, de: Buffer, vers: Buffer, attendu: unknown, no
 /**
  * The file as a writer of `rule` would have stored it: each door act's mark
  * set to `rule` in its own bytes (the key `doorRule`, then the small integer
- * 2), and the head's running log hash folded again over the marked rows, as
+ * 3), and the head's running log hash folded again over the marked rows, as
  * the object folds it — every other byte of every row as stored.
  */
-function marquees(rows: Row[], rule: 1 | 3): Row[] {
+function marquees(rows: Row[], rule: 1): Row[] {
   const cle = [0x22, 0x08, ...Buffer.from('doorRule')];
   let changees = 0;
   const marques = rows.map(([k, v]): Row => {
     if (!texte(k).startsWith('custody:cmd:')) return [k, v];
     const lu = deserialize(Buffer.from(v, 'base64')) as { cmd: Json; outcome: Json };
     if (lu.cmd['doorRule'] === undefined) return [k, v];
-    expect(lu.cmd['doorRule']).toBe(2);
+    expect(lu.cmd['doorRule']).toBe(3);
     changees += 1;
-    const neuf = remplace(Buffer.from(v, 'base64'), Buffer.from([...cle, 0x49, 0x04]), Buffer.from([...cle, 0x49, rule * 2]), { ...lu, cmd: { ...lu.cmd, doorRule: rule } }, String(lu.cmd['command_id']));
+    const neuf = remplace(Buffer.from(v, 'base64'), Buffer.from([...cle, 0x49, 0x06]), Buffer.from([...cle, 0x49, rule * 2]), { ...lu, cmd: { ...lu.cmd, doorRule: rule } }, String(lu.cmd['command_id']));
     return [k, neuf.toString('base64')];
   });
   expect(changees).toBeGreaterThan(0);
@@ -444,7 +478,7 @@ describe('a door act marked 3 is read as rule 3, never as rule 1', () => {
       await p.fermer().catch(() => undefined);
     }
 
-    const trois = await reveille({ orderId: O, rows: marquees(rows, 3) });
+    const trois = await reveille({ orderId: O, rows });
     expect((await call(trois.mf, 'GET', `/ops/ledger/verify?orderId=${O}`, OPS)).json).toEqual({ ok: true, valid: true, headMatches: true });
     expect((await call(trois.mf, 'GET', `/ops/ledger?orderId=${O}`, OPS)).json).toEqual(attendu);
 

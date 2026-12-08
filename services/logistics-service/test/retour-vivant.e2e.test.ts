@@ -304,7 +304,12 @@ describe('RETOUR-VIVANT-1 — the road home crosses BOTH real Workers', () => {
     await jusquaLaPorte(custody, logistics, O, code, 'rv1');
 
     // ═══ THE LADDER, on the real custody Worker: one window, expired unresolved
-    // on an escalating reason → the return arm, buyer fault. ═══
+    // on an escalating reason → the return arm, buyer fault. A money reason
+    // comes after her accord at the door. ═══
+    expect((await riderCustody(custody, '/rider/door/inspection', code, {
+      orderId: O, command_id: 'rv1-acc', inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+      custodySealIntact: true, buyerAccepts: true, startedAt: T, completedAt: T, evidenceBundleId: `sans-photo-porte-${O}`,
+    })).status, 'her accord at the door').toBe(200);
     const refused = await riderCustody(custody, '/rider/door/refusal', code, { orderId: O, command_id: 'rv1-ref', reasonCode: 'insufficient_balance' });
     expect(refused.status, JSON.stringify(refused.json)).toBe(200);
     expect(refused.json).toMatchObject({ ok: true, kind: 'window_opened' });

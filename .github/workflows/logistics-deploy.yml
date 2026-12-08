@@ -157,10 +157,10 @@ jobs:
           # a legitimate deploy. It is only the BROWSER surfaces that die.
           if [ -n "$CONSOLE_ORIGIN" ]; then
             echo "CORS armed for: $CONSOLE_ORIGIN"
-            pnpm exec wrangler deploy --var SERA_CONSOLE_ORIGIN:"$CONSOLE_ORIGIN"
+            pnpm exec wrangler deploy --var SERA_CONSOLE_ORIGIN:"$CONSOLE_ORIGIN" --message "${{ github.sha }} logistics-deploy ${{ github.run_number }}"
           else
             echo "::warning title=CORS NON armé::the repo VARIABLE SERA_CONSOLE_ORIGIN is empty — this Worker will refuse EVERY browser call. The Boutik+ console's « Coursiers » zone cannot list riders or mint a code until it is set to the console's exact origin (e.g. https://boutik-plus-web.pages.dev) and this workflow is re-dispatched. Native apps and server-to-server intake are unaffected."
-            pnpm exec wrangler deploy
+            pnpm exec wrangler deploy --message "${{ github.sha }} logistics-deploy ${{ github.run_number }}"
           fi
       # Secrets are set AFTER the first deploy (wrangler cannot put a secret
       # on a Worker that does not exist yet). Values PIPED, never arguments —

@@ -210,13 +210,20 @@ describe('her door payment, confirmed by the provider, is the road', () => {
     await sain(mf, O);
   }, 60_000);
 
-  it('paid AFTER the window already sent it home: the signal is settled by name, ONE alert, and no payment row lands on the ledger', async () => {
+  it('paid AFTER the window already sent it home and the return is open: the signal is settled by name, ONE alert, and no payment row lands on the ledger', async () => {
     const mf = boot('r1-tard');
     const O = 'ord-verite-r1-tard';
     await aLaPorte(mf, O, DOOR);
     expect((await accord(mf, O)).status).toBe(200);
     expect((await refus(mf, O, 'r-1', 'insufficient_balance')).status).toBe(200);
     expect((await delai(mf, O, 'x-1')).json).toMatchObject({ outcome: { family: 'return' } });
+    // Rule 3 judges the provider's own time of her payment against the
+    // window's nominal end. Here the end is called early and the payment is
+    // heard now, inside that nominal end, so rule 3 would undo a return not
+    // yet opened. No door in production can date a window in the past (the
+    // rider's door ignores a body `at`; the founder's door has no refusal),
+    // so the return is opened first and her payment is heard after it.
+    expect((await retourOuvert(mf, O, 'o-1')).json).toMatchObject({ ok: true, kind: 'return_opened' });
 
     const late = await paye(mf, O, 'sig-late');
     expect(late).toEqual({ status: 409, json: { ok: false, reason: 'door_signal_course_settled' } });
@@ -604,14 +611,16 @@ describe('one inspection per attempt, answered by what custody recorded', () => 
     }
   }, 90_000);
 
-  it('inside a window opened for money, her refusal at inspection is refused ladder_already_open and nothing is written', async () => {
+  it('her accord, then a window opened for money: her refusal at inspection is refused inspection_already_accepted and nothing is written', async () => {
     const mf = boot('r10-c');
     const O = 'ord-verite-r10-c';
     await aLaPorte(mf, O, DOOR);
+    // A money reason comes after her accord, so her accord is this attempt's one inspection.
+    expect((await accord(mf, O)).status).toBe(200);
     expect((await refus(mf, O, 'r-1', 'insufficient_balance')).status).toBe(200);
     const avant = await registre(mf, O);
     const elle = await neVeutPlus(mf, O, 'i-1');
-    expect({ status: elle.status, json: elle.json }).toEqual({ status: 409, json: { ok: false, reason: 'ladder_already_open' } });
+    expect({ status: elle.status, json: elle.json }).toEqual({ status: 409, json: { ok: false, reason: 'inspection_already_accepted' } });
     expect(await registre(mf, O)).toEqual(avant);
   }, 60_000);
 

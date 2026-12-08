@@ -1,3 +1,4 @@
+import { File } from './expo-file-system';
 /**
  * ═══ RENDU-RÉEL — expo-image-manipulator, priced by a MEASURED encoder ═══
  *
@@ -15,6 +16,10 @@
  * · APPEARANCE: nothing. This module makes pixels on a phone; this file makes
  *   none, and may never be used to claim what a photo looks like or whether a
  *   person can read it.
+ * · A SAVE IS A FILE IN THE APP'S CACHE (`ImageManipulator/` under the cache
+ *   folder), written on the phone double (`expo-file-system`) at the uri it
+ *   answers, and it stays there until someone deletes it — `base64` is a copy
+ *   of that file, never instead of it.
  * · UNARMED, `manipulate()` THROWS: no walk gets a photo it did not ask for.
  * · THE VERBS ARE ONLY THE ONES CERTIFIED HERE: `resize`, `renderAsync` and
  *   `release` on a context, `saveAsync` and `release` on a rendered image. Any
@@ -324,8 +329,10 @@ class ImageRefDouble {
     sauvegardes.push(octets);
     images.push(image);
     numero += 1;
+    const uri = `file:///data/user/0/cache/ImageManipulator/save-${numero}.jpg`;
+    new File(uri).write(Buffer.from(octets).toString('latin1'));
     return {
-      uri: `file:///data/user/0/cache/ImageManipulator/save-${numero}.jpg`,
+      uri,
       width: this.width,
       height: this.height,
       ...(options.base64 === true ? { base64: Buffer.from(octets).toString('base64') } : {}),

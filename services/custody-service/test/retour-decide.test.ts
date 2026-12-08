@@ -181,6 +181,8 @@ async function reprogramme(objet: CustodyDO, O: string): Promise<void> {
     ['/secrets/arm', { orderId: O, command_id: 'arm-p', kind: 'pickup_verification_code', secret: 'PICK-DECIDE-1' }],
     ['/verification', { orderId: O, command_id: 'v', riderId: 'rider-decide-1', presentedPickupCode: 'PICK-DECIDE-1', checkResults: ALL_PASS_V2, dwellSec: 150, evidenceBundleId: 'ev-decide-1' }],
     ['/custody/begin', { orderId: O, command_id: 'b', riderId: 'rider-decide-1', custodySealId: 'SEAL-DECIDE-1', sealPhotoRefs: [] }],
+    // A money reason comes after her accord at the door.
+    ['/door/inspection', { orderId: O, command_id: 'insp', inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false, custodySealIntact: true, buyerAccepts: true, startedAt: T, completedAt: T, evidenceBundleId: 'eb-door-decide-1' }],
     ['/door/refusal', { orderId: O, command_id: 'ref', reasonCode: 'provider_failure', at: T }],
   ];
   for (const [path, body] of pas) {

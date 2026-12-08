@@ -251,9 +251,9 @@ describe('no fault in the custody object is swallowed without its line (call sit
   // One level of nested parentheses inside the call: `setAlarm(Date.now())`.
   const appelArme = String.raw`setAlarm\((?:[^()]|\([^()]*\))*\)`;
 
-  it('no alarm re-arm is dropped silently: all thirteen say why', () => {
+  it('no alarm re-arm is dropped silently: all fourteen say why', () => {
     expect(src.match(new RegExp(`${appelArme}\\.catch\\(\\(\\) => undefined\\)`, 'g')) ?? []).toEqual([]);
-    expect((src.match(new RegExp(`${appelArme}\\.catch\\(\\(e\\) => this\\.rearmeEchoue\\(e\\)\\)`, 'g')) ?? []).length).toBe(13);
+    expect((src.match(new RegExp(`${appelArme}\\.catch\\(\\(e\\) => this\\.rearmeEchoue\\(e\\)\\)`, 'g')) ?? []).length).toBe(14);
   });
 
   it('no promise in the object is caught into silence', () => {

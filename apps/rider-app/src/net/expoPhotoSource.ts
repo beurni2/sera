@@ -1,3 +1,4 @@
+import { File } from 'expo-file-system';
 import { bytesFromBase64, type PhotoSource } from './evidence-capture';
 import { assertExifFree, stripJpegMetadata } from './jpeg-metadata';
 import { EVIDENCE_MAX_EDGE, resizeForEvidence, saveWithinEvidenceBudget } from './photo-bounds';
@@ -75,6 +76,17 @@ function imageManipulator(): ManipulatorModule {
  * ⚠ CANCELLED AND REFUSED-PERMISSION BOTH RETURN null, which the port reads as
  * « cancelled » — the rider's own decision, reported at nobody.
  */
+/** A file the native module already lost (the system cleared its cache) is
+ *  gone already, and the native delete throws on it: it never costs the rider
+ *  the photo he just took. */
+function effacer(uri: string): void {
+  try {
+    new File(uri).delete();
+  } catch {
+    // Already gone.
+  }
+}
+
 export const expoPhotoSource: PhotoSource = {
   async capture(): Promise<Uint8Array | null> {
     const permission = await imagePicker().requestCameraPermissionsAsync();
@@ -92,75 +104,84 @@ export const expoPhotoSource: PhotoSource = {
     const asset = result.assets?.[0];
     if (asset === undefined) return null;
 
-    // ⚠ DOWNSCALE FIRST — see the header. `manipulate()` decodes once and the
-    // decoded image is handed straight to the encode step (the Boutik+
-    // precedent), which matters while a low-end phone is holding the bitmap.
-    const { ImageManipulator, SaveFormat } = imageManipulator();
-    // A context keeps what it opened and what it rendered (on Android and iOS
-    // alike), so releasing only the images would let go of nothing: every
-    // context is released once it has rendered, or failed to. Release only
-    // drops the app's hold; the platform frees a bitmap when nothing holds it.
-    const context = ImageManipulator.manipulate(asset.uri);
-    let rendered: Awaited<ReturnType<typeof context.renderAsync>>;
+    // The camera's own shot and every save the size ladder writes are files
+    // in the app's cache. The capture keeps only the bytes it returns, so each
+    // of those files leaves the phone once the capture ends, whatever its end.
+    const fichiers: string[] = [asset.uri];
     try {
-      const resize = resizeForEvidence(asset.width, asset.height);
-      if (resize !== null) context.resize(resize);
-      rendered = await context.renderAsync();
+      // ⚠ DOWNSCALE FIRST — see the header. `manipulate()` decodes once and the
+      // decoded image is handed straight to the encode step (the Boutik+
+      // precedent), which matters while a low-end phone is holding the bitmap.
+      const { ImageManipulator, SaveFormat } = imageManipulator();
+      // A context keeps what it opened and what it rendered (on Android and iOS
+      // alike), so releasing only the images would let go of nothing: every
+      // context is released once it has rendered, or failed to. Release only
+      // drops the app's hold; the platform frees a bitmap when nothing holds it.
+      const context = ImageManipulator.manipulate(asset.uri);
+      let rendered: Awaited<ReturnType<typeof context.renderAsync>>;
+      try {
+        const resize = resizeForEvidence(asset.width, asset.height);
+        if (resize !== null) context.resize(resize);
+        rendered = await context.renderAsync();
+      } finally {
+        context.release();
+      }
+
+      // Evidence, not photography: it has to leave the stall on a bad network,
+      // so it is saved lighter, then smaller, until it fits its budget — and at
+      // the legibility floor it leaves anyway (`saveWithinEvidenceBudget`).
+      let current = rendered;
+      try {
+        const bytes = await saveWithinEvidenceBudget(
+          rendered,
+          async (image, compress) => {
+            const saved = await image.saveAsync({
+              compress,
+              // The manipulator decodes to a platform bitmap and re-encodes, so whatever
+              // the camera wrote — HEIC included — the bucket only ever sees JPEG.
+              format: SaveFormat.JPEG,
+              base64: true,
+            });
+            fichiers.push(saved.uri);
+
+            // A derivative that came back outside the bound is not proof we may send;
+            // the bucket would refuse it and the rider would be told to retake a photo
+            // that can never be accepted. Refusing here says something true instead.
+            if (saved.width > EVIDENCE_MAX_EDGE || saved.height > EVIDENCE_MAX_EDGE) return null;
+
+            const encoded = saved.base64;
+            if (typeof encoded !== 'string' || encoded === '') return null;
+            const decoded = bytesFromBase64(encoded);
+            // Only the picture leaves the phone: what the encoder wrote around
+            // it (Exif and its GPS, XMP, IPTC, ICC, comments, bytes after the
+            // end) is dropped here, before the budget, the upload and the hash
+            // see it (`jpeg-metadata.ts`). A save it cannot read throws.
+            return decoded === null ? null : stripJpegMetadata(decoded);
+          },
+          async (image, step) => {
+            // From the image already rendered, never the camera's original again.
+            const pas = ImageManipulator.manipulate(image);
+            let smaller: typeof image;
+            try {
+              smaller = await pas.resize(step).renderAsync();
+            } finally {
+              pas.release();
+            }
+            // Only once the step has landed: a step that fails leaves `current`
+            // as it was, and the ladder sends that image's last save.
+            current = smaller;
+            image.release();
+            return smaller;
+          },
+        );
+        // Checked on the very bytes this returns, whichever save the ladder kept.
+        if (bytes !== null) assertExifFree(bytes);
+        return bytes;
+      } finally {
+        current.release();
+      }
     } finally {
-      context.release();
-    }
-
-    // Evidence, not photography: it has to leave the stall on a bad network,
-    // so it is saved lighter, then smaller, until it fits its budget — and at
-    // the legibility floor it leaves anyway (`saveWithinEvidenceBudget`).
-    let current = rendered;
-    try {
-      const bytes = await saveWithinEvidenceBudget(
-        rendered,
-        async (image, compress) => {
-          const saved = await image.saveAsync({
-            compress,
-            // The manipulator decodes to a platform bitmap and re-encodes, so whatever
-            // the camera wrote — HEIC included — the bucket only ever sees JPEG.
-            format: SaveFormat.JPEG,
-            base64: true,
-          });
-
-          // A derivative that came back outside the bound is not proof we may send;
-          // the bucket would refuse it and the rider would be told to retake a photo
-          // that can never be accepted. Refusing here says something true instead.
-          if (saved.width > EVIDENCE_MAX_EDGE || saved.height > EVIDENCE_MAX_EDGE) return null;
-
-          const encoded = saved.base64;
-          if (typeof encoded !== 'string' || encoded === '') return null;
-          const decoded = bytesFromBase64(encoded);
-          // Only the picture leaves the phone: what the encoder wrote around
-          // it (Exif and its GPS, XMP, IPTC, ICC, comments, bytes after the
-          // end) is dropped here, before the budget, the upload and the hash
-          // see it (`jpeg-metadata.ts`). A save it cannot read throws.
-          return decoded === null ? null : stripJpegMetadata(decoded);
-        },
-        async (image, step) => {
-          // From the image already rendered, never the camera's original again.
-          const pas = ImageManipulator.manipulate(image);
-          let smaller: typeof image;
-          try {
-            smaller = await pas.resize(step).renderAsync();
-          } finally {
-            pas.release();
-          }
-          // Only once the step has landed: a step that fails leaves `current`
-          // as it was, and the ladder sends that image's last save.
-          current = smaller;
-          image.release();
-          return smaller;
-        },
-      );
-      // Checked on the very bytes this returns, whichever save the ladder kept.
-      if (bytes !== null) assertExifFree(bytes);
-      return bytes;
-    } finally {
-      current.release();
+      for (const uri of fichiers) effacer(uri);
     }
   },
 };

@@ -432,6 +432,8 @@ describe('custody SENDS Shop+ each live refused course in its canon form', () =>
     expect((await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId: ACHETEUR, command_id: 'dep-a' })).status).toBe(200);
     expect((await call(mf, 'POST', '/rider/transit/arrive', RIDER_CODE, { orderId: ACHETEUR, command_id: 'arr-a' })).status).toBe(200);
     await preuve(mf, ACHETEUR, 'SEAL-MP-A');
+    // A money reason comes after her accord at the door.
+    expect((await call(mf, 'POST', '/rider/door/inspection', RIDER_CODE, inspection(ACHETEUR, 'insp-a'))).json).toEqual({ ok: true, kind: 'accepted' });
     const fenetre = await call(mf, 'POST', '/rider/door/refusal', RIDER_CODE, { orderId: ACHETEUR, command_id: 'ref-a', reasonCode: 'insufficient_balance' });
     expect(fenetre.json).toMatchObject({ ok: true, kind: 'window_opened' });
     const expire = await objetCustody(mf, 'POST', '/door/expire', {

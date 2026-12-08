@@ -1,3 +1,4 @@
+import { File } from './expo-file-system';
 /**
  * ═══ RENDU-RÉEL — expo-image-picker, the system camera sheet as a hand-over ═══
  *
@@ -15,6 +16,10 @@
  *   for, and the walks that assert the camera is absent stay honest.
  * · PERMISSION is granted, in the real response's shape. Refusal is not
  *   doubled here: no walk claims anything about it.
+ * · THE SHOT IS A FILE IN THE APP'S CACHE, as the system sheet leaves it
+ *   (`ImagePicker/` under the cache folder): it is written on the phone
+ *   double (`expo-file-system`) at the asset's uri, and stays there until
+ *   someone deletes it.
  * · EVERY OPTION THE APP PASSED is recorded, so a walk can prove what was asked
  *   of the camera (no EXIF, no base64 of the full-size original).
  * · APPEARANCE: nothing. The sheet is the phone's own camera app.
@@ -65,10 +70,12 @@ export async function launchCameraAsync(
   }
   if (arme === 'annule') return { canceled: true, assets: null };
   const n = lancements.length;
+  const uri = `file:///data/user/0/cache/ImagePicker/shot-${n}.jpg`;
+  new File(uri).write(`camera shot ${n}`);
   return {
     canceled: false,
     assets: [{
-      uri: `file:///data/user/0/cache/ImagePicker/shot-${n}.jpg`,
+      uri,
       width: arme.width,
       height: arme.height,
       type: 'image',

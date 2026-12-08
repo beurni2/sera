@@ -372,6 +372,12 @@ interface FinDeServiceRow {
 }
 const CODEHASH_PREFIX = 'codehash:';
 const RIDERCODE_PREFIX = 'ridercode:';
+/**
+ * A rider number marked retired is never given to a new person: whatever Séra
+ * keeps under that number stays with the rider who had it. The mark is read
+ * here; a stored record is read by one release before any release writes it.
+ */
+const RETRAIT_PREFIX = 'rider-retire:v1:';
 
 /** The honest "no fact was ever posted" instant — visibly ancient, never now. */
 const ABSENT_AS_OF = '1970-01-01T00:00:00.000Z';
@@ -942,6 +948,9 @@ export class LogisticsDO {
    *  (`reveillerProduce`), on the revivals' own pace but apart from them: a
    *  wake never postpones a revival (in memory: a throttle, never a fact). */
   private reveilleAt: Record<string, number> = {};
+  /** When custody was last asked about each paid order no live course
+   *  carries (`gardiensFrais`; in memory: a throttle, never a fact). */
+  private gardesHorsCourseAt: Record<string, number> = {};
   /**
    * The accepted courses « Reprendre » is deciding on, between custody's two
    * reads (in memory only: a crash drops it, and the course is simply
@@ -950,6 +959,10 @@ export class LogisticsDO {
    * decided.
    */
   private reprisesEnCours = new Set<string>();
+  /** The articles of a bag the funding door is cancelling, between custody's
+   *  reads (in memory only, as above): custody hears none of them is
+   *  accepted, so no check or seal of one lands meanwhile. */
+  private annulationsEnCours = new Set<string>();
   /** Records and pointers to store in the next persist batch (see COURSE_PREFIX). */
   private aEcrire: Record<string, unknown> = {};
   /** The instant the 30-day sweep last set the alarm to (`CLE_REVEIL`, read at load). */
@@ -1389,6 +1402,7 @@ export class LogisticsDO {
     delete this.custodyOutbox[orderId];
     delete this.custodyFacts[orderId];
     delete this.wiresRevivedAt[orderId];
+    delete this.gardesHorsCourseAt[orderId];
     delete this.reveilleAt[orderId];
     return faits;
   }
@@ -1780,26 +1794,8 @@ export class LogisticsDO {
    */
   private async annulerAvantLeScelle(orderId: string, course: AssignmentRecord, annulee: FundingFact, now: string): Promise<'muet' | 'scelle' | 'repris'> {
     if (course.status === 'acknowledged') {
-      const lu = await this.controleDe(orderId);
-      if (lu === 'muet') return 'muet';
-      if (lu.commencee) return 'scelle';
-      if (lu.verifie) {
-        const custody = this.env.CUSTODY;
-        const key = this.env.SERA_PRODUCE_SECRET ?? '';
-        if (custody === undefined || key === '') return 'muet';
-        try {
-          const res = await custody.fetch(new Request('https://custody/produce/pickup/annuler', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-            body: JSON.stringify({ orderId, command_id: `annulation-${orderId}`, at: now }),
-          }));
-          const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
-          if (res.status === 409 && answer?.['reason'] === 'custody_begun') return 'scelle';
-          if (!res.ok && !(res.status === 409 && answer?.['reason'] === 'verification_not_accepted')) return 'muet';
-        } catch {
-          return 'muet';
-        }
-      }
+      const controle = await this.annulerControle(orderId, now);
+      if (controle !== null) return controle;
     }
     this.fundingFacts[orderId] = annulee;
     const outcome = await this.dispatch.takeBack(course.assignmentId, 'annulation', now);
@@ -1810,6 +1806,36 @@ export class LogisticsDO {
     for (const id of this.ordresDeCourse(outcome.assignment)) await this.readCustodian(id, now);
     await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
     return 'repris';
+  }
+
+  /**
+   * Custody's check of a cancelled order, accepted and not sealed, cancelled
+   * by custody's own act for a check cancelled before the seal (command id
+   * `annulation-<order>`). `scelle` when custody began (on record, or landed
+   * meanwhile): the parcel is the rider's. `muet` when custody's word is
+   * missing — nothing moved. `null` when no accepted check is left.
+   */
+  private async annulerControle(orderId: string, now: string): Promise<'muet' | 'scelle' | null> {
+    const lu = await this.controleDe(orderId);
+    if (lu === 'muet') return 'muet';
+    if (lu.commencee) return 'scelle';
+    if (!lu.verifie) return null;
+    const custody = this.env.CUSTODY;
+    const key = this.env.SERA_PRODUCE_SECRET ?? '';
+    if (custody === undefined || key === '') return 'muet';
+    try {
+      const res = await custody.fetch(new Request('https://custody/produce/pickup/annuler', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+        body: JSON.stringify({ orderId, command_id: `annulation-${orderId}`, at: now }),
+      }));
+      const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      if (res.status === 409 && answer?.['reason'] === 'custody_begun') return 'scelle';
+      if (!res.ok && !(res.status === 409 && answer?.['reason'] === 'verification_not_accepted')) return 'muet';
+    } catch {
+      return 'muet';
+    }
+    return null;
   }
 
   /**
@@ -1949,7 +1975,19 @@ export class LogisticsDO {
       if (lus.length + ids.length <= budget) lus.push(...ids);
       else laisses.push(...ids);
     }
-    const answers = await Promise.all(lus.map((orderId) => this.readCustodian(orderId, now)));
+    // A paid order no live course carries is asked too, with what the
+    // courses leave, each at most once a minute (the wires' own pace): after
+    // this book alone is rewound, custody may place with a rider a parcel
+    // whose course the book no longer knows, and its word gives that parcel
+    // its roads again — his day sheet, the end of his shift, « Colis perdu ».
+    const enCourse = new Set(this.book.snapshot().assignments.map(([, r]) => r).filter((r) => ACTIVE_ASSIGNMENT_STATUSES.includes(r.status)).flatMap((r) => this.ordresDeCourse(r)));
+    const nowMs = Date.now();
+    const horsCourse = Object.entries(this.fundingFacts)
+      .filter(([orderId, fait]) => fait.status === 'funded' && !enCourse.has(orderId) && (this.gardesHorsCourseAt[orderId] ?? 0) + 60_000 < nowMs)
+      .map(([orderId]) => orderId)
+      .slice(0, Math.max(0, budget - lus.length));
+    for (const orderId of horsCourse) this.gardesHorsCourseAt[orderId] = nowMs;
+    const answers = await Promise.all([...lus, ...horsCourse].map((orderId) => this.readCustodian(orderId, now)));
     if (answers.includes('known')) await this.state.storage.put(SNAP_CUSTODY_FACTS, this.custodyFacts);
     return laisses.some((orderId) => date.has(orderId)) || lus.some((orderId, i) => answers[i] !== 'known' && date.has(orderId));
   }
@@ -2060,7 +2098,9 @@ export class LogisticsDO {
       .snapshot()
       .assignments.map(([, r]) => r)
       .filter((r) => ACTIVE_ASSIGNMENT_STATUSES.includes(r.status))
-      .flatMap((r) => this.ordresDeCourse(r))
+      // Only an article this book still has under way: custody tells again
+      // an ending this book is asking about (see its `/wires/reviver`).
+      .flatMap((r) => this.ordresDeCourse(r).filter((orderId) => this.colisCourses[r.assignmentId]?.reglement[orderId] === undefined))
       .filter((orderId) => this.custodyOutbox[orderId]?.phase === 'done' && (this.wiresRevivedAt[orderId] ?? 0) + 60_000 < nowMs)
       .slice(0, 20);
     for (const orderId of due) this.wiresRevivedAt[orderId] = nowMs;
@@ -2615,9 +2655,24 @@ export class LogisticsDO {
           this.reprisesEnCours.delete(course.assignmentId);
         }
       }
+      /**
+       * Founder choice, the bag half: an article of a bag cancelled after
+       * « prêt » and before its seal ends « never picked up » too. A check
+       * custody accepted for it is cancelled first, by the same act as above,
+       * and the rest of the bag goes on. The article is marked while custody
+       * answers, so no check or seal of it lands meanwhile (the verify door's
+       * `courseAcceptee`). A sealed article is the rider's: nothing moves.
+       */
       let jamaisEnleve = false;
       if (colisCourse !== undefined && colisCourse.reglement[orderId] === undefined) {
-        const mot = await this.jamaisEnleve(orderId);
+        this.annulationsEnCours.add(orderId);
+        let mot: boolean | 'muet';
+        try {
+          const controle = await this.annulerControle(orderId, now);
+          mot = controle === 'muet' ? 'muet' : controle === 'scelle' ? false : await this.jamaisEnleve(orderId);
+        } finally {
+          this.annulationsEnCours.delete(orderId);
+        }
         if (mot === 'muet') return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
         // The course closed or moved while custody answered: a closed one's
         // record takes the fact, and no ending is written over either.
@@ -2770,6 +2825,9 @@ export class LogisticsDO {
       if (this.registry.rider(riderId) !== undefined) {
         // Re-registering would silently wipe the privacy ack — refuse.
         return Response.json({ ok: false, reason: 'already_registered' }, { status: 409 });
+      }
+      if ((await this.state.storage.get(`${RETRAIT_PREFIX}${riderId}`)) !== undefined) {
+        return Response.json({ ok: false, reason: 'rider_id_retired' }, { status: 409 });
       }
       const record: RiderRecord = {
         riderId,
@@ -4331,7 +4389,9 @@ export class LogisticsDO {
         ok: true,
         riderId: record.riderId,
         courseAcceptee:
-          course !== undefined && course.riderId === record.riderId && course.status === 'acknowledged' && !this.reprisesEnCours.has(course.assignmentId),
+          course !== undefined && course.riderId === record.riderId && course.status === 'acknowledged' && !this.reprisesEnCours.has(course.assignmentId) &&
+          // An article of the bag cancelled, or being cancelled, is not his to check or seal.
+          !this.annulationsEnCours.has(orderId.trim()) && this.colisCourses[course.assignmentId]?.reglement[orderId.trim()] !== 'non_enlevee',
       });
     }
 
@@ -4371,12 +4431,16 @@ export class LogisticsDO {
      * is stored once and answered 200 — a resend is the same alert, 200
      * `duplicate` — so the sender can stop; an unreadable one is a producer
      * bug and the one 400. The first copy stands: a resend never moves `since`.
+     * A file's damage named anew (another `detail`) is a new alert under the
+     * same id: it replaces the first copy, open, even if the founder closed
+     * that one — he closed what he read, not what the file says now.
      */
     if (request.method === 'POST' && pathname === '/produce/alerte') {
       const alerte = lireAlerte(await request.json().catch(() => null));
       if (alerte === null) return malformed();
       const key = `${ALERTE_PREFIX}${alerte.id}`;
-      if ((await this.state.storage.get(key)) !== undefined) return Response.json({ ok: true, duplicate: true });
+      const deja = await this.state.storage.get<AlerteStockee>(key);
+      if (deja !== undefined && deja.detail === alerte.detail) return Response.json({ ok: true, duplicate: true });
       await this.state.storage.put(key, { ...alerte, recuAt: now } satisfies AlerteStockee);
       return Response.json({ ok: true, duplicate: false });
     }
@@ -5821,12 +5885,16 @@ export class LogisticsDO {
           this.custodyOutbox[orderId] === undefined
             ? null
             : { taskId: this.custodyOutbox[orderId]!.taskId, packageId: packageIdOf(orderId) },
+        // `non_enlevee`: left at its supplier, not his to carry; the phone
+        // has read the word since the release before this one.
         etat:
           colis.reglement[orderId] === 'livree'
             ? 'livree'
             : colis.reglement[orderId] === 'retournee'
               ? 'retournee'
-              : enRetour.includes(orderId)
+              : colis.reglement[orderId] === 'non_enlevee'
+                ? 'non_enlevee'
+                : enRetour.includes(orderId)
                 ? 'en_retour'
                 : 'en_cours',
       })),

@@ -781,6 +781,11 @@ describe('the rules that stay as they were', () => {
       { commandId: id('e-rendue'), orderId: O, custodySealId: scelle, taskId: chaine.taskId, packageId: chaine.packageId, artifacts: [], capturedAt: T },
       code,
     )).toMatchObject({ kind: 'recorded' });
+    // A money reason comes after her accord at the door.
+    expect((await porteCoursier(hold, '/rider/door/inspection', code, {
+      orderId: O, command_id: 'acc-rendue', inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+      custodySealIntact: true, buyerAccepts: true, startedAt: T, completedAt: T, evidenceBundleId: `sans-photo-porte-${O}`,
+    })).status, 'her accord at the door').toBe(200);
     const refus = await porteCoursier(hold, '/rider/door/refusal', code, { orderId: O, command_id: 'ref-rendue', reasonCode: 'insufficient_balance' });
     expect(refus.json, JSON.stringify(refus.json)).toMatchObject({ ok: true, kind: 'window_opened' });
     const expire = await objetCustody(hold.custody!, 'POST', '/door/expire', { orderId: O, command_id: 'exp-rendue', at: new Date(Date.now() + 16 * 60_000).toISOString() });

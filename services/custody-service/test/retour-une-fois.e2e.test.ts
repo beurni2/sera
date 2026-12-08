@@ -128,6 +128,12 @@ const probleme = (mf: Miniflare, O: string, cmd: string) => rider(mf, '/door/ins
   packageOpened: false, manufacturerSealOpened: false, custodySealIntact: true, buyerAccepts: false, refusalColumn: 'valid',
   startedAt: T, completedAt: T, evidenceBundleId: `eb-door-${O}`,
 });
+/** « La cliente est d'accord »: on this pay-at-door order a money reason comes after it. */
+const accord = (mf: Miniflare, O: string, cmd: string) => rider(mf, '/door/inspection', {
+  orderId: O, command_id: cmd, inspectionCategory: 'uncategorised_conservative',
+  packageOpened: false, manufacturerSealOpened: false, custodySealIntact: true, buyerAccepts: true,
+  startedAt: T, completedAt: T, evidenceBundleId: `eb-door-${O}`,
+});
 const refus = (mf: Miniflare, O: string, cmd: string, reasonCode: string) => rider(mf, '/door/refusal', { orderId: O, command_id: cmd, reasonCode });
 const finDeFenetre = async (mf: Miniflare, O: string, cmd: string): Promise<Answer> => {
   const r = await objetCustody(mf, 'POST', '/door/expire', { orderId: O, command_id: cmd, at: plus16() });
@@ -216,6 +222,7 @@ describe('a return home opens once: the same seal again is answered from the rec
     const mf = boot('rb');
     const O = 'ord-retour-une-rb';
     await aLaPorte(mf, O, true);
+    expect((await accord(mf, O, 'i-1')).status).toBe(200);
     expect((await refus(mf, O, 'r-1', 'insufficient_balance')).status).toBe(200);
     expect((await finDeFenetre(mf, O, 'x-1')).json).toMatchObject({ ok: true, kind: 'window_expired', outcome: { family: 'return', faultClass: 'buyer' } });
     expect(await retourOuvert(mf, O, 'ro-1')).toEqual({ status: 200, json: { ok: true, kind: 'return_opened' } });
@@ -305,6 +312,7 @@ describe('an act that already landed, sent again under a new id, is answered fro
     const mf = boot('fb');
     const O = 'ord-retour-une-fb';
     await aLaPorte(mf, O, true);
+    expect((await accord(mf, O, 'i-1')).status).toBe(200);
     expect((await refus(mf, O, 'r-1', 'insufficient_balance')).status).toBe(200);
     const fin = await finDeFenetre(mf, O, 'x-1');
     expect(fin.json).toMatchObject({ ok: true, kind: 'window_expired', outcome: { family: 'return', faultClass: 'buyer', attempt: { number: 2 } } });
@@ -347,6 +355,7 @@ describe('an act that already landed, sent again under a new id, is answered fro
     const mf = boot('fo');
     const O = 'ord-retour-une-fo';
     await aLaPorte(mf, O, true);
+    expect((await accord(mf, O, 'i-1')).status).toBe(200);
     expect((await refus(mf, O, 'r-1', 'insufficient_balance')).status).toBe(200);
     expect((await finDeFenetre(mf, O, 'x-1')).json).toMatchObject({ ok: true, kind: 'window_expired', outcome: { family: 'return' } });
     expect((await retourOuvert(mf, O, 'ro-1')).status).toBe(200);
@@ -360,6 +369,7 @@ describe('an act that already landed, sent again under a new id, is answered fro
     const mf = boot('hm');
     const O = 'ord-retour-une-hm';
     await aLaPorte(mf, O, true);
+    expect((await accord(mf, O, 'i-1')).status).toBe(200);
     expect((await refus(mf, O, 'r-1', 'insufficient_balance')).status).toBe(200);
     expect((await finDeFenetre(mf, O, 'x-1')).status).toBe(200);
     expect((await retourOuvert(mf, O, 'ro-1')).status).toBe(200);
@@ -377,6 +387,7 @@ describe('an act that already landed, sent again under a new id, is answered fro
     const mf = boot('hx');
     const O = 'ord-retour-une-hx';
     await aLaPorte(mf, O, true);
+    expect((await accord(mf, O, 'i-1')).status).toBe(200);
     expect((await refus(mf, O, 'r-1', 'insufficient_balance')).status).toBe(200);
     expect((await finDeFenetre(mf, O, 'x-1')).status).toBe(200);
     expect((await retourOuvert(mf, O, 'ro-1')).status).toBe(200);
