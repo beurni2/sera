@@ -29,8 +29,9 @@ import { httpCourses } from '../../../apps/dispatch-console/src/courses-port';
  *
  * It never answers in custody's place. The logistics object keeps its state
  * in `dir`, so a test can stop it, edit what it stored and start the same
- * object again (`redemarrer`), as reprendre.e2e edits a kept fact. It throws
- * rather than asserting.
+ * object again (`redemarrer`), as reprendre.e2e edits a kept fact; custody's
+ * objects keep theirs in `dirCustody` (`redemarrerCustody`), so a test can put
+ * one order's file back to an earlier moment. It throws rather than asserting.
  */
 
 export const OPS = 'test-ops-banc';
@@ -55,35 +56,41 @@ export type Json = Record<string, unknown>;
 
 export interface Banc {
   logistics: Miniflare;
-  readonly custody: Miniflare;
+  custody: Miniflare;
   /** Where the logistics object keeps its state. */
   readonly dir: string;
+  /** Where custody's objects keep theirs. */
+  readonly dirCustody: string;
   /** Every call logistics made to custody: path and body (a GET's query). */
   readonly appels: { path: string; corps: string }[];
   silencieuse: boolean;
   retenir(match: (path: string, corps: string) => boolean): { arrivee: () => Promise<void>; lacher: () => void };
   /** Stops logistics, runs `pendant` on its stored state, starts the same object again. */
   redemarrer(pendant?: (dir: string) => void): Promise<void>;
+  /** Stops custody, runs `pendant` on its stored state, starts the same objects again. */
+  redemarrerCustody(pendant?: (dir: string) => void): Promise<void>;
   fermer(): Promise<void>;
 }
 
 export function banc(): Banc {
   const dir = mkdtempSync(join(tmpdir(), 'banc-logistics-'));
+  const dirCustody = mkdtempSync(join(tmpdir(), 'banc-custody-'));
   const appels: { path: string; corps: string }[] = [];
   let quand: ((path: string, corps: string) => boolean) | undefined;
   let arrive = (): void => undefined;
   let lache: Promise<void> = Promise.resolve();
   const b = {
     dir,
+    dirCustody,
     appels,
     silencieuse: false,
   } as Banc;
-  const custody = new Miniflare({
+  const demarrerCustody = (): Miniflare => new Miniflare({
     modules: [{ type: 'ESModule', path: 'custody-worker.mjs', contents: readFileSync(CUSTODY_SCRIPT, 'utf8') }],
     compatibilityDate: '2025-07-05',
     compatibilityFlags: ['nodejs_compat'],
     durableObjects: { CUSTODY: 'CustodyDO', PACKAGE_CLAIM: 'PackageClaimDO' },
-    durableObjectsPersist: mkdtempSync(join(tmpdir(), 'banc-custody-')),
+    durableObjectsPersist: dirCustody,
     serviceBindings: { LOGISTICS: ((request: Request) => b.logistics.dispatchFetch(request.url, request as never)) as never },
     bindings: {
       SERA_CUSTODY_OPS_SECRET: CUSTODY_OPS,
@@ -103,7 +110,7 @@ export function banc(): Banc {
       arrive();
       await lache;
     }
-    return custody.dispatchFetch(request.url, request as never) as never;
+    return b.custody.dispatchFetch(request.url, request as never) as never;
   };
   const demarrer = (): Miniflare =>
     new Miniflare({
@@ -122,7 +129,7 @@ export function banc(): Banc {
     });
   Object.assign(b, {
     logistics: demarrer(),
-    custody,
+    custody: demarrerCustody(),
     retenir: (match: (path: string, corps: string) => boolean) => {
       let lacher = (): void => undefined;
       lache = new Promise<void>((r) => (lacher = r));
@@ -138,8 +145,13 @@ export function banc(): Banc {
       pendant?.(dir);
       b.logistics = demarrer();
     },
+    redemarrerCustody: async (pendant?: (d: string) => void) => {
+      await b.custody.dispose();
+      pendant?.(dirCustody);
+      b.custody = demarrerCustody();
+    },
     fermer: async () => {
-      await Promise.all([b.logistics.dispose(), custody.dispose()]);
+      await Promise.all([b.logistics.dispose(), b.custody.dispose()]);
     },
   });
   return b;
