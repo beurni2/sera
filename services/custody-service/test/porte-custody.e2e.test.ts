@@ -497,7 +497,7 @@ describe('STOCK-VENDU-1b — the refusal reaches Shop+, verbatim, at-least-once'
     });
     expect(begin.json).toMatchObject({ ok: false, reason: 'verification_not_accepted' });
     const custodian = await call(mf, 'GET', `/produce/custodian?orderId=${O}`, PRODUCE_KEY);
-    expect(custodian.json).toMatchObject({ ok: true, open: true, currentCustodian: 'seller:supplier-porte-1' });
+    expect(custodian.json).toMatchObject({ ok: true, open: true, currentCustodian: null });
     await mf.dispose();
   }, 60_000);
 

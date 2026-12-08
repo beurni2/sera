@@ -37,6 +37,18 @@ Each service has a **floor**: the oldest release that reads everything the servi
   - The custody alert about a parcel's file, said again with a new reason, stays as first received: if you closed it, it stays closed.
 - `logistics-service` on release 53, also: the marks that erase a buyer's place and voice note 30 days after her course are kept untouched, so that erasing waits; and the « coursier absent » rows (« Le coursier ne revient pas ») are kept untouched, so they wait too.
 - `logistics-service` on releases 54 or 55, also: the « coursier absent » rows wait, untouched.
+- `custody-service` on any release before batch 23: what batch 23 added waits:
+  - A seal sent before any check at the stall is still refused, but the file again names the seller as holder. Logistics reads such a file as « never picked up », so a cancel still ends that article « non enlevé ».
+  - The founder's list « this rider never carries for this supplier » is no longer asked at the stall: a rider on it can check and seal again there. « Confier » still refuses him while logistics is on batch 23. Until Séra moves forward again, take back any course of his for that supplier that was given before he was put on the list.
+  - A door payment refused because it did not come from the payment provider is still refused, but no longer sent to the founder's alerts; it shows only in custody's own events. One already waiting to be sent stays stored, untouched, and is sent once custody moves forward.
+- `logistics-service` on any release before batch 23: what batch 23 added waits:
+  - The founder's list « this rider never carries for this supplier » is kept untouched and not applied: « Confier » gives him the course again, and custody is no longer told he is on the list, so his check and seal at the stall go. Until Séra moves forward again, do not give a rider on the list a course for that supplier.
+  - A file whose seal was refused before any check, and that names the seller as holder, is read again as « picked up »: an article cancelled from a ready bag on such a file is no longer ended « non enlevé ». Do not cancel one article of a ready bag until Séra moves forward again (the same care as for batch 22).
+  - Custody's alert about a door payment from the wrong sender is refused as unreadable; custody keeps it and sends it again on its own wait, so it lands once logistics moves forward. Nothing is lost.
+  - An order Shop+ cancels after its parcel was sealed no longer adds a line to the founder's alerts. A line already there stays and can be closed as usual.
+  - « Retirer un coursier » no longer marks his number as used. Below batch 22 the mark is not read either: until Séra moves forward again, do not register a new rider under the number of one you removed.
+
+**Batch 23 ships custody first, then logistics.** Custody already reads the « on the list » answer logistics adds, and treats it as « not on the list » while logistics has not moved; and the one alert the older logistics cannot read waits at custody, sent again until logistics reads it.
 
 **The reader comes first.** A change to what a service stores always ships in two releases: first a release that can read the new record, then the release that writes it. So the release before a writer can always read what the writer stored, and the floor only has to move when the founder decides it.
 

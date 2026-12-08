@@ -182,7 +182,7 @@ async function courseConfiee(
   const composed = await ops(mf, '/ops/task', { command_id: composeId ?? `${prefix}-t`, orderId, location: LOC, window: WIN });
   expect(composed['ok'], JSON.stringify(composed)).toBe(true);
   // Register only when this rider is new to the roster (the seam test
-  // re-confies a course to a rider it removed and re-registers).
+  // gives a second course to the rider whose first one was delivered).
   const roster = (await ops(mf, '/ops/riders')) as { riders?: { riderId: string }[] };
   if (!(roster.riders ?? []).some((r) => r.riderId === riderId)) {
     await ops(mf, '/ops/riders', { riderId, displayName: riderId, phoneAlias: prefix });
@@ -192,7 +192,8 @@ async function courseConfiee(
   const { acts, session } = appPorts(mf);
   await acts.ackPrivacy(code);
   const shift = await acts.startShift(code);
-  if (!shift.ok && shift.reason !== 'already_on_shift') throw new Error(`start refused: ${JSON.stringify(shift)}`);
+  // A rider given a second course is still on shift from the first.
+  if (!shift.ok && !(shift.reason === 'refused' && shift.refus === 'already_on_shift')) throw new Error(`start refused: ${JSON.stringify(shift)}`);
   const granted = await ops(mf, '/ops/assign', { command_id: `${prefix}-a`, taskId: composed['taskId'], riderId });
   expect(granted['ok'], JSON.stringify(granted)).toBe(true);
   const assignmentId = (granted['assignment'] as Json)['assignmentId'] as string;
@@ -342,17 +343,22 @@ describe('COURSE-LIVRÉE — the seam, end to end, and the rider walks free', ()
     expect(after.json).toMatchObject({ ok: true, status: 'deja_livree' });
     expect((after.json['assignment'] as Json)['deliveredAt']).toBe(deliveredAt);
 
-    // ═══ THE RIDER IS FREE. Remove stops refusing rider_carrying… ═══
-    const removed = await ops(logistics, '/ops/riders/remove', { riderId: RIDER, custodyNotBegun: true });
-    expect(removed).toMatchObject({ ok: true, status: 'removed' });
-
-    // …and the same riderId is ASSIGNABLE again: if the delivered course's
-    // anchored lease had not released (cause 'completed'), THE authority
-    // would refuse this acquire 'rider_already_leased' whatever the roster
-    // says. The outcome, not the guard.
+    // ═══ THE RIDER IS FREE. The same riderId is ASSIGNABLE again: if the
+    // delivered course's anchored lease had not released (cause
+    // 'completed'), THE authority would refuse this acquire
+    // 'rider_already_leased' whatever the roster says. The outcome, not the
+    // guard. Asked before any removal: a removed number is never registered
+    // again, so this is the one moment the same riderId can be asked. ═══
     const again = await courseConfiee(logistics, 'ord-livree-seam-2', RIDER, 's2');
     expect(again.assignmentId).toBeTruthy();
     expect(await moiAssignment(logistics, again.code)).not.toBeNull();
+
+    // …and Remove stops refusing rider_carrying: the second course taken back
+    // from him, neither it nor the delivered one keeps him « carrying ».
+    const repris = await ops(logistics, '/ops/assignment/take-back', { command_id: 's2-tb', assignmentId: again.assignmentId, custodyNotBegun: true });
+    expect(repris['ok'], JSON.stringify(repris)).toBe(true);
+    const removed = await ops(logistics, '/ops/riders/remove', { riderId: RIDER, custodyNotBegun: true });
+    expect(removed).toMatchObject({ ok: true, status: 'removed' });
   }, 120_000);
 
   it('the rider’s requests claim 2020: the course closes on Séra’s clock, on the logistics ledger and in the fleet count', async () => {

@@ -7,6 +7,7 @@ import {
   PlatformEventSchema,
   ReadinessMessageV1Schema,
   ReturnCheckAnswerV1Schema,
+  SupplierRefSchema,
 } from '@platform/contracts';
 import { createLogger, type Logger } from '@sera/observability';
 import {
@@ -374,10 +375,20 @@ const CODEHASH_PREFIX = 'codehash:';
 const RIDERCODE_PREFIX = 'ridercode:';
 /**
  * A rider number marked retired is never given to a new person: whatever Séra
- * keeps under that number stays with the rider who had it. The mark is read
- * here; a stored record is read by one release before any release writes it.
+ * keeps under that number stays with the rider who had it. « Retirer » writes
+ * the mark; registration reads it.
  */
 const RETRAIT_PREFIX = 'rider-retire:v1:';
+/**
+ * Founder choice 10 — « this rider never carries for this supplier »: one
+ * record per rider, keyed by the supplier's bare reference (the readiness
+ * message's `supplierRef`) with the instant it was put on the list.
+ */
+const EXCLUSIONS_PREFIX = 'coursier-exclusions:v1:';
+interface ExclusionsCoursier {
+  riderId: string;
+  fournisseurs: Record<string, string>;
+}
 
 /** The honest "no fact was ever posted" instant — visibly ancient, never now. */
 const ABSENT_AS_OF = '1970-01-01T00:00:00.000Z';
@@ -549,7 +560,9 @@ const idAlerte = (v: unknown): v is string => isStr(v) && v.length <= 256;
  *  `message` only on message_not_delivered. */
 interface AlerteVue {
   id: string;
-  scenario: 'ready_package_no_task' | 'impossible_custody' | 'evidence_not_validated_aging' | 'door_paid_then_refused' | 'door_paid_but_course_refused' | 'message_not_delivered';
+  scenario:
+    | 'ready_package_no_task' | 'impossible_custody' | 'evidence_not_validated_aging' | 'door_paid_then_refused' | 'door_paid_but_course_refused'
+    | 'message_not_delivered' | 'producer_actor_mismatch' | 'order_cancelled_after_seal';
   orderId: string;
   message?: string;
   packageId?: string;
@@ -620,6 +633,15 @@ function lireAlerte(raw: unknown): AlerteVue | null {
     if (p['fault_class'] !== 'unknown' && !FaultClassSchema.safeParse(p['fault_class']).success) return null;
     if (typeof p['fee_retained'] !== 'boolean' || !isIso(since)) return null;
     return { id: `door_paid_but_course_refused:${orderId}`, scenario: 'door_paid_but_course_refused', orderId, since };
+  }
+  // A door payment custody refused because it did not come from the payment
+  // provider: the sender is read to check the alert is whole, never kept.
+  if (p['scenario'] === 'producer_actor_mismatch') {
+    const since = parsed.data.envelope.serverTime;
+    if (!seules(['scenario', 'event_name', 'order_id', 'actor', 'expected_class', 'actor_class'])) return null;
+    if (p['event_name'] !== 'payment.door_leg_confirmed.v1' || p['expected_class'] !== 'payment_provider') return null;
+    if (!idAlerte(p['actor']) || !idAlerte(p['actor_class']) || !isIso(since)) return null;
+    return { id: `producer_actor_mismatch:${orderId}`, scenario: 'producer_actor_mismatch', orderId, since };
   }
   // One of custody's messages that did not reach its person: one line per
   // order and message, since custody's instant. It repairs and decides nothing.
@@ -1428,6 +1450,11 @@ export class LogisticsDO {
     return (this.aEcrire[key] as T | undefined) ?? (await this.state.storage.get<T>(key));
   }
 
+  /** The suppliers this rider never carries for (founder choice 10): reference → when listed. */
+  private async exclusionsDe(riderId: string): Promise<Record<string, string>> {
+    return (await this.ligneFlotte<ExclusionsCoursier>(`${EXCLUSIONS_PREFIX}${riderId}`))?.fournisseurs ?? {};
+  }
+
   /** The book as the fleet rules read it: the hot value, and only the rows the act at hand reads. */
   private vueFlotte(lignes: Partial<Pick<FlotteSnapshot, 'entries' | 'shifts' | 'courses' | 'replays'>> = {}): FlotteSnapshot {
     return { ...FLOTTE_VIDE, motos: this.flotte.motos, hypotheses: this.flotte.hypotheses, ...lignes };
@@ -1809,6 +1836,18 @@ export class LogisticsDO {
   }
 
   /**
+   * Shop+ cancelled an order whose parcel a rider already sealed: the parcel
+   * is his and its road does not move (SE-I04), so the founder is told, on
+   * his alerts, once per order — the first line stays, as custody's do.
+   */
+  private async annuleeApresScelle(orderId: string, now: string): Promise<void> {
+    const id = `order_cancelled_after_seal:${orderId}`;
+    const key = `${ALERTE_PREFIX}${id}`;
+    if ((this.aEcrire[key] ?? (await this.state.storage.get<AlerteStockee>(key))) !== undefined) return;
+    this.aEcrire[key] = { id, scenario: 'order_cancelled_after_seal', orderId, since: now, recuAt: now } satisfies AlerteStockee;
+  }
+
+  /**
    * Custody's check of a cancelled order, accepted and not sealed, cancelled
    * by custody's own act for a check cancelled before the seal (command id
    * `annulation-<order>`). `scelle` when custody began (on record, or landed
@@ -1840,8 +1879,8 @@ export class LogisticsDO {
 
   /**
    * Is this article still at its seller? Custody's own word, read fresh: no
-   * courier ever took it under seal, no one holds it, and no check at the
-   * stall was accepted. A file custody never opened is that too. Silence, or
+   * courier ever took it under seal, no one but its seller holds it, and no
+   * check at the stall was accepted. A file custody never opened is that too. Silence, or
    * a custody that does not say all of it, is `muet` — never read as « never
    * picked up ».
    */
@@ -1865,7 +1904,10 @@ export class LogisticsDO {
       const scelle = body['custodyBegun'];
       const tenu = body['currentCustodian'];
       if (typeof scelle !== 'boolean' || !(typeof verifiePar === 'string' || verifiePar === null) || !(typeof tenu === 'string' || tenu === null)) return 'muet';
-      return !scelle && verifiePar === null && tenu === null;
+      // A seller named with no check and no seal is still at the stall: older
+      // custody releases wrote that line when they refused a seal sent before
+      // any check, and a ledger is never rewritten.
+      return !scelle && verifiePar === null && (tenu === null || tenu.startsWith('seller:'));
     } catch (e) {
       journalService(orderId).warn('custody_read_failed', { ...idJournal(orderId), error: nomErreur(e) });
       return 'muet';
@@ -2651,6 +2693,7 @@ export class LogisticsDO {
         try {
           const fin = await this.annulerAvantLeScelle(orderId, course, incoming, now);
           if (fin === 'muet') return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+          if (fin === 'scelle') await this.annuleeApresScelle(orderId, now);
         } finally {
           this.reprisesEnCours.delete(course.assignmentId);
         }
@@ -2669,6 +2712,7 @@ export class LogisticsDO {
         let mot: boolean | 'muet';
         try {
           const controle = await this.annulerControle(orderId, now);
+          if (controle === 'scelle') await this.annuleeApresScelle(orderId, now);
           mot = controle === 'muet' ? 'muet' : controle === 'scelle' ? false : await this.jamaisEnleve(orderId);
         } finally {
           this.annulationsEnCours.delete(orderId);
@@ -2851,6 +2895,41 @@ export class LogisticsDO {
       return Response.json({ ok: true, rider: this.registry.rider(existing.riderId) });
     }
     /**
+     * Founder choice 10 — his riders desk keeps a short list « this rider
+     * never carries for this supplier ». The supplier is named by its bare
+     * reference only (never a phone, never a name). « Confier » and the two
+     * pickup acts at custody read it; the road and the door never do.
+     */
+    if (request.method === 'GET' && pathname === '/ops/riders/exclusions') {
+      const lignes = await this.state.storage.list<ExclusionsCoursier>({ prefix: EXCLUSIONS_PREFIX });
+      const exclusions = [...lignes.values()]
+        .flatMap((r) => Object.entries(r.fournisseurs).map(([supplierId, at]) => ({ riderId: r.riderId, supplierId, at })))
+        .sort((a, b) => (a.riderId === b.riderId ? (a.supplierId < b.supplierId ? -1 : 1) : a.riderId < b.riderId ? -1 : 1));
+      return Response.json({ ok: true, exclusions });
+    }
+    if (request.method === 'POST' && pathname === '/ops/riders/exclusions') {
+      const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+      if (body === null || !isStr(body['riderId']) || typeof body['exclu'] !== 'boolean' || !SupplierRefSchema.safeParse(body['supplierId']).success) {
+        return malformed();
+      }
+      const riderId = (body['riderId'] as string).trim();
+      const supplierId = body['supplierId'] as string;
+      const cle = `${EXCLUSIONS_PREFIX}${riderId}`;
+      const fournisseurs = await this.exclusionsDe(riderId);
+      if (body['exclu'] === true) {
+        if (this.registry.rider(riderId) === undefined) return Response.json({ ok: false, reason: 'unknown_rider' }, { status: 404 });
+        const deja = fournisseurs[supplierId];
+        if (deja !== undefined) return Response.json({ ok: true, status: 'exclu', riderId, supplierId, at: deja, duplicate: true });
+        this.aEcrire[cle] = { riderId, fournisseurs: { ...fournisseurs, [supplierId]: now } } satisfies ExclusionsCoursier;
+        return Response.json({ ok: true, status: 'exclu', riderId, supplierId, at: now, duplicate: false });
+      }
+      if (fournisseurs[supplierId] === undefined) return Response.json({ ok: true, status: 'retire', riderId, supplierId, duplicate: true });
+      const reste = Object.fromEntries(Object.entries(fournisseurs).filter(([id]) => id !== supplierId));
+      if (Object.keys(reste).length === 0) await this.state.storage.delete(cle);
+      else this.aEcrire[cle] = { riderId, fournisseurs: reste } satisfies ExclusionsCoursier;
+      return Response.json({ ok: true, status: 'retire', riderId, supplierId, duplicate: false });
+    }
+    /**
      * ═══ RETIRER UN COURSIER — the roster removal (founder, 2026-08-12) ═══
      *
      * « add a way to remove riders as well on coursiers. » The desk could
@@ -2929,6 +3008,8 @@ export class LogisticsDO {
       if (code !== undefined) keys.push(`${CODEHASH_PREFIX}${code.hash}`);
       await this.state.storage.delete(keys);
       this.registry.remove(riderId);
+      // His number is never given to a new person (read at `/ops/riders`).
+      this.aEcrire[`${RETRAIT_PREFIX}${riderId}`] = { riderId, at: now };
       // No explicit persist: `fetch` persists after EVERY non-GET (see the
       // wrapper), which is why `/ops/riders` and `/ops/riders/certify` do not
       // call it either. A second write here would be a second durable put for
@@ -3294,6 +3375,14 @@ export class LogisticsDO {
         if (nonScelles.length > 0) {
           return Response.json({ ok: false, reason: 'pickup_verified_not_sealed', orderIds: nonScelles }, { status: 409 });
         }
+      }
+      // Founder choice 10: not given a course whose supplier he never carries
+      // for. A parcel he already holds goes on with him (one custodian, SE-I04),
+      // and an order whose supplier Séra was never told is not refused.
+      if (enAttente) {
+        const exclus = await this.exclusionsDe((body['riderId'] as string).trim());
+        const refuses = ordresTache.filter((id) => !tenus.includes(id) && exclus[this.readinessFacts[id]?.supplierRef ?? ''] !== undefined);
+        if (refuses.length > 0) return Response.json({ ok: false, reason: 'rider_excluded_for_supplier', orderIds: refuses }, { status: 409 });
       }
       if (this.ridersPortantHorsCourse(tenus).has((body['riderId'] as string).trim())) {
         return Response.json({ ok: false, reason: 'rider_already_has_active_assignment' }, { status: 409 });
@@ -4385,6 +4474,8 @@ export class LogisticsDO {
       if (record === null) return unauthorized();
       if (orderId === undefined) return Response.json({ ok: true, riderId: record.riderId });
       const course = this.courseDe(orderId.trim());
+      const fournisseur = this.readinessFacts[orderId.trim()]?.supplierRef;
+      const exclu = fournisseur !== undefined && (await this.exclusionsDe(record.riderId))[fournisseur] !== undefined;
       return Response.json({
         ok: true,
         riderId: record.riderId,
@@ -4392,6 +4483,10 @@ export class LogisticsDO {
           course !== undefined && course.riderId === record.riderId && course.status === 'acknowledged' && !this.reprisesEnCours.has(course.assignmentId) &&
           // An article of the bag cancelled, or being cancelled, is not his to check or seal.
           !this.annulationsEnCours.has(orderId.trim()) && this.colisCourses[course.assignmentId]?.reglement[orderId.trim()] !== 'non_enlevee',
+        // Founder choice 10: custody refuses the check and the seal by this
+        // name. Said only when true: absent is « not on the list », as an
+        // older logistics answers and as custody's stand-ins answer.
+        ...(exclu ? { fournisseurExclu: true } : {}),
       });
     }
 
