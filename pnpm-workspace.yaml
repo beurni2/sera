@@ -64,7 +64,9 @@ onlyBuiltDependencies:
 # CANON 3.36.0 (batch 21, founder's cards 2026-12-07 « Yes, all of them ») — the
 # rule book carries his batch 21 rulings and the door payment's time; no shape
 # changes.
+# CANON 3.37.0 (batch 22) — the rule book's rollback floor, and the one shared
+# « looks like a phone number » check (Shop+'s, moved into the canon).
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#bf688ebf85a781f04408bfb0c310c31657ea5377&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#bf688ebf85a781f04408bfb0c310c31657ea5377&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#bf688ebf85a781f04408bfb0c310c31657ea5377&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#ef6ae729670aff9799bea103789e6fe052f684a1&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#ef6ae729670aff9799bea103789e6fe052f684a1&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#ef6ae729670aff9799bea103789e6fe052f684a1&path:packages/ui-tokens"
