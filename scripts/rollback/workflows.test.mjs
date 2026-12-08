@@ -40,10 +40,11 @@ test('decide.mjs and its test are the coordinator\'s bytes', () => {
 // ═══ THE FLOORS ═══
 
 const FLOORS = () => JSON.parse(lire('docs', 'runbooks', 'rollback-floors.json'));
-/** The founder's floors (choice 11; custody raised to 42 on the coordinator's card). Raising one is his decision. */
+/** The founder's floors (choice 11; custody raised to 42 on the coordinator's card; logistics raised to 58 by his
+ *  rule that a release which starts saving something new raises the floor to the first release that reads it). Raising one is his decision. */
 const APPROUVES = {
   'custody-service': { sha: '64836eb1cb8e0914b26df72d2c6a3df2500d2e5a', label: 'custody-deploy 42' },
-  'logistics-service': { sha: 'c38d9699243c844686e411305a96a3bb4d0534c8', label: 'logistics-deploy 53' },
+  'logistics-service': { sha: '1c370e002e94a5a67a712e853c9ef040f25d8c63', label: 'logistics-deploy 58' },
 };
 
 /** The rollback's `service` choices. */
