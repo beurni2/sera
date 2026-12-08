@@ -2106,6 +2106,12 @@
     "screenClass": "label"
   },
   {
+    "key": "colis.article_un",
+    "fr": "article",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
     "key": "colis.porte_titre",
     "fr": "La cliente regarde chaque article.",
     "register": "neutral",

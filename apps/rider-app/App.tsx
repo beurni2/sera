@@ -3256,7 +3256,7 @@ export default function App() {
                   <FasoPosterTitle>{t('course.proposee_titre')}</FasoPosterTitle>
                   {/* COLIS-FOURNISSEUR-1 — one course, one bag, several articles: said first. */}
                   {colis !== null ? (
-                    <FasoStatusChip tone="accent" label={`${t('colis.un_colis')} ${articlesPortes.length} ${t('colis.articles')}`} />
+                    <FasoStatusChip tone="accent" label={`${t('colis.un_colis')} ${articlesPortes.length} ${t(articlesPortes.length === 1 ? 'colis.article_un' : 'colis.articles')}`} />
                   ) : null}
                   {/* Her exact place, her landmark, « Itinéraire » and her voice
                       come with « Accepter » (Séra Build Spec §1: just-in-time
@@ -3317,7 +3317,7 @@ export default function App() {
                   {RepereVoix()}
                   <FasoStatusChip tone="info" label={t(assignmentStateKey(liveAssignment.status))} />
                   {colis !== null ? (
-                    <FasoStatusChip tone="accent" label={`${t('colis.un_colis')} ${articlesPortes.length} ${t('colis.articles')}`} />
+                    <FasoStatusChip tone="accent" label={`${t('colis.un_colis')} ${articlesPortes.length} ${t(articlesPortes.length === 1 ? 'colis.article_un' : 'colis.articles')}`} />
                   ) : null}
                   {/* An article of the bag cancelled at the stall stays with its
                       supplier: said here until he sets off, never at her door. */}

@@ -13,7 +13,10 @@ import { __modeChargement } from './doubles/expo-audio';
  * says to leave it there; he checks, seals, carries and hands over only what
  * he carries, and reaches « Livré ».
  *
- * Two moments for the cancel:
+ * Three moments for the cancel:
+ *   · before he is offered the course — the offer and the stall count the
+ *     one article he carries, « Un colis de 1 article » (the noun agrees
+ *     with its count);
  *   · before his check — the session already names it when he reads the stall;
  *   · after his check, before his next read — his seal goes out for the whole
  *     bag, custody refuses the cancelled article (`403 rider_not_assigned`,
@@ -210,6 +213,32 @@ describe('one article of the bag cancelled at the stall', () => {
     for (const p of ['/rider/door/inspection', '/rider/delivery/drop']) {
       expect(w.calls.filter((c) => c.path === p).map(ordreDe), p).toEqual([A]);
     }
+    s.unmount();
+  }, 30_000);
+
+  it('cancelled before he is offered the course: the offer and the stall count the one article he carries in the singular, and he reaches « Livré »', async () => {
+    const m: Monde = { acceptee: false, livree: false, annulee: true, quand: 'acceptation', accords: new Set() };
+    const w = wire([logistics(m), custody(m)]);
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Entrer');
+    for (let i = 0; i < 2; i += 1) await s.settle();
+    const compte = (): { juste: boolean; pluriel: boolean } => ({
+      juste: s.texts().includes('Un colis de 1 article'),
+      pluriel: s.texts().some((t) => t.includes('1 articles')),
+    });
+    expect(compte(), `the offer: ${ecran(s)}`).toEqual({ juste: true, pluriel: false });
+
+    await s.press('Accepter la course');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows(MOT_I), ecran(s)).toBe(true);
+    expect(compte(), `the stall: ${ecran(s)}`).toEqual({ juste: true, pluriel: false });
+    for (let i = 2; i >= 0; i -= 1) await s.press('Oui', i);
+    await s.press('Envoyer la vérification');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.canPress('En route'), ecran(s)).toBe(true);
+    await jusquALaRemise(s);
+    expect(actesPour(w, B), 'nothing is ever sent for the cancelled article').toEqual([]);
     s.unmount();
   }, 30_000);
 });

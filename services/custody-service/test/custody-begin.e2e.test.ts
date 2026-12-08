@@ -155,7 +155,7 @@ describe('custody begins only after verification AND seal (SE-I05)', () => {
     await mf.dispose();
   }, 60_000);
 
-  it('refuses the seal before the pickup is verified — the spine decides the order, not the door', async () => {
+  it('refuses the seal before the pickup is verified, and writes nothing', async () => {
     const dir = freshDir('order');
     const mf = boot(dir);
     await armedOrder(mf);
@@ -166,20 +166,15 @@ describe('custody begins only after verification AND seal (SE-I05)', () => {
     expect(early.json).toMatchObject({ ok: false, reason: 'verification_not_accepted' });
 
     /**
-     * ⚠ WHAT « NOTHING MOVED » ACTUALLY MEANS HERE, and my first draft of this
-     * test asserted the wrong thing. It expected NO custodian at all. The
-     * ledger in fact records `seller:{supplierId}` — because the refused
-     * command still established the seller's custody, so that the transition's
-     * `from` is corroborated rather than asserted.
-     *
-     * That entry is TRUE: the supplier really does hold the package until the
-     * rider takes it, and SE-I04 is satisfied by it (exactly one custodian).
-     * The invariant this test defends is not « the ledger is empty » — it is
-     * CUSTODY NEVER REACHED THE COURIER. Asserting my assumption instead of the
-     * invariant would have been a test that fails honest code.
+     * « NOTHING MOVED » MEANS NOTHING IS WRITTEN. A seal with no accepted
+     * check is refused before the command is logged (SE-I05), so the ledger
+     * names no holder at all: the seller's line is written only on the way to
+     * a courier, never for goods no one checked. And custody never reached the
+     * courier.
      */
     const led = await hit(mf, 'GET', `/ops/ledger?orderId=${ORDER}`);
-    expect(led.json).toMatchObject({ currentCustodian: `seller:${SUPPLIER}` });
+    expect(led.json).toMatchObject({ currentCustodian: null });
+    expect(led.json['entries']).toEqual([]);
     expect(String(led.json['currentCustodian'])).not.toContain('courier');
     await mf.dispose();
   }, 60_000);
