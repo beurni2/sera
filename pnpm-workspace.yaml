@@ -70,7 +70,11 @@ onlyBuiltDependencies:
 # the supplier, the never-carries list, one fault per doorstep, the floor goes
 # up with the release that writes), the widened « looks like a phone number »
 # check, and the answers Séra and Shop+ recorded for their new doors.
+# CANON 3.39.0 (batch 24) — the rule book's new lines (SOS places and the
+# false-alarm button, the founder's rescue buttons on his riders desk, an order
+# cancelled after the seal), the buyer site's first-visit count, and the
+# answers Séra recorded for the doors behind the founder's desks.
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#f7b7beaaa81df4a76fe774e9abed65482ec3190a&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#f7b7beaaa81df4a76fe774e9abed65482ec3190a&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#f7b7beaaa81df4a76fe774e9abed65482ec3190a&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#c50b044435820359216fb78b4ed7ce6e75dd38ac&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#c50b044435820359216fb78b4ed7ce6e75dd38ac&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#c50b044435820359216fb78b4ed7ce6e75dd38ac&path:packages/ui-tokens"
