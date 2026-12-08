@@ -19,8 +19,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#040cd0cb64fd21a70cd02c21def45ab51567b0b5&path:packages/contracts",
-    "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#040cd0cb64fd21a70cd02c21def45ab51567b0b5&path:packages/kernel-types"
+    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#f7b7beaaa81df4a76fe774e9abed65482ec3190a&path:packages/contracts",
+    "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#f7b7beaaa81df4a76fe774e9abed65482ec3190a&path:packages/kernel-types"
   },
   "devDependencies": {
     "typescript": "^5.9.2",
