@@ -353,6 +353,16 @@ const VEILLE_PREUVE_KEY = 'custody:veille-preuve:v1';
  *  slot holding exactly this as free (`reveilLibre`), so no detector wake
  *  ever delays an existing wire. */
 const REVEIL_DETECTEUR_KEY = 'custody:reveil-detecteur:v1';
+/**
+ * Founder choice: a repeat that changes nothing on the parcel — a proof sent
+ * again once one is recorded, her code typed again once the parcel is hers,
+ * a door payment Shop+ sends again after its « not awaited » — is answered as
+ * before and only COUNTED here, per kind, beside the file: never a new entry
+ * of it, so a sender that keeps repeating cannot grow the file. Every other
+ * refusal is kept as before. Outside the head: the count proves nothing.
+ */
+const REPETITIONS_KEY = 'custody:repetitions:v1';
+type Repetition = 'evidence_already_submitted' | 'deja_livree' | 'door_signal_not_awaited';
 
 /**
  * The proof's window: `ops-aging-policy.v1`'s 30 minutes, or a SHORTER value
@@ -538,7 +548,7 @@ export type CustodyCommand =
        */
       riderId?: string;
       /** The object's own mark, as on `confirm_drop` (`doorRuleOf`). */
-      doorRule?: 2;
+      doorRule?: 2 | 3;
       at: string;
     }
   | {
@@ -565,7 +575,7 @@ export type CustodyCommand =
        * on every command logged before it existed, which therefore replays
        * by the rule it was answered by.
        */
-      doorRule?: 2;
+      doorRule?: 2 | 3;
       at: string;
     }
   | {
@@ -590,7 +600,7 @@ export type CustodyCommand =
        * on every command logged before it existed, which therefore replays
        * by the rule it was answered by.
        */
-      doorRule?: 2;
+      doorRule?: 2 | 3;
       at: string;
     }
   | {
@@ -612,7 +622,7 @@ export type CustodyCommand =
        * on every command logged before it existed, which therefore replays
        * by the rule it was answered by.
        */
-      doorRule?: 2;
+      doorRule?: 2 | 3;
       at: string;
     }
   | {
@@ -652,7 +662,7 @@ export type CustodyCommand =
        */
       dispatcherDecided?: true;
       /** The object's own mark, as on `confirm_drop` (`doorRuleOf`). */
-      doorRule?: 2;
+      doorRule?: 2 | 3;
       at: string;
     }
   | {
@@ -674,7 +684,7 @@ export type CustodyCommand =
        * on every command logged before it existed, which therefore replays
        * by the rule it was answered by.
        */
-      doorRule?: 2;
+      doorRule?: 2 | 3;
       at: string;
     }
   | {
@@ -695,7 +705,7 @@ export type CustodyCommand =
        * on every command logged before it existed, which therefore replays
        * by the rule it was answered by.
        */
-      doorRule?: 2;
+      doorRule?: 2 | 3;
       at: string;
     }
   | {
@@ -920,9 +930,11 @@ function fingerprint(cmd: CustodyCommand): string {
 }
 
 /** The rule a door act is judged by: the object's mark, or rule 1 for a
- *  command logged before the mark existed. */
-function doorRuleOf(cmd: { doorRule?: 2 }): DoorRule {
-  return cmd.doorRule === 2 ? 2 : 1;
+ *  command logged before the mark existed. Rule 3 is read here before this
+ *  object writes it (every door act below still writes 2), so the release
+ *  that first writes it is never replayed by one that cannot read it. */
+function doorRuleOf(cmd: { doorRule?: 2 | 3 }): DoorRule {
+  return cmd.doorRule === 3 ? 3 : cmd.doorRule === 2 ? 2 : 1;
 }
 
 /**
@@ -2201,6 +2213,58 @@ export class CustodyDO {
     if (proof !== undefined) await this.autoDecideAfterEvidence(proof.cmd.command_id);
   }
 
+  /** One more repeat of this kind, counted beside the file (`REPETITIONS_KEY`). */
+  private async compterRepetition(kind: Repetition): Promise<void> {
+    const compte = (await this.state.storage.get<Record<string, number>>(REPETITIONS_KEY)) ?? {};
+    await this.state.storage.put(REPETITIONS_KEY, { ...compte, [kind]: (compte[kind] ?? 0) + 1 });
+  }
+
+  /** The last door payment logged « not awaited » that names this order — the
+   *  provider's word as Shop+ forwarded it, still uncounted. Only a funded one
+   *  (held or captured, the door's own test): the release before this one
+   *  logged « not awaited » whatever the status said, and such a row is never
+   *  judged again. */
+  private paiementNonAttendu(): Extract<CustodyCommand, { kind: 'door_signal' }> | undefined {
+    const finance = (event: unknown): boolean => {
+      const payload = (event as { payload?: unknown } | null)?.payload;
+      const statut = payload !== null && typeof payload === 'object' ? (payload as Record<string, unknown>)['status'] : undefined;
+      return statut === 'held' || statut === 'captured';
+    };
+    const rows = this.log.filter(
+      (row) => row.cmd.kind === 'door_signal' && row.outcome.httpStatus === 409 && row.outcome.body['reason'] === 'door_signal_not_awaited' && finance(row.cmd.event),
+    );
+    const dernier = rows.reverse().find((row) => row.cmd.kind === 'door_signal' && this.spine!.signalNommeCetteCommande(row.cmd.event));
+    return dernier?.cmd as Extract<CustodyCommand, { kind: 'door_signal' }> | undefined;
+  }
+
+  /**
+   * Her accord landed after the provider confirmed her payment: that
+   * payment, logged « not awaited », is judged again now, as its own logged
+   * command — keyed on the payment's own id, so it is judged once whatever
+   * repeats. A crash between the two commits is healed by the accord's
+   * redelivery (`autoDecideAfterEvidence`'s pattern), and Shop+, still told
+   * « not awaited », keeps sending it meanwhile.
+   */
+  private async rejugerPaiementApresAccord(): Promise<void> {
+    if (this.spine!.isDoorPaymentConfirmed()) return;
+    const paiement = this.paiementNonAttendu();
+    if (paiement === undefined) return;
+    const cmd: CustodyCommand = {
+      kind: 'door_signal',
+      command_id: `rejuge-${paiement.command_id}`,
+      event: paiement.event,
+      doorRule: 2,
+      at: new Date().toISOString(),
+    };
+    if (this.priorFor(cmd).kind !== 'none') return;
+    const applied = this.apply(this.spine!, cmd) as { ok: true; duplicate: boolean } | { ok: false; reason?: string; alert?: unknown };
+    // Still not awaited and nothing raised: nothing changed, nothing is kept.
+    if (!applied.ok && applied.reason === 'door_signal_not_awaited' && applied.alert === undefined) return;
+    await this.commit(cmd, applied.ok
+      ? { httpStatus: 200, body: { ok: true, duplicate: applied.duplicate } }
+      : { httpStatus: 409, body: { ok: false, reason: applied.reason ?? 'refused' } });
+  }
+
   /** Persist the log ATOMICALLY WITH nothing else — the log IS the state.
    *  A command is applied in memory first, then committed; if the commit
    *  throws, `fetch` above drops the in-memory spine and the next request
@@ -3437,11 +3501,16 @@ export class CustodyDO {
         return Response.json({ ok: false, reason: 'not_arrived' }, { status: 409 });
       }
       const applied = this.apply(this.spine!, cmd) as { ok: boolean; reason?: string };
+      if (!applied.ok && applied.reason === 'evidence_already_submitted') {
+        // A proof already on record: the same answer, counted, not kept.
+        await this.healDecision();
+        await this.compterRepetition('evidence_already_submitted');
+        return Response.json({ ok: false, reason: 'evidence_already_submitted' }, { status: 409 });
+      }
       const recorded: RecordedOutcome = applied.ok
         ? { httpStatus: 200, body: { ok: true, status: 'evidence_recorded' } }
         : { httpStatus: 409, body: { ok: false, reason: applied.reason ?? 'refused' } };
       await this.commit(cmd, recorded);
-      if (!applied.ok && applied.reason === 'evidence_already_submitted') await this.healDecision();
       // FOUNDER RULING 2 — the decision follows the evidence in the SAME
       // request, as its own logged command (see autoDecideAfterEvidence).
       // AFTER the evidence commit, deliberately: only synchronous code and
@@ -3552,12 +3621,20 @@ export class CustodyDO {
       const applied = this.apply(this.spine!, cmd) as
         | { ok: true; duplicate: boolean }
         | { ok: false; reason?: string };
+      if (applied.ok && applied.duplicate) {
+        // Her code again once the parcel is hers: « déjà livrée », counted, not
+        // kept — and still the recovery moment below, rows rebuilt first as
+        // on a replayed drop.
+        const missing = await this.absentDropRows(this.log);
+        if (Object.keys(missing).length > 0) await this.state.storage.put(missing);
+        await this.compterRepetition('deja_livree');
+      }
       const recorded: RecordedOutcome = !applied.ok
         ? { httpStatus: 409, body: { ok: false, reason: applied.reason ?? 'refused' } }
         : applied.duplicate
           ? { httpStatus: 200, body: { ok: true, status: 'deja_livree' } }
           : { httpStatus: 200, body: { ok: true, status: 'custody_with_customer' } };
-      await this.commit(cmd, recorded);
+      if (!(applied.ok && applied.duplicate)) await this.commit(cmd, recorded);
       if (applied.ok && applied.duplicate) {
         /**
          * ═══ THE STATE-DUPLICATE IS A RECOVERY MOMENT TOO (verifier MAJOR,
@@ -3647,7 +3724,11 @@ export class CustodyDO {
         at: doorRider !== null && doorRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
       const prior = this.priorFor(cmd);
-      if (prior.kind === 'duplicate') return this.replayOutcome(prior.outcome, cmd);
+      if (prior.kind === 'duplicate') {
+        // Her accord redelivered: the payment it owes a second judgement is healed here.
+        if (prior.outcome.httpStatus === 200 && prior.outcome.body['kind'] === 'accepted') await this.rejugerPaiementApresAccord();
+        return this.replayOutcome(prior.outcome, cmd);
+      }
       if (this.notTheHand(doorRider)) {
         return Response.json({ ok: false, reason: 'not_the_custodian' }, { status: 409 });
       }
@@ -3679,6 +3760,8 @@ export class CustodyDO {
             ? { httpStatus: 200, body: { ok: true, kind: 'valid_rejection', faultClass: applied.faultClass, ...repeated } }
             : { httpStatus: 200, body: { ok: true, kind: 'invalid_rejection', ladder: applied.ladder, ...repeated } };
       await this.commit(cmd, recorded);
+      // Her accord, recorded or repeated: a payment the provider confirmed before it now counts.
+      if (applied.ok && applied.kind === 'accepted') await this.rejugerPaiementApresAccord();
       return Response.json(recorded.body, { status: recorded.httpStatus });
     }
 
@@ -3752,9 +3835,23 @@ export class CustodyDO {
       if (this.tooLargeToCommit(cmd)) {
         return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
       }
+      // Only a funded payment pays her door leg: the provider's word must say
+      // it is held or captured. Anything else is refused before it is judged,
+      // and nothing is written.
+      const statut = (event as { payload?: unknown }).payload;
+      const finance = statut !== null && typeof statut === 'object' ? (statut as Record<string, unknown>)['status'] : undefined;
+      if (finance !== 'held' && finance !== 'captured') {
+        return Response.json({ ok: false, reason: 'door_signal_invalid' }, { status: 409 });
+      }
       const applied = this.apply(this.spine, cmd) as
         | { ok: true; duplicate: boolean }
-        | { ok: false; reason?: string };
+        | { ok: false; reason?: string; alert?: unknown };
+      if (!applied.ok && applied.reason === 'door_signal_not_awaited' && applied.alert === undefined) {
+        // Sent again after its « not awaited », its one alert already raised:
+        // the same answer, counted, not kept.
+        await this.compterRepetition('door_signal_not_awaited');
+        return Response.json({ ok: false, reason: 'door_signal_not_awaited' }, { status: 409 });
+      }
       const recorded: RecordedOutcome = applied.ok
         ? { httpStatus: 200, body: { ok: true, duplicate: applied.duplicate } }
         : { httpStatus: 409, body: { ok: false, reason: applied.reason ?? 'refused' } };
@@ -3967,6 +4064,12 @@ export class CustodyDO {
       if (finRepetee !== null) {
         await this.reviveRetourRows([REPROGRAMMATION_OUTBOX_KEY]);
         return this.replayOutcome(finRepetee, cmd);
+      }
+      // The provider confirmed her payment before her accord was noted: a
+      // window opened because the money was not ready does not end on her
+      // fault. Refused by name, nothing written, until her accord counts it.
+      if (this.spine.fenetreArgentOuverte() && this.paiementNonAttendu() !== undefined) {
+        return Response.json({ ok: false, reason: 'door_payment_awaits_accord' }, { status: 409 });
       }
       const applied = this.apply(this.spine, cmd) as
         | { ok: true; outcome: unknown }
@@ -4468,6 +4571,7 @@ export class CustodyDO {
         // the digest is surfaced.
         custodyTaken,
         doorActs,
+        repetitions: (await this.state.storage.get<Record<string, number>>(REPETITIONS_KEY)) ?? {},
       });
     }
 

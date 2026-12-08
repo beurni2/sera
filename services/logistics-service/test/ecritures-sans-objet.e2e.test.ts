@@ -15,8 +15,8 @@ import { LIVREE_KEY, T, VERIFY, banc, commande, confier, coursier, intake, ops, 
  * date says whether a save ran — read on the founder's own door
  * (`/ops/stockage`), which reads the stored alert.
  *
- * A record the request itself wrote (a cancelled order's waiting offer
- * ended by the sweep) is stored by that same request, never left in memory.
+ * A record the request itself wrote (a waiting offer ended by its order's
+ * cancel) is stored by that same request, never left in memory.
  */
 
 let ouverts: Banc[] = [];
@@ -100,17 +100,18 @@ describe('the dispatch object saves only when something changed', () => {
     expect(board['assignments']).toEqual([]);
   }, 60_000);
 
-  it('a sweep that ends a cancelled order\'s offer stores the order\'s record and its 30-day finder in that same request', async () => {
+  it('a cancel that ends its order\'s waiting offer stores the order\'s record and its 30-day finder in that same request; the sweep after it gives nothing back', async () => {
     const { b, R } = await monde('ecr-fiche');
     const O = 'ord-ecr-fiche';
     const taskId = await commande(b, [O], 'ecr-fiche');
     await confier(b, taskId, R, 'ecr-fiche');
     expect((await intake(b, '/intake/funding', { orderId: O, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T })).status).toBe(200);
-    const balai = await ops(b, '/ops/expire-due', { nowIso: new Date(Date.now() + 6 * 60_000).toISOString() });
-    expect((balai.json['requeued'] as Json[]).map((r) => r['taskId'])).toEqual([taskId]);
     // Asked of the store straight after that one request: no other request ran since.
     const fiche = stockes(b.dir, `course:v1:${O}`).get(`course:v1:${O}`) as { tasks: [string, Json][] } | undefined;
     expect(fiche?.tasks.map(([id]) => id), 'the order\'s record, stored').toContain(taskId);
     expect([...stockes(b.dir, 'course-efface:v1:').keys()].filter((k) => k.endsWith(`:${O}`)), 'its 30-day finder, stored').toHaveLength(1);
+    // The offer ended at the cancel: past its five minutes, the sweep finds nothing of it.
+    const balai = await ops(b, '/ops/expire-due', { nowIso: new Date(Date.now() + 6 * 60_000).toISOString() });
+    expect((balai.json['requeued'] as Json[]).map((r) => r['taskId'])).toEqual([]);
   }, 60_000);
 });

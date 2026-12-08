@@ -266,6 +266,9 @@ export function expireOutcome(answer: CustodyAnswer): ActOutcomeKeys {
     }
     // She paid inside the window: no expiry to decide, her code is the road.
     if (answer.reason === 'door_already_paid') return { title: 'retry.deja_paye', hint: 'retry.deja_paye_hint', tone: 'ok' };
+    // A payment waits for her accord: the window cannot end on her fault until
+    // the accord is noted — the accord screen is the way on.
+    if (answer.reason === 'door_payment_awaits_accord') return { title: 'delivery.inspection_not_accepted', tone: 'waiting' };
     if (answer.reason === 'return_in_progress') return { title: 'retour.deja_decide', tone: 'refused' };
     if (notArrived(answer)) return { title: 'route.pas_arrive', hint: 'route.pas_arrive_hint', tone: 'waiting' };
     return REFUSED;

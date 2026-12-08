@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
 import { objetCustody } from './objet-custody';
+import { stockes } from './banc-deux';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -55,6 +56,8 @@ interface Hold {
    *  binding, and how custody answered: the one place the board-read reviver
    *  is observable from outside. */
   custodyCalls: { path: string; status: number }[];
+  /** Where the dispatch object keeps its rows. */
+  logisticsDir?: string;
 }
 
 function spawnCustody(hold: Hold): Miniflare {
@@ -85,7 +88,7 @@ function spawnLogistics(hold: Hold): Miniflare {
     modules: true,
     scriptPath: 'dist-worker/worker.mjs',
     durableObjects: { LOGISTICS: 'LogisticsDO' },
-    durableObjectsPersist: mkdtempSync(join(tmpdir(), 'reprog-logistics-')),
+    durableObjectsPersist: (hold.logisticsDir = mkdtempSync(join(tmpdir(), 'reprog-logistics-'))),
     serviceBindings: {
       CUSTODY: (async (request: Request) => {
         const res = await hold.custody!.dispatchFetch(request.url, request as never);
@@ -392,7 +395,7 @@ describe('REPROGRAMMATION-1 — the next passage crosses BOTH real Workers, the 
     expect((again['lease'] as Json)['taskId']).toBe(other['taskId']);
   }, 60_000);
 
-  it('the doors refuse closed by name: no reschedule on record · a window already past · a reversed window · the produce door settles by name, rejects a foreign outcome, and records nothing for a task the live course does not carry · a take-back and a retire leave no reschedule behind · the exact replay', async () => {
+  it('the doors refuse closed by name: no reschedule on record · a window already past · a reversed window · the produce door settles by name, rejects a foreign outcome, and records nothing for a task the live course does not carry · a take-back and a cancel leave no reschedule behind · the exact replay', async () => {
     const hold: Hold = { custodyCalls: [] };
     spawnLogistics(hold);
     spawnCustody(hold);
@@ -485,9 +488,10 @@ describe('REPROGRAMMATION-1 — the next passage crosses BOTH real Workers, the 
     expect((board['assignments'] as Json[]).filter((a) => a['orderId'] === O).map((a) => a['taskId'])).toEqual([fixed.value.taskId]);
     expect((board['queued'] as Json[]).filter((q) => q['orderId'] === O)).toEqual([]);
 
-    // RETIRE takes an open reschedule with it (PURGE-ESSAI's law).
+    // The course's end takes an open reschedule with it (PURGE-ESSAI's law).
     const O2 = 'ord-reprog-doors-2';
-    const { taskId: T2a } = await courseConfiee(logistics, O2, 'rider-reprog-doors-2', 'rpd2');
+    const R2 = 'rider-reprog-doors-2';
+    const { taskId: T2a, code: code2 } = await courseConfiee(logistics, O2, R2, 'rpd2');
     expect(await produce({ command_id: 'w-8', orderId: O2, at: T, outcome: outcome(O2, T2a) }))
       .toEqual({ status: 200, json: { ok: true, status: 'enregistre' } });
     expect(await desk(logistics).reprogrammations()).toMatchObject({ kind: 'ok', value: [{ orderId: O2, taskId: T2a }] });
@@ -508,9 +512,45 @@ describe('REPROGRAMMATION-1 — the next passage crosses BOTH real Workers, the 
     expect(hold.custodyCalls.some((c) => c.path === '/produce/return/apply'), 'no relay over an open return').toBe(false);
     // REPRENDRE-1 — a paid order going home has not ended its road: it stays until the handover.
     expect(await desk(logistics).retirer(O2)).toEqual({ kind: 'refused', reason: 'commande_payee_en_cours' });
-    await intake(logistics, '/intake/funding', { orderId: O2, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
-    expect(await desk(logistics).retirer(O2)).toEqual({ kind: 'ok', value: 'retire' });
+    // Shop+ cancels. Custody's own record holds nothing for O2 (the door wires
+    // above were sent to logistics alone), so nothing began there: the cancel
+    // itself ends the course, and « Retirer » then finds it gone.
+    const pickup2 = (await moiAssignment(logistics, code2))?.['codeVerification'] as string;
+    expect(typeof pickup2).toBe('string');
+    const depuis = hold.custodyCalls.length;
+    expect(await intake(logistics, '/intake/funding', { orderId: O2, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T })).toEqual({ ok: true, orderId: O2, applied: true });
+    expect(await moiAssignment(logistics, code2), 'his screen shows no course').toBeNull();
+    expect(await custodian(hold.custody!, O2), 'the ledger never names a courier').toBeNull();
+    await attendre(async () => hold.custodyCalls.slice(depuis).some((c) => c.path === '/produce/secrets/arm' && c.status === 200), (v) => v, 'the fresh code never reached custody');
+    expect((await objetCustody(hold.custody!, 'POST', '/verification', { orderId: O2, command_id: 'rpd2-sonde', riderId: 'rider-reprog-sonde', presentedPickupCode: pickup2, evidenceBundleId: 'ev-rpd2-sonde', dwellSec: 150, checkResults: ALL_PASS, at: T })).json, 'the code his phone held is refused at custody')
+      .toMatchObject({ ok: false, reason: 'pickup_code_refused' });
+    await attendre(async () => (stockes(hold.logisticsDir!, 'snap:custody-outbox:v1').get('snap:custody-outbox:v1') as Json | undefined)?.[O2], (row) => row === undefined, 'the fresh code\'s row never left');
+    const apres = (await ops(logistics, '/ops/board'))['board'] as Json;
+    expect(JSON.stringify([apres['queued'], apres['assignments']])).not.toContain(O2);
+    expect((apres['riders'] as Json[]).find((r) => r['riderId'] === R2), 'the rider is free').toMatchObject({ assignable: true });
+    expect(JSON.stringify(await ops(logistics, '/ops/a-preparer')), 'not back on « à préparer »').not.toContain(O2);
     expect(await desk(logistics).reprogrammations()).toEqual({ kind: 'ok', value: [] });
+    // Its record keeps the task, on exactly one 30-day clock; composed again, refused by its cancel.
+    const fiche = stockes(hold.logisticsDir!, `course:v1:${O2}`).get(`course:v1:${O2}`) as { tasks?: [string, Json][] } | undefined;
+    expect(fiche?.tasks?.map(([t]) => t), 'the order\'s record keeps its task').toContain(T2a);
+    expect([...stockes(hold.logisticsDir!, 'course-efface:v1:').keys()].filter((k) => k.endsWith(`:${O2}`)), 'one 30-day finder').toHaveLength(1);
+    expect(await ops(logistics, '/ops/task', { command_id: 'rpd2-encore', orderId: O2, location: LOC, window: WIN }))
+      .toEqual({ ok: false, admitted: false, reason: 'order_cancelled' });
+    // « Retirer » afterwards: nothing left to take, and nothing written — the board, the stores, custody.
+    // Each board read stamps the live courses' custody readings with its own moment: that is the read, not the book.
+    const sansHeureDeLecture = (b: Json): unknown => JSON.parse(JSON.stringify(b), (k, v: unknown) =>
+      (k === 'custodyReadings' && Array.isArray(v) ? v.map((r: Json) => ({ ...r, asOf: 'lu' })) : v));
+    const boardAvant = sansHeureDeLecture(await ops(logistics, '/ops/board'));
+    const custodyAvant = [await objetCustody(hold.custody!, 'GET', `/ledger?orderId=${O2}`), await objetCustody(hold.custody!, 'GET', `/attestations?orderId=${O2}`)];
+    const storesAvant = stockes(hold.logisticsDir!, '');
+    expect(await desk(logistics).retirer(O2)).toEqual({ kind: 'ok', value: 'inconnu' });
+    expect(stockes(hold.logisticsDir!, ''), 'no stored row changed').toEqual(storesAvant);
+    expect(sansHeureDeLecture(await ops(logistics, '/ops/board'))).toEqual(boardAvant);
+    expect([await objetCustody(hold.custody!, 'GET', `/ledger?orderId=${O2}`), await objetCustody(hold.custody!, 'GET', `/attestations?orderId=${O2}`)]).toEqual(custodyAvant);
+    // The other order: untouched — still on its 2e passage, on its follow-up task.
+    const encore = await desk(logistics).deuxiemesPassages();
+    expect(encore.kind === 'ok' ? encore.value.map((r) => r.orderId) : encore).toEqual([O]);
+    expect(((apres['assignments'] as Json[]).filter((a) => a['orderId'] === O)).map((a) => a['taskId'])).toEqual([fixed.value.taskId]);
     // An explicit budget (ci #192 on main timed out at vitest's default 5 s on
     // the CI runner: two Workers, a deliberate 3 s wait, ~4 s locally).
   }, 60_000);

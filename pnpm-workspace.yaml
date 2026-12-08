@@ -61,7 +61,10 @@ onlyBuiltDependencies:
 # the supplier number's form (letters without accents, digits, dashes).
 # Then sha 806efdf: the same 3.35.0 with Séra's four new desk doors recorded
 # (test data only, no version change).
+# CANON 3.36.0 (batch 21, founder's cards 2026-12-07 « Yes, all of them ») — the
+# rule book carries his batch 21 rulings and the door payment's time; no shape
+# changes.
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#806efdf75d915f7409dd717fd8b4e621685e7a98&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#806efdf75d915f7409dd717fd8b4e621685e7a98&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#806efdf75d915f7409dd717fd8b4e621685e7a98&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#bf688ebf85a781f04408bfb0c310c31657ea5377&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#bf688ebf85a781f04408bfb0c310c31657ea5377&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#bf688ebf85a781f04408bfb0c310c31657ea5377&path:packages/ui-tokens"

@@ -538,6 +538,7 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
     const first = await toTheDoor([logistics(state), custody(world, state)]);
+    await first.s.press("La cliente est d'accord");
     await first.s.press('Un souci ?');
     await first.s.press('Argent pas prêt');
     world.expired = true;

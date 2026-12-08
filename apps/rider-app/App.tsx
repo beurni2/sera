@@ -779,7 +779,10 @@ export default function App() {
     if (p !== undefined && p.choix === 'garde' && p.phase.kind === 'answered' && inspectionHeld(p.phase.answer)) return 'garde';
     return null;
   };
-  const articlesIndecis = colis === null ? [] : colis.articles.filter((a) => choixArticle(a) === null);
+  /** The articles he carries: one left at its supplier (`non_enlevee`) is
+   *  never shown at her door, counted in his bag, or waited on. */
+  const articlesPortes = colis === null ? [] : colis.articles.filter((a) => a.etat !== 'non_enlevee');
+  const articlesIndecis = articlesPortes.filter((a) => choixArticle(a) === null);
   /**
    * Part of the package rides home — an article in the return bag or already
    * handed back, on logistics' own word for each article (`colis.articles[].etat`,
@@ -807,7 +810,7 @@ export default function App() {
   /** Nothing decided at this door yet — « Un souci ? » is still about the whole bag. */
   const aucunChoixColis =
     colis !== null &&
-    colis.articles.every((a) => a.etat === 'en_cours' && !retourLocal.includes(a.orderId) && porteColis[a.orderId] === undefined);
+    articlesPortes.every((a) => a.etat === 'en_cours' && !retourLocal.includes(a.orderId) && porteColis[a.orderId] === undefined);
   /**
    * What the whole-bag ladder (« Un souci ? », its window, the road home)
    * acts on: the whole bag before anything is decided at this door; after,
@@ -815,6 +818,9 @@ export default function App() {
    * return bag on its own (verifier M4: she kept it, cannot pay for it).
    */
   const ordresEchelle = colis === null || aucunChoixColis ? ordresEnCours : aRemettreIds;
+  /** Her accord, held on every order the ladder acts on — in a bag it is
+   *  recorded article by article, so a kept article carries it. */
+  const accordTenu = colis === null ? inspectionIsHeld(inspectionPhase) : ordresEchelle.length > 0 && ordresEchelle.every((id) => aRemettreIds.includes(id));
   /** The package's door is still the rider's screen: an article to show, or kept ones to hand over. */
   const colisPorteDue = colis !== null && (articlesIndecis.length > 0 || aRemettreIds.length > 0);
   const assignmentLines = liveAssignment === null ? null : landmarkLines(liveAssignment.location);
@@ -1088,6 +1094,10 @@ export default function App() {
     setExpirePhase(ACT_IDLE);
     setReturnOpenPhase(ACT_IDLE);
     setHandoverPhase(ACT_IDLE);
+    // The stall's checklist and her accord at the door are one course's too:
+    // course B starts with nothing ticked and no accord noted.
+    setChecks({});
+    setInspectionPhase(ACT_IDLE);
     setRaisonOuverte(false);
     setReessaiEnCours(false);
     setRefusValideOuvert(false);
@@ -1245,6 +1255,23 @@ export default function App() {
       stage,
     }).catch(() => setPersistFailed(true));
   }, [dwellOrderId, dwellAssignmentId, phasesDeCetteCourse, verifyPhase, sealPhase, departPhase, arrivePhase, inspectionPhase, expirePhase, returnOpenPhase, actMemoryStore]);
+
+  /**
+   * « Préparer le retour » answered « she already paid »: custody heard her
+   * payment, made before her window ended, after that end had sent the
+   * parcel home, and undid the return. This course's window-end refusal is
+   * forgotten — on screen and on the phone, for this course only — and the
+   * window's paid answer takes its place, so the screen is the one custody's
+   * « déjà payé » at the window's end already gives: her code is the road.
+   */
+  useEffect(() => {
+    // The answer of a course that already left is not this course's to keep (REMEMBER's own guard).
+    if (!paidInsideWindow(returnOpenPhase) || dwellOrderId === null || dwellAssignmentId === null || !phasesDeCetteCourse) return;
+    setExpirePhase(returnOpenPhase);
+    setReturnOpenPhase(ACT_IDLE);
+    setRemembered('arrived');
+    void rememberAct(actMemoryStore, { orderId: dwellOrderId, assignmentId: dwellAssignmentId, stage: 'arrived' }).catch(() => setPersistFailed(true));
+  }, [returnOpenPhase, dwellOrderId, dwellAssignmentId, phasesDeCetteCourse, actMemoryStore]);
 
   const runAct = useCallback(
     (set: (p: ActPhase) => void, act: () => Promise<CustodyAnswer>) => {
@@ -2281,10 +2308,10 @@ export default function App() {
    */
   const PorteColisVue = (): React.JSX.Element | null => {
     if (colis === null) return null;
-    const total = colis.articles.length;
+    const total = articlesPortes.length;
     const courant = articlesIndecis[0];
     if (courant !== undefined) {
-      const rang = colis.articles.findIndex((a) => a.orderId === courant.orderId) + 1;
+      const rang = articlesPortes.findIndex((a) => a.orderId === courant.orderId) + 1;
       const noteLa = porteColis[courant.orderId];
       const travail = noteLa?.phase.kind === 'working';
       const issue =
@@ -2425,6 +2452,16 @@ export default function App() {
   const shiftActs = useMemo(() => resolveShiftActs(net), [net]);
   const [serviceBusy, setServiceBusy] = useState(false);
   const [serviceAvis, setServiceAvis] = useState<string | null>(null);
+  /**
+   * « Cette course est repartie dans la file » answers a refused « Accepter »
+   * before his session is read again. Once that read shows the taken-back
+   * card, the card's line is the true one on every road — a cancel sends
+   * nothing back to the queue — so the queue sentence goes.
+   */
+  const carteReprise = colisGardes === 0 && courseQuittee !== null;
+  useEffect(() => {
+    if (carteReprise && serviceAvis === 'course.repartie') setServiceAvis(null);
+  }, [carteReprise, serviceAvis]);
   const refreshSession = useCallback(() => {
     if (riderCode === null) return;
     void submitSignIn(sessionPort, riderCode).then((next) => {
@@ -3194,7 +3231,7 @@ export default function App() {
                   <FasoPosterTitle>{t('course.proposee_titre')}</FasoPosterTitle>
                   {/* COLIS-FOURNISSEUR-1 — one course, one bag, several articles: said first. */}
                   {colis !== null ? (
-                    <FasoStatusChip tone="accent" label={`${t('colis.un_colis')} ${colis.articles.length} ${t('colis.articles')}`} />
+                    <FasoStatusChip tone="accent" label={`${t('colis.un_colis')} ${articlesPortes.length} ${t('colis.articles')}`} />
                   ) : null}
                   {/* Her exact place, her landmark, « Itinéraire » and her voice
                       come with « Accepter » (Séra Build Spec §1: just-in-time
@@ -3255,7 +3292,7 @@ export default function App() {
                   {RepereVoix()}
                   <FasoStatusChip tone="info" label={t(assignmentStateKey(liveAssignment.status))} />
                   {colis !== null ? (
-                    <FasoStatusChip tone="accent" label={`${t('colis.un_colis')} ${colis.articles.length} ${t('colis.articles')}`} />
+                    <FasoStatusChip tone="accent" label={`${t('colis.un_colis')} ${articlesPortes.length} ${t('colis.articles')}`} />
                   ) : null}
                   {/* MANIFESTE-1 (SE3.1, SE-I03) — the ONE current stop, as
                       logistics derives it from the book and the LEDGER (never
@@ -3698,7 +3735,7 @@ export default function App() {
                            */
                           <>
                             <FasoPosterTitle>{t('reason.title')}</FasoPosterTitle>
-                            {reasonIdsFor(liveAssignment.paymentMode).map((id) => (
+                            {reasonIdsFor(liveAssignment.paymentMode, accordTenu).map((id) => (
                               <FasoGhostButton key={id} label={t(`reason.${id}`)} onPress={() => sendRefusal(id)} />
                             ))}
                             <FasoSecondaryButton label={t('nav.retour')} onPress={() => setRaisonOuverte(false)} />

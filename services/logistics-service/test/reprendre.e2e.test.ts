@@ -6,6 +6,7 @@ import { deserialize, serialize } from 'node:v8';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
 import { objetCustody } from './objet-custody';
+import { stockes } from './banc-deux';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -585,24 +586,50 @@ describe('« Reprendre » through the console\'s own port', () => {
 });
 
 describe('the rules that stay as they were', () => {
-  it('an order Shop+ cancelled, and one only Boutik+ spoke of: each is retired as before, and the pickup code the rider held is replaced at custody; an order never known answers `inconnu`', async () => {
+  it('an order Shop+ cancelled is ended by the cancel itself — the pickup code the rider held replaced at custody, its record kept on the 30-day clock — and « Retirer » then finds it gone and changes nothing; one only Boutik+ spoke of is retired as before; an order never known answers `inconnu`', async () => {
     const hold = both();
     const O = 'ord-reprendre-annulee';
+    const AUTRE = 'ord-reprendre-autre';
+    const R = 'rider-reprendre-annulee';
     const taskId = await commande(hold, O);
-    const code = await rider(hold, 'rider-reprendre-annulee');
-    const as = await confier(hold, taskId, 'rider-reprendre-annulee', 'a-annulee');
+    const taskAutre = await commande(hold, AUTRE);
+    const code = await rider(hold, R);
+    const as = await confier(hold, taskId, R, 'a-annulee');
     await attendre(() => armeRepondu(hold, `arm-pickup-${as}`, O)?.status, (s) => s === 200, 'the pickup code was never armed');
     const { pickup } = await accepteEtConfirme(hold, code, as, O, 'annulee');
-    // The supplier refused: Shop+ cancels.
-    await intake(hold, '/intake/funding', { orderId: O, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T });
+    // The supplier refused: Shop+ cancels — and the cancel is the act.
+    expect(await intake(hold, '/intake/funding', { orderId: O, status: 'cancelled', paymentMode: 'FULL_PREPAY', asOf: T })).toEqual({ ok: true, orderId: O, applied: true });
 
-    expect(await desk(hold).retirer(O)).toEqual({ kind: 'ok', value: 'retire' });
-    const remplace = await attendre(() => armeRepondu(hold, `arm-pickup-fin-${as}`, O), (a) => a !== undefined, 'the retired course\'s code was never replaced');
+    const remplace = await attendre(() => armeRepondu(hold, `arm-pickup-fin-${as}`, O), (a) => a !== undefined, 'the cancelled course\'s code was never replaced');
     expect(remplace.status, 'custody took the fresh code').toBe(200);
     expect(corpsDe(remplace)['secret'], 'the fresh code is not the one his phone held').not.toBe(pickup);
+    await attendre(() => outboxChaud(hold)[O], (row) => row === undefined, 'the fresh code\'s row never left');
     expect((await registre(hold, O)).custodian, 'the ledger never names a courier').toBeNull();
-    const board = (await ops(hold, '/ops/board')).json['board'] as { queued: Json[]; assignments: Json[] };
+    const board = (await ops(hold, '/ops/board')).json['board'] as { queued: Json[]; assignments: Json[]; riders: Json[] };
     expect(JSON.stringify([board.queued, board.assignments])).not.toContain(O);
+    expect(board.riders.find((r) => r['riderId'] === R), 'the rider is free').toMatchObject({ assignable: true });
+    expect(await vue(hold, code), 'his screen shows no course').toBeNull();
+    expect(JSON.stringify((await ops(hold, '/ops/a-preparer')).json), 'not back on « à préparer »').not.toContain(O);
+    // Its record keeps the task, on exactly one 30-day clock.
+    const fiche = stockes(hold.logisticsDir, `course:v1:${O}`).get(`course:v1:${O}`) as { tasks?: [string, Json][] } | undefined;
+    expect(fiche?.tasks?.map(([t]) => t), 'the order\'s record keeps its task').toContain(taskId);
+    expect([...stockes(hold.logisticsDir, 'course-efface:v1:').keys()].filter((k) => k.endsWith(`:${O}`)), 'one 30-day finder').toHaveLength(1);
+    // Composed again: refused by its cancel.
+    expect(await ops(hold, '/ops/task', { command_id: 't-encore-annulee', orderId: O, location: LOC, window: WIN }))
+      .toEqual({ status: 422, json: { ok: false, admitted: false, reason: 'order_cancelled' } });
+
+    // « Retirer » afterwards: nothing left to take, and nothing written — the board, the stores, custody.
+    const boardAvant = (await ops(hold, '/ops/board')).json;
+    const custodyAvant = await registre(hold, O);
+    const storesAvant = stockes(hold.logisticsDir, '');
+    expect(await desk(hold).retirer(O)).toEqual({ kind: 'ok', value: 'inconnu' });
+    expect(stockes(hold.logisticsDir, ''), 'no stored row changed').toEqual(storesAvant);
+    expect((await ops(hold, '/ops/board')).json).toEqual(boardAvant);
+    expect(await registre(hold, O)).toEqual(custodyAvant);
+
+    // The other order: untouched, and given to the rider the cancel freed.
+    expect(board.queued.map((q) => q['orderId'])).toEqual([AUTRE]);
+    expect((await ops(hold, '/ops/assign', { command_id: 'a-autre', taskId: taskAutre, riderId: R })).json['ok']).toBe(true);
 
     const PRETE = 'ord-reprendre-prete';
     await intake(hold, '/intake/readiness', { orderId: PRETE, ready: true, asOf: T, supplierRef: SUPPLIER });

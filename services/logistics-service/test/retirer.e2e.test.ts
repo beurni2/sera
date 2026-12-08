@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Miniflare } from 'miniflare';
 import { afterEach, describe, expect, it } from 'vitest';
-import { custodyReelle, PRODUCE_KEY_REEL } from './custody-reelle';
+import { custodyReelle, custodyReelleSur, PRODUCE_KEY_REEL } from './custody-reelle';
+import { annulationAncienne, empreinte, ouvrirSousLesMemesNoms, remettre, type AnnulationAncienne } from './annulation-ancienne';
 import { createManualConnectivity } from '../../../apps/rider-app/src/offline/connectivity';
 import { httpShiftActs } from '../../../apps/rider-app/src/net/shift-acts';
 import { httpRiderSession } from '../../../apps/rider-app/src/net/httpRiderSession';
@@ -41,14 +42,14 @@ afterEach(async () => {
   live = [];
 });
 
-function spawn(dir: string = mkdtempSync(join(tmpdir(), 'retirer-'))): Miniflare {
+function spawn(dir: string = mkdtempSync(join(tmpdir(), 'retirer-')), custody: (request: Request) => Promise<Response> = custodyReelle(live)): Miniflare {
   const mf = new Miniflare({
     modules: true,
     scriptPath: 'dist-worker/worker.mjs',
     durableObjects: { LOGISTICS: 'LogisticsDO' },
     durableObjectsPersist: dir,
     // Taking back or clearing an accepted course asks custody first: the real one answers.
-    serviceBindings: { CUSTODY: custodyReelle(live) as never },
+    serviceBindings: { CUSTODY: custody as never },
     bindings: { SERA_OPS_SECRET: OPS, SERA_INTAKE_SECRET: INTAKE, SERA_RIDER_VERIFY_SECRET: VERIFY, SERA_PRODUCE_SECRET: PRODUCE_KEY_REEL },
   });
   live.push(mf);
@@ -56,6 +57,27 @@ function spawn(dir: string = mkdtempSync(join(tmpdir(), 'retirer-'))): Miniflare
 }
 
 type Json = Record<string, unknown>;
+
+/**
+ * Shop+'s cancel as the release before this one stored it: on a course still
+ * live (this release ends such a course at the cancel). Its rows, recorded by
+ * that release's own bundles (see annulation-ancienne.ts), are put back under
+ * fresh objects, and this release wakes on them; the answers that release gave
+ * before the act come with them.
+ */
+async function reveille(scenario: string): Promise<{ mf: Miniflare; f: AnnulationAncienne }> {
+  const f = annulationAncienne(scenario);
+  const dirL = mkdtempSync(join(tmpdir(), 'retirer-ancien-'));
+  const dirC = mkdtempSync(join(tmpdir(), 'retirer-ancien-custody-'));
+  const c = custodyReelleSur(live, dirC);
+  const l = spawn(dirL, c.binding);
+  const ouverts = await ouvrirSousLesMemesNoms(f, l, dirL, OPS, c.mf, dirC);
+  await l.dispose();
+  await c.mf.dispose();
+  live = live.filter((m) => m !== l && m !== c.mf);
+  remettre(f, ouverts);
+  return { mf: spawn(dirL, custodyReelleSur(live, dirC).binding), f };
+}
 
 async function ops(mf: Miniflare, path: string, body?: unknown): Promise<Json> {
   const res = await mf.dispatchFetch(`http://logistics${path}`, {
@@ -135,33 +157,30 @@ function board(body: Json): { queued: Json[]; riders: Json[]; assignments: Json[
 
 describe('the founder retires a test course from the board — console port, real Worker', () => {
   it('accepted course → retire → board clear, rider free AND re-assignable, no resurrection, second retire inconnu', async () => {
-    const mf = spawn();
+    // A and B composed, A assigned to rider-boss and ACCEPTED (acknowledged,
+    // lease ANCHORED — the state exempt from every sweep), then Shop+'s cancel
+    // stored on it by the release before this one: its recorded rows, woken here.
+    const { mf, f } = await reveille('retirer-course-acceptee');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('048507b998c656b5a34fe01d2f018c5a439cc199588392f406d2d5b5f53a5da4');
     const A = 'ord-essai-a';
     const B = 'ord-vrai-b';
-    await composer(mf, A, 'a', true);
-    const taskB = await composer(mf, B, 'b');
-    const code = await coursier(mf, 'rider-boss');
+    const { code, assignmentId, taskB } = f.answers as { code: string; assignmentId: string; taskB: string };
     const { session } = appPorts(mf);
 
-    const taskA = board(await ops(mf, '/ops/board')).queued.find((q) => q['orderId'] === A)!['taskId'];
-    const granted = await ops(mf, '/ops/assign', { command_id: 'a-assign', taskId: taskA, riderId: 'rider-boss' });
-    expect(granted['ok'], JSON.stringify(granted)).toBe(true);
-    const assignmentId = (granted['assignment'] as Json)['assignmentId'] as string;
-    // The rider ACCEPTS through the app's own port: acknowledged, lease
-    // ANCHORED — the state exempt from every sweep, with no exit before this.
-    const { acts } = appPorts(mf);
-    expect((await acts.accepterCourse(code, assignmentId)).ok).toBe(true);
-
-    // ── what the console SEES before the act ────────────────────────────────
-    const avant = await desk(mf).board();
-    expect(avant.kind, JSON.stringify(avant)).toBe('ok');
-    expect(avant.kind === 'ok' ? avant.value : []).toEqual([
+    // ── what the console SEES before the act: this release woken on those rows,
+    // and that release's own board, both read by the console's own port ──
+    const attendu = [
       { orderId: A, etat: 'confiee', riderName: 'rider-boss', reprise: { assignmentId } },
       { orderId: B, etat: 'attente' },
-    ]);
+    ];
+    const avant = await desk(mf).board();
+    expect(avant.kind, JSON.stringify(avant)).toBe('ok');
+    expect(avant.kind === 'ok' ? avant.value : []).toEqual(attendu);
+    const alors = await httpCourses('http://logistics', OPS, (async () => Response.json(f.answers['boardBefore'])) as never).board();
+    expect(alors.kind === 'ok' ? alors.value : [], 'that release showed the same board').toEqual(attendu);
+    expect(f.answers['annulation'], 'the cancel that release stored').toEqual({ ok: true, orderId: A, applied: true });
 
     // ═══ THE ACT ═══
-    await annulee(mf, A);
     const retire = await desk(mf).retirer(A);
     expect(retire, JSON.stringify(retire)).toEqual({ kind: 'ok', value: 'retire' });
 
@@ -199,25 +218,19 @@ describe('the founder retires a test course from the board — console port, rea
   }, 60_000);
 
   it('the retire touches NOTHING else: the other order, the rider’s registry row, their code, and the SOS all survive', async () => {
-    const mf = spawn();
+    // A and B composed, A offered to rider-boss, his SOS raised before the
+    // purge (a safety record must never be collateral damage of a board
+    // cleanup), then Shop+'s cancel stored on the live offer by the release
+    // before this one: its recorded rows, woken here.
+    const { mf, f } = await reveille('retirer-rien-d-autre');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('d94590e35e444379d7564c00d1196afe873f09dd22773d96ee26a11350b0698e');
     const A = 'ord-essai-a';
     const B = 'ord-vrai-b';
-    await composer(mf, A, 'a');
-    const taskB = await composer(mf, B, 'b');
-    const code = await coursier(mf, 'rider-boss');
-    const taskA = board(await ops(mf, '/ops/board')).queued.find((q) => q['orderId'] === A)!['taskId'];
-    await ops(mf, '/ops/assign', { command_id: 'a-assign', taskId: taskA, riderId: 'rider-boss' });
+    const { code, taskB } = f.answers as { code: string; taskB: string };
+    const sosRes = f.answers['sos'] as { status: number; json: Json };
+    expect(sosRes.status, JSON.stringify(sosRes.json)).toBe(200);
+    expect(f.answers['annulation'], 'the cancel that release stored').toEqual({ ok: true, orderId: A, applied: true });
 
-    // The rider raises an SOS before the purge — a safety record must never be
-    // collateral damage of a board cleanup.
-    const sosRes = await mf.dispatchFetch('http://logistics/rider/sos', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ command_id: 'sos-1', kind: 'accident', at: T }),
-    });
-    expect(sosRes.status, await sosRes.text()).toBe(200);
-
-    await annulee(mf, A);
     expect(await desk(mf).retirer(A)).toEqual({ kind: 'ok', value: 'retire' });
 
     // The registry row stands…
@@ -299,28 +312,21 @@ describe('the founder retires a test course from the board — console port, rea
      * assignment is gone, so the door's own accounting is their evidence — and
      * it is asserted exactly, never « at least ».
      */
-    const mf = spawn();
+    // A composed with its brief, assigned and accepted, the supplier confirmed
+    // the code the rider says (what the custody codes wait on), then Shop+'s
+    // cancel stored on the live course by the release before this one: its
+    // recorded rows, woken here.
+    const { mf, f } = await reveille('retirer-chaque-magasin');
+    expect(empreinte(f), 'the rows as the base release wrote them').toBe('e372465fcdbd5d5e9926da308bcd3ac529d1c4b3b7ee8ce957ec254d13b1958f');
     const A = 'ord-essai-complet';
-    await composer(mf, A, 'a', true);
-    const code = await coursier(mf, 'rider-boss');
-    const taskA = board(await ops(mf, '/ops/board')).queued.find((q) => q['orderId'] === A)!['taskId'];
-    const granted = await ops(mf, '/ops/assign', { command_id: 'a-assign', taskId: taskA, riderId: 'rider-boss' });
-    const assignmentId = (granted['assignment'] as Json)['assignmentId'] as string;
-    expect((await appPorts(mf).acts.accepterCourse(code, assignmentId)).ok).toBe(true);
-    // The supplier confirms the code the rider says: what the custody codes wait on.
-    const lu = await appPorts(mf).session.signIn(code);
-    if (!lu.ok) throw new Error('sign-in refused');
-    await intake(mf, '/intake/ramassage/verify', { command_id: 'a-ram', orderId: A, code: lu.session.assignment?.codeRamassage });
-    // The rider really is carrying all of it before the purge.
-    const moi = await appPorts(mf).session.signIn(code);
-    if (!moi.ok) throw new Error('sign-in refused');
-    const carried = moi.session.assignment as unknown as Json;
+    // The rider really was carrying all of it before the purge (his session, as that release answered it).
+    const carried = f.answers['carried'] as Json;
     expect(carried['repereAudioRef']).toBe(AUDIO);
     expect(carried['preuvePhotoRefs']).toEqual([PHOTO]);
-    expect(typeof carried['codeRamassage']).toBe('string');
-    expect(typeof carried['codeVerification']).toBe('string');
+    expect(carried['codeRamassage']).toBe('string');
+    expect(carried['codeVerification']).toBe('string');
+    expect(f.answers['annulation'], 'the cancel that release stored').toEqual({ ok: true, orderId: A, applied: true });
 
-    await annulee(mf, A);
     const answer = await ops(mf, '/ops/order/retirer', { command_id: 'retirer-1', orderId: A });
     expect(answer).toEqual({
       ok: true,

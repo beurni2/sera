@@ -65,11 +65,14 @@ const MONEY_REASON_IDS: readonly FailureReasonId[] = ['insufficient_balance', 'p
  * The reasons the picker offers on this course. A FULL_PREPAY course owes
  * nothing at her door, and custody refuses both money reasons there
  * (`nothing_due_at_door`), so they are not offered — they would blame her
- * for a payment she never had to make. An unknown mode keeps all seven and
- * custody, the authority, still answers by name.
+ * for a payment she never had to make. On a pay-at-door course her payment
+ * counts only once her accord is on file, so they are offered once her
+ * accord is held (`accordTenu`) and not before. An unknown mode keeps all
+ * seven and custody, the authority, still answers by name.
  */
-export function reasonIdsFor(paymentMode: string | null): readonly FailureReasonId[] {
-  return paymentMode === 'FULL_PREPAY' ? FAILURE_REASON_IDS.filter((id) => !MONEY_REASON_IDS.includes(id)) : FAILURE_REASON_IDS;
+export function reasonIdsFor(paymentMode: string | null, accordTenu: boolean): readonly FailureReasonId[] {
+  const sansArgent = paymentMode === 'FULL_PREPAY' || (paymentMode === 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' && !accordTenu);
+  return sansArgent ? FAILURE_REASON_IDS.filter((id) => !MONEY_REASON_IDS.includes(id)) : FAILURE_REASON_IDS;
 }
 
 /** Mirror of the policy's escalation split (Shop §6.4: honest absence /

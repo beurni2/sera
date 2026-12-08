@@ -589,32 +589,32 @@ describe('PORTE-DISPATCH — a pay-at-door order becomes dispatchable (founder b
     expect(inspection.status, JSON.stringify(inspection.json)).toBe(200);
     expect(inspection.json).toMatchObject({ ok: true, kind: 'accepted' });
 
-    // Inspection alone opens nothing: SE-I11 holds the door until the
-    // PROVIDER's word — and says so by name.
-    const dropAvantPaiement = await riderCustody(custody, '/rider/delivery/drop', code, {
+    // Her accord landed while the provider's word sat refused « not
+    // awaited »: custody judges that same word again at once (still only the
+    // PROVIDER's word, SE-I11), so her code delivers now.
+    const dropApresAccord = await riderCustody(custody, '/rider/delivery/drop', code, {
       orderId: O, command_id: 'pd2-d2', dropCode: 'DROP-PORTE-0001',
     });
-    expect(dropAvantPaiement.status).toBe(409);
-    expect(dropAvantPaiement.json).toMatchObject({ ok: false, reason: 'door_payment_not_confirmed' });
+    expect(dropApresAccord.status, JSON.stringify(dropApresAccord.json)).toBe(200);
+    expect(dropApresAccord.json).toMatchObject({ ok: true, status: 'custody_with_customer' });
 
     // The frozen early id replays its recorded refusal VERBATIM — the exact
     // stranding a reused outer id would have shipped. The FRESH attempt id
     // (Shop+'s `-a1`, same event bytes, actor `payment-provider:sandbox` —
     // the byte the LIVE wire carries; a kinder actor here once hid a dead
-    // wire, §9.8) is what re-judges and lands.
+    // wire, §9.8) now finds that payment already counted.
     const rejoue = await posteSignal('door-signal-door-webhook-pd2-1-a0');
-    expect(rejoue.status).toBe(409);
-    expect(rejoue.json).toMatchObject({ ok: false, reason: 'door_signal_not_awaited', duplicate: true });
+    expect(rejoue).toEqual({ status: tot.status, json: { ...tot.json, duplicate: true } });
+    // Shop+'s fresh attempt for the same payment, already counted: absorbed.
     const signal = await posteSignal('door-signal-door-webhook-pd2-1-a1');
-    expect(signal.status, JSON.stringify(signal.json)).toBe(200);
-    expect(signal.json['ok']).toBe(true);
-
-    // The SAME code now delivers — a fresh command_id, never the refused one.
-    const dropFinal = await riderCustody(custody, '/rider/delivery/drop', code, {
-      orderId: O, command_id: 'pd2-d3', dropCode: 'DROP-PORTE-0001',
-    });
-    expect(dropFinal.status, JSON.stringify(dropFinal.json)).toBe(200);
-    expect(dropFinal.json).toMatchObject({ ok: true, status: 'custody_with_customer' });
+    expect(signal).toEqual({ status: 200, json: { ok: true, duplicate: true } });
+    // Custody's own ledger counts her payment once — the first word, judged
+    // again at her accord — never the fresh attempt as a second.
+    const grand = await custody.dispatchFetch(`http://custody/ops/ledger?orderId=${O}`, { headers: { Authorization: `Bearer ${CUSTODY_OPS}` } });
+    expect(grand.status).toBe(200);
+    const paiements = (((await grand.json()) as Json)['entries'] as Json[])
+      .filter((e) => e['kind'] === 'validation_decision' && (e['payload'] as Json | undefined)?.['result'] === 'door_payment_confirmed');
+    expect(paiements.map((e) => (e['payload'] as Json)['command_id']), 'one payment counted, not two').toEqual([doorEvent.envelope.command_id]);
 
     // ═══ And the course-livrée wire ends the course: the LOGISTICS ledger —
     // never the response — walks the rider back to waiting. ═══
