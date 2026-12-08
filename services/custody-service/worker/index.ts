@@ -423,7 +423,11 @@ async function courseRefusee(
   }
   const acceptee = answer['courseAcceptee'];
   if (typeof acceptee !== 'boolean') return directoryUnavailable();
-  return acceptee ? null : Response.json({ ok: false, reason: 'rider_not_assigned' }, { status: 403 });
+  if (!acceptee) return Response.json({ ok: false, reason: 'rider_not_assigned' }, { status: 403 });
+  // Founder choice 10: a rider on the founder's list for this order's supplier
+  // never takes it. A logistics one release behind does not say: nothing is refused.
+  if (answer['fournisseurExclu'] === true) return Response.json({ ok: false, reason: 'rider_excluded_for_supplier' }, { status: 403 });
+  return null;
 }
 
 /**

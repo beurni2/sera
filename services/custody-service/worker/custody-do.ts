@@ -329,11 +329,14 @@ type AlerteOutbox = Omit<RetourOutbox, 'body'> & { body: PlatformEvent };
  * The spine records each as its own `reconciliation.alert.v1`; the founder
  * reads it in logistics' book. One row per order and scenario, armed in the
  * commit's one put from the spine's FIRST such event, sent on the detectors'
- * wire and terms. No amount rides it — Séra carries none.
+ * wire and terms. No amount rides it — Séra carries none. The third row is
+ * a door payment refused because it came from a sender other than the
+ * payment provider: the same wire, so the founder sees it too.
  */
 const ALERTES_PORTE_PAYEE: readonly (readonly [key: string, scenario: string])[] = [
   ['custody:alerte-porte-payee-refus-outbox:v1', 'door_paid_then_refused'],
   ['custody:alerte-porte-payee-reglee-outbox:v1', 'door_paid_but_course_refused'],
+  ['custody:alerte-porte-acteur-outbox:v1', 'producer_actor_mismatch'],
 ];
 
 /**
@@ -3297,6 +3300,13 @@ export class CustodyDO {
             : { ok: false, reason: 'rider_did_not_verify_this_pickup', verifiedBy: verifier },
           { status: 409 },
         );
+      }
+      // No accepted check, no seal (SE-I05) — refused here, before anything is
+      // logged: `apply` writes the seller's line before the spine refuses, and
+      // that line would name a holder for goods no one ever checked. Kept out
+      // of `apply` so the logs older releases wrote replay exactly as they did.
+      if (verifier === null) {
+        return Response.json({ ok: false, reason: 'verification_not_accepted' }, { status: 409 });
       }
 
       const cmd: CustodyCommand = {

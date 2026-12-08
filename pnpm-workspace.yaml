@@ -66,7 +66,11 @@ onlyBuiltDependencies:
 # changes.
 # CANON 3.37.0 (batch 22) — the rule book's rollback floor, and the one shared
 # « looks like a phone number » check (Shop+'s, moved into the canon).
+# CANON 3.38.0 (batch 23) — the rule book's new lines (a lost parcel reaches
+# the supplier, the never-carries list, one fault per doorstep, the floor goes
+# up with the release that writes), the widened « looks like a phone number »
+# check, and the answers Séra and Shop+ recorded for their new doors.
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#4410edc9ae441e67b647dd02a2691ef457e3bae3&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#4410edc9ae441e67b647dd02a2691ef457e3bae3&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#4410edc9ae441e67b647dd02a2691ef457e3bae3&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#f7b7beaaa81df4a76fe774e9abed65482ec3190a&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#f7b7beaaa81df4a76fe774e9abed65482ec3190a&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#f7b7beaaa81df4a76fe774e9abed65482ec3190a&path:packages/ui-tokens"

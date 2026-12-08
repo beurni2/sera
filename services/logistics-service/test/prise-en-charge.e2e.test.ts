@@ -626,7 +626,7 @@ describe('a shift does not end on a course still in hand', () => {
     expect((await appPorts(hold).acts.endShift(code)).ok, 'the parcel is with the customer: nothing is in his hand').toBe(true);
   }, 60_000);
 
-  it('a refused begin leaves the seller as holder at custody, and the shift is still refused', async () => {
+  it('a refused begin leaves nobody holding it at custody, and the shift is still refused', async () => {
     const hold = both('fin-vendeur');
     const O = 'ord-prise-fin-vendeur';
     const RIDER = 'rider-prise-fin-vendeur';
@@ -637,10 +637,10 @@ describe('a shift does not end on a course still in hand', () => {
     expect((await appPorts(hold).acts.accepterCourse(code, as)).ok).toBe(true);
     await fournisseurConfirme(hold, O, (await vue(hold, code))?.['codeRamassage'], 'pfv-r');
     const a = await vue(hold, code);
-    // The seal before any verification: custody refuses, and writes the seller as holder.
+    // The seal before any verification: custody refuses, and writes nothing.
     const tot = await appPorts(hold).custody.beginCustody({ commandId: id('b-pfv'), orderId: O, custodySealId: a?.['codeScelle'] as string, sealPhotoRefs: [] }, code);
     expect(tot.kind, JSON.stringify(tot)).not.toBe('recorded');
-    expect((await ledger(hold, O)).json['currentCustodian']).toBe(`seller:${SUPPLIER}`);
+    expect((await ledger(hold, O)).json['currentCustodian']).toBeNull();
 
     expect(await appPorts(hold).acts.endShift(code)).toEqual({ ok: false, reason: 'refused', refus: 'course_en_cours' });
   }, 60_000);
