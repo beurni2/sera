@@ -25,10 +25,18 @@ Each service has a **floor**: the oldest release that reads everything the servi
 
 **What waits, at or above the floor.** Going back never breaks a record; it only pauses what the newer releases added, until the service moves forward again:
 
-- `custody-service` on release 42: what the releases after 42 added stops until the service moves forward. Nothing stored is misread.
-- `logistics-service` on release 53: the marks that erase a buyer's place and voice note 30 days after her course are kept untouched, so that erasing waits; and the « coursier absent » rows (« Le coursier ne revient pas ») are kept untouched, so they wait too.
-- `logistics-service` on releases 54 or 55: the « coursier absent » rows wait, untouched.
-- `logistics-service` on releases 56 and 57: nothing known waits.
+- `custody-service` on release 42: nothing stored is misread. What batch 22 added waits:
+  - At a pay-at-door order, a money reason (« Argent pas prêt », « Panne du paiement ») is taken again before her accord. The service no longer asks for her accord first; the rider's phone still does.
+  - Door acts are written under the older rule again: her « yes » after she first refused at the inspection is refused, and a payment she made before her window ended, but that reached Séra after it, no longer stops the parcel's return.
+  - The alert custody raises when a parcel's file no longer reads right is said only once, even when what it says changes.
+  - After the logistics book is rewound (RESTAURATION.md), a course that ended after the moment no longer ends again on the board.
+- `logistics-service` on releases 53 to 57: what batch 22 added waits:
+  - An article cancelled from a ready bag: if its pickup check was already done, it is no longer ended « non enlevé »; the rider's phone no longer tells him to leave it at the seller; and its pickup check is no longer refused. After a rollback below batch 22, do not cancel one article of a ready bag, even though the console still offers it, until Séra moves forward again.
+  - After the logistics book is rewound, a parcel sealed after the moment no longer comes back to its rider's day sheet.
+  - An answered SOS keeps the phone's id.
+  - The custody alert about a parcel's file, said again with a new reason, stays as first received: if you closed it, it stays closed.
+- `logistics-service` on release 53, also: the marks that erase a buyer's place and voice note 30 days after her course are kept untouched, so that erasing waits; and the « coursier absent » rows (« Le coursier ne revient pas ») are kept untouched, so they wait too.
+- `logistics-service` on releases 54 or 55, also: the « coursier absent » rows wait, untouched.
 
 **The reader comes first.** A change to what a service stores always ships in two releases: first a release that can read the new record, then the release that writes it. So the release before a writer can always read what the writer stored, and the floor only has to move when the founder decides it.
 
