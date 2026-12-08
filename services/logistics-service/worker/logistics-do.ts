@@ -640,7 +640,9 @@ function lireAlerte(raw: unknown): AlerteVue | null {
     const since = parsed.data.envelope.serverTime;
     if (!seules(['scenario', 'event_name', 'order_id', 'actor', 'expected_class', 'actor_class'])) return null;
     if (p['event_name'] !== 'payment.door_leg_confirmed.v1' || p['expected_class'] !== 'payment_provider') return null;
-    if (!idAlerte(p['actor']) || !idAlerte(p['actor_class']) || !isIso(since)) return null;
+    // The sender is whatever the refused signal claimed, of any length: it is
+    // only checked to be there, so a long name cannot keep the line from him.
+    if (!isStr(p['actor']) || !idAlerte(p['actor_class']) || !isIso(since)) return null;
     return { id: `producer_actor_mismatch:${orderId}`, scenario: 'producer_actor_mismatch', orderId, since };
   }
   // One of custody's messages that did not reach its person: one line per
@@ -2909,7 +2911,12 @@ export class LogisticsDO {
     }
     if (request.method === 'POST' && pathname === '/ops/riders/exclusions') {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-      if (body === null || !isStr(body['riderId']) || typeof body['exclu'] !== 'boolean' || !SupplierRefSchema.safeParse(body['supplierId']).success) {
+      // Only the rider, the supplier's bare reference and the switch: a name or
+      // a phone beside them is refused, never quietly dropped.
+      if (
+        body === null || Object.keys(body).some((k) => k !== 'riderId' && k !== 'supplierId' && k !== 'exclu') ||
+        !isStr(body['riderId']) || typeof body['exclu'] !== 'boolean' || !SupplierRefSchema.safeParse(body['supplierId']).success
+      ) {
         return malformed();
       }
       const riderId = (body['riderId'] as string).trim();
@@ -2918,12 +2925,13 @@ export class LogisticsDO {
       const fournisseurs = await this.exclusionsDe(riderId);
       if (body['exclu'] === true) {
         if (this.registry.rider(riderId) === undefined) return Response.json({ ok: false, reason: 'unknown_rider' }, { status: 404 });
-        const deja = fournisseurs[supplierId];
+        // Own keys only: a reference such as « constructor » is a supplier, not the object's own machinery.
+        const deja = Object.hasOwn(fournisseurs, supplierId) ? fournisseurs[supplierId] : undefined;
         if (deja !== undefined) return Response.json({ ok: true, status: 'exclu', riderId, supplierId, at: deja, duplicate: true });
         this.aEcrire[cle] = { riderId, fournisseurs: { ...fournisseurs, [supplierId]: now } } satisfies ExclusionsCoursier;
         return Response.json({ ok: true, status: 'exclu', riderId, supplierId, at: now, duplicate: false });
       }
-      if (fournisseurs[supplierId] === undefined) return Response.json({ ok: true, status: 'retire', riderId, supplierId, duplicate: true });
+      if (!Object.hasOwn(fournisseurs, supplierId)) return Response.json({ ok: true, status: 'retire', riderId, supplierId, duplicate: true });
       const reste = Object.fromEntries(Object.entries(fournisseurs).filter(([id]) => id !== supplierId));
       if (Object.keys(reste).length === 0) await this.state.storage.delete(cle);
       else this.aEcrire[cle] = { riderId, fournisseurs: reste } satisfies ExclusionsCoursier;
@@ -3381,7 +3389,10 @@ export class LogisticsDO {
       // and an order whose supplier Séra was never told is not refused.
       if (enAttente) {
         const exclus = await this.exclusionsDe((body['riderId'] as string).trim());
-        const refuses = ordresTache.filter((id) => !tenus.includes(id) && exclus[this.readinessFacts[id]?.supplierRef ?? ''] !== undefined);
+        const refuses = ordresTache.filter((id) => {
+          const fournisseur = this.readinessFacts[id]?.supplierRef;
+          return !tenus.includes(id) && fournisseur !== undefined && Object.hasOwn(exclus, fournisseur);
+        });
         if (refuses.length > 0) return Response.json({ ok: false, reason: 'rider_excluded_for_supplier', orderIds: refuses }, { status: 409 });
       }
       if (this.ridersPortantHorsCourse(tenus).has((body['riderId'] as string).trim())) {
@@ -4475,7 +4486,7 @@ export class LogisticsDO {
       if (orderId === undefined) return Response.json({ ok: true, riderId: record.riderId });
       const course = this.courseDe(orderId.trim());
       const fournisseur = this.readinessFacts[orderId.trim()]?.supplierRef;
-      const exclu = fournisseur !== undefined && (await this.exclusionsDe(record.riderId))[fournisseur] !== undefined;
+      const exclu = fournisseur !== undefined && Object.hasOwn(await this.exclusionsDe(record.riderId), fournisseur);
       return Response.json({
         ok: true,
         riderId: record.riderId,

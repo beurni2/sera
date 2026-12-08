@@ -429,6 +429,18 @@ describe('« Reprendre » while the rider checks or seals: the race ends as if h
     expect((await ops(b, '/ops/assignment/take-back', { command_id: 'tb-r4-encore', assignmentId, custodyNotBegun: true })).json).toMatchObject({ ok: true, duplicate: true });
   }, 60_000);
 
+  it('a rider holds a parcel no course carries and is then put on the founder\'s list for its supplier: he is still the one given its task (the parcel goes on with him), and nobody else is', async () => {
+    const { b, X, Y, O } = await colisSansCourse('exclu-tenu');
+    expect((await ops(b, '/ops/riders/exclusions', { riderId: X, supplierId: SUPPLIER, exclu: true })).status).toBe(200);
+    const T2 = await tache(b, O, 'exclu-tenu-bis');
+    expect(await ops(b, '/ops/assign', { command_id: 'a-et-y', taskId: T2, riderId: Y })).toEqual({
+      status: 409,
+      json: { ok: false, reason: 'custody_begun', orderIds: [O] },
+    });
+    const rendu = await ops(b, '/ops/assign', { command_id: 'a-et-x', taskId: T2, riderId: X });
+    expect(rendu.status, `the holder is given the task of the parcel he holds: ${JSON.stringify(rendu.json)}`).toBe(200);
+  }, 60_000);
+
   it('a rider holds a parcel no course carries: another rider is refused that task (409 custody_begun), he alone may be given it, with the codes he sealed under, and his door proof is accepted', async () => {
     const { b, X, Y, codeX, O, scelle, chain } = await colisSansCourse('reprise-tard');
 

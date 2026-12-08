@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  ALL_PASS, CUSTODY_OPS, SUPPLIER, VERIFY, accepter, appPorts, attendre, banc, commande, confier, coursier, gardien, livrerArticle, moi, ops,
+  ALL_PASS, CUSTODY_OPS, LOC, SUPPLIER, T, VERIFY, WIN, accepter, appPorts, attendre, banc, commande, confier, coursier, gardien, intake, livrerArticle, moi, ops,
   prisEnCharge, riderCustody, stockes, tableau,
   type Banc, type Json,
 } from './banc-deux';
@@ -93,6 +93,7 @@ describe('the founder\'s list « this rider never carries for this supplier »',
       ['a supplier reference with a space', { riderId: R, supplierId: 'F 0012', exclu: true }],
       ['an empty supplier reference', { riderId: R, supplierId: '', exclu: true }],
       ['no rider', { supplierId: SUPPLIER, exclu: true }],
+      ['a name and a phone beside it', { riderId: R, supplierId: SUPPLIER, exclu: true, name: 'Awa', phone: '70123456' }],
     ] as const) {
       expect(net(await ops(b, '/ops/riders/exclusions', body)), nom).toEqual({ status: 400, json: { ok: false, reason: 'malformed' } });
     }
@@ -133,6 +134,32 @@ describe('the founder\'s list « this rider never carries for this supplier »',
 
     const donne = await ops(b, '/ops/assign', { command_id: 'xc-a2', taskId, riderId: R2 });
     expect(donne.status, JSON.stringify(donne.json)).toBe(200);
+  }, 120_000);
+
+  it('a supplier whose reference is a word every object knows (« constructor »): with an empty list nobody is refused, and the founder can put it on the list and take it off', async () => {
+    const b = ouvrir();
+    const R = 'rider-exclu-mot';
+    const O = 'ord-exclu-mot';
+    const MOT = 'constructor';
+    const code = await coursier(b, R, 'xm');
+    expect((await intake(b, '/intake/funding', { orderId: O, status: 'funded', paymentMode: 'FULL_PREPAY', asOf: T })).status).toBe(200);
+    expect((await intake(b, '/intake/readiness', { orderId: O, ready: true, asOf: T, supplierRef: MOT })).status).toBe(200);
+    const tache = await ops(b, '/ops/task', { command_id: 'xm-t', orderId: O, location: LOC, window: WIN });
+    expect(tache.status, JSON.stringify(tache.json)).toBe(200);
+    expect(net(await ops(b, '/ops/riders/exclusions')), 'the list is empty').toEqual({ status: 200, json: { ok: true, exclusions: [] } });
+
+    const donne = await ops(b, '/ops/assign', { command_id: 'xm-a', taskId: tache.json['taskId'], riderId: R });
+    expect(donne.status, `nobody is on the list, « Confier » gives the course: ${JSON.stringify(donne.json)}`).toBe(200);
+    await accepter(b, code, (donne.json['assignment'] as Json)['assignmentId'] as string, O, 'xm');
+    expect(await question(b, code, O), 'custody is told he is not on the list').toEqual({ status: 200, json: { ok: true, riderId: R, courseAcceptee: true } });
+
+    expect(net(await exclure(b, R, MOT, false)), 'taken off while never on it: nothing to take off').toEqual({ status: 200, json: { ok: true, status: 'retire', riderId: R, supplierId: MOT, duplicate: true } });
+    const ajout = await exclure(b, R, MOT);
+    expect(ajout.json, 'put on the list, and kept').toEqual({ ok: true, status: 'exclu', riderId: R, supplierId: MOT, at: expect.any(String), duplicate: false });
+    expect(net(await ops(b, '/ops/riders/exclusions'))).toEqual({ status: 200, json: { ok: true, exclusions: [{ riderId: R, supplierId: MOT, at: ajout.json['at'] }] } });
+    expect(await question(b, code, O), 'now on the list').toEqual({ status: 200, json: { ok: true, riderId: R, courseAcceptee: true, fournisseurExclu: true } });
+    expect(net(await exclure(b, R, MOT, false))).toEqual({ status: 200, json: { ok: true, status: 'retire', riderId: R, supplierId: MOT, duplicate: false } });
+    expect(net(await ops(b, '/ops/riders/exclusions'))).toEqual({ status: 200, json: { ok: true, exclusions: [] } });
   }, 120_000);
 
   it('put on the list after the course was given: accepting still works, his check is refused by name and nothing reaches the file; the founder takes him off and the same check goes', async () => {
