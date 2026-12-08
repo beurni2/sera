@@ -3,6 +3,16 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-08 · Batch 22 on Séra — DEPLOYED, MERGED, rider app published
+
+**Founder.** His card « Yes, release batch 22 » (2026-12-08 10:16 UTC): release batch 22 in the report's order, Séra first after the rule book. Each deploy waited for his approval in the `production` environment.
+
+**Deployed from the designated branch at `1c370e0`, before the merge.** custody-deploy 43 green at 11:15 UTC: « PROVENANCE OK — live custody Worker is 1c370e0… speaking canon 3.37.0 ». logistics-deploy 58 green at 11:15 UTC: « PROVENANCE OK — live logistics Worker is 1c370e0… speaking canon 3.37.0 ».
+
+**Merge.** PR #30 merged as `1fb166f` (merge commit) at 11:16 UTC. On main: ci 286 green. expo-preview 198 green at 11:33 UTC: « publish allowed — 1fb166f… is main's newest commit and ci is green on it », the rider app update was published. The dispatch console has no deploy of its own; its changes arrived with the merge. Batch 22 is fully released on Séra.
+
+---
+
 ## 2026-12-08 · Batch 22 on Séra — canon 3.37.0, a shared rider phone starts fresh, the phone's copies leave, the rider book's rewind heals, door rule 3 written, one cancelled article of a ready bag, her accord before a money reason, a written rollback floor · lane S45 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** « go » to build batch 22 (2026-12-08 01:01 UTC). His cards (02:57 UTC): « Yes, raise all four » (the custody floor raised to custody-deploy 42; logistics stays at 53) and « Yes, all of them » (the new words, the rider's among them). Build only: nothing merges or deploys before his word on the batch report.
