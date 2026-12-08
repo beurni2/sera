@@ -29,7 +29,10 @@ import { freshCourse, logistiqueCourse, type CourseState } from './doubles/logis
  * `reprendre.e2e`). Séra's two SOS doors answer as `rendu-sos-inconnu`'s
  * certified stand-ins do; the door with no name can be made to give no answer.
  * Custody's pickup check answers as `custody-do.ts` does: a « Non » is a
- * recorded refusal.
+ * recorded refusal; a rider whose course logistics does not count yet gets
+ * the router's own 403 « rider_not_assigned », and nothing reaches the file.
+ * The seal answers as `rendu-course`'s certified stand-in does. A course the
+ * founder moves to B keeps its order and comes to him to accept again.
  *
  * Its bound, like every double here: nothing about appearance.
  */
@@ -49,6 +52,10 @@ interface Monde {
   morts: Set<string>;
   /** The door for alerts with no name answers at all. */
   sansNomRepond: boolean;
+  /** A's course was moved to B. */
+  coursePourB: boolean;
+  /** Codes whose course logistics does not count yet at custody's door. */
+  nonComptes: Set<string>;
   appels: Appel[];
 }
 
@@ -80,19 +87,26 @@ function brancher(m: Monde): void {
       nommees.add(id);
       return json(200, { ok: true, duplicate, incident: { commandId: id, state: 'open' }, event: 'safety.sos_created.v1' });
     }
-    if (code === CODE_B) {
+    if (path === '/rider/verification') {
+      if (m.nonComptes.has(code)) return json(403, { ok: false, reason: 'rider_not_assigned' });
+      const checks = body?.['checkResults'] as Record<string, unknown> | undefined;
+      const refused = checks === undefined || Object.values(checks).some((v) => v !== true);
+      return json(200, { ok: true, kind: refused ? 'refused' : 'accepted', ledgerSeq: 1, chainValid: true });
+    }
+    if (path === '/rider/custody/begin') {
+      return json(200, { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-1', package_id: 'pkg-1' } });
+    }
+    if (code === CODE_B && !m.coursePourB) {
       if (path === '/rider/moi') {
         return json(200, { ok: true, rider: { riderId: 'rider-b', displayName: 'Boureima', certified: true, privacyAckOk: true, shift: { status: 'on_shift' }, assignment: null } });
       }
       return json(404, { error: 'no_route', path });
     }
-    if (path === '/rider/verification') {
-      const checks = body?.['checkResults'] as Record<string, unknown> | undefined;
-      const refused = checks === undefined || Object.values(checks).some((v) => v !== true);
-      return json(200, { ok: true, kind: refused ? 'refused' : 'accepted', ledgerSeq: 1, chainValid: true });
-    }
     const r = courseA(path, body);
     if (r === null) return json(404, { error: 'no_route', path });
+    if (code === CODE_B && path === '/rider/moi') {
+      return json(200, { ...r.json, rider: { ...(r.json['rider'] as Record<string, unknown>), riderId: 'rider-b', displayName: 'Boureima' } });
+    }
     if (m.annulee && path === '/rider/moi') {
       return json(200, { ...r.json, rider: { ...(r.json['rider'] as Record<string, unknown>), assignment: null } });
     }
@@ -131,7 +145,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const monde = (): Monde => ({ course: freshCourse(), annulee: false, morts: new Set(), sansNomRepond: true, appels: [] });
+const monde = (): Monde => ({ course: freshCourse(), annulee: false, morts: new Set(), sansNomRepond: true, coursePourB: false, nonComptes: new Set(), appels: [] });
 
 describe('one phone, two riders in a row', () => {
   it('A raises an alert with no network and leaves; B signs in: A\'s alert leaves with no name, never under B or with A\'s course, and B\'s own alert is his', async () => {
@@ -212,6 +226,56 @@ describe('one phone, two riders in a row', () => {
     expect(s.shows(REPRISE), `A's card under B: ${ecran(s)}`).toBe(false);
     await s.press('SOS');
     expect(holdControls(s).length, `the SOS is there for B: ${ecran(s)}`).toBe(1);
+    s.unmount();
+  }, 30_000);
+});
+
+describe('one phone, A\'s course moved to B', () => {
+  it('B\'s pickup check is refused while logistics does not count his course yet: the send stays pressable, and once it counts the same send goes through and the road opens', async () => {
+    const m = monde();
+    m.course.ramassageConfirmeAt = '2026-12-08T08:00:00.000Z';
+    m.course.codeVerification = 'K7M-9PQ';
+    m.course.codeScelle = 'SC-4K7M-9PQR';
+    brancher(m);
+    const s = await mountRider();
+    await s.type(CODE_A);
+    await s.press('Entrer');
+    await s.press('Accepter la course');
+    expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
+
+    // The founder takes A's code back and gives his course to B.
+    m.morts.add(CODE_A);
+    m.coursePourB = true;
+    m.course.status = 'active_unacknowledged';
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Entrer'), `back to the sign-in: ${ecran(s)}`).toBe(true);
+    await s.type(CODE_B);
+    await s.press('Entrer');
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    await s.press('Accepter la course');
+
+    // His acceptance has not reached custody's check yet.
+    m.nonComptes.add(CODE_B);
+    await s.press('Oui', 2);
+    await s.press('Oui', 1);
+    await s.press('Oui', 0);
+    await s.press('Envoyer la vérification');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.texts().length, 'the tree survived the refusal').toBeGreaterThan(0);
+    expect(s.shows('Séra a refusé.'), ecran(s)).toBe(true);
+    expect(s.canPress('En route'), 'the road stays shut').toBe(false);
+    expect(s.canPress('Envoyer la vérification'), `a way out: the send is still there. ${ecran(s)}`).toBe(true);
+
+    // Logistics counts his course: the same send goes through, the seal fires, the road opens.
+    m.nonComptes.delete(CODE_B);
+    await s.press('Envoyer la vérification');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.canPress('En route'), `« En route » unreachable: ${ecran(s)}`).toBe(true);
+    const checks = m.appels.filter((x) => x.path === '/rider/verification');
+    expect(checks.map((x) => x.auth)).toEqual([`Bearer ${CODE_B}`, `Bearer ${CODE_B}`]);
+    const seals = m.appels.filter((x) => x.path === '/rider/custody/begin');
+    expect(seals.map((x) => ({ auth: x.auth, scelle: x.body?.['custodySealId'] }))).toEqual([{ auth: `Bearer ${CODE_B}`, scelle: 'SC-4K7M-9PQR' }]);
     s.unmount();
   }, 30_000);
 });
