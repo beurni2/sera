@@ -211,6 +211,9 @@ describe('RETOUR-VIVANT-1 — the §6.4 ladder over the WORKER, the buyer-fault 
     expect(tooEarly.status).toBe(409);
     expect(tooEarly.json).toMatchObject({ ok: false, reason: 'no_valid_rejection' });
 
+    // On this pay-at-door order a money reason comes after her accord at the door.
+    expect((await call(mf, 'POST', '/rider/door/inspection', RIDER_CODE, inspection(O, 'insp-1'))).json).toEqual({ ok: true, kind: 'accepted' });
+
     // The first refusal, by its canonical reason: the ONE retry window.
     // ⚠ THE RIDER'S `at` IS IGNORED (verifier MAJOR, closed): a body dated
     // T — hours in the past — still opens a window fifteen minutes from

@@ -100,12 +100,12 @@ export type SpineRefusal =
  * The rule a door act is judged by. The object names it on every door
  * command it builds (never the caller), and an unmarked command — one logged
  * before the door followed what custody already knows — is judged by rule 1,
- * so an old file replays to the ledger it wrote. Rule 2 is today's, and the
- * spine's default. Rule 3 is rule 2 plus two founder choices: a door payment
+ * so an old file replays to the ledger it wrote. Rule 2 is the spine's
+ * default. Rule 3 is today's: rule 2 plus two founder choices: a door payment
  * is judged by the provider's own instant of it, and on a pay-at-door order
- * her yes may replace her refusal inside the window it opened. It is read
- * before any release writes it, so a file carrying it is never replayed by a
- * release that would judge it as rule 1.
+ * her yes may replace her refusal inside the window it opened. It was read one
+ * release before any release wrote it, so a file carrying it is never replayed
+ * by a release that would judge it as rule 1.
  */
 export type DoorRule = 1 | 2 | 3;
 
@@ -395,6 +395,34 @@ export class CustodySpine {
     this.pickupCheckStrikes = 0;
     this.pickupLockedAt = null;
     return true;
+  }
+
+  /**
+   * On a pay-at-door order, a money reason (« Argent pas prêt », « Panne du
+   * paiement ») is about paying for a parcel she said she keeps: it comes
+   * after her accord at the door, as the rider's phone asks it. The door asks
+   * this before the act is logged, so no file holds one recorded before it.
+   *
+   * It answers only where `recordDoorRefusal` would open a window: the state
+   * reads below mirror that method's own refusals, in its order (delivered,
+   * custody not with the courier, a return under way, her payment confirmed,
+   * a window already open), so each of those keeps its own answer and its
+   * own logged row. It lives here and not in `recordDoorRefusal`, because a
+   * refusal the spine logs is replayed by every release that reads the file,
+   * and release 42, which already reads rule 3, would open the window instead.
+   */
+  argentAvantAccord(reasonCode: string): boolean {
+    return (
+      this.paymentMode === 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR' &&
+      MONEY_REASONS.includes(reasonCode) &&
+      this.doorInspection?.inspectionResult !== 'accepted' &&
+      !this.eligibilityEmittedForOrder.has(this.chain.order_id) &&
+      this.custodyWithCourier &&
+      this.validRejection === null &&
+      this.returnFlow === null &&
+      !this.doorPaymentConfirmed &&
+      this.ladderOutcome === null
+    );
   }
 
   /**

@@ -1,0 +1,251 @@
+import { act, type ReactTestInstance } from 'react-test-renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mountRider, wiredEnv, type Screen } from './rendu';
+import { __modeChargement } from './doubles/expo-audio';
+import { freshCourse, logistiqueCourse, type CourseState } from './doubles/logistique-course';
+
+/**
+ * ═══ RENDU — ONE PHONE, TWO RIDERS: THE FIRST LEAVES NOTHING UNDER THE SECOND ═══
+ *
+ * A rider's phone can pass to another rider. When the second one signs in,
+ * nothing of the first may act or show under him: an alert the first one
+ * raised and that is still waiting leaves with no name, never under the
+ * second rider's code or with the first one's course; the card about the
+ * first one's course is not shown to the second. The first one's alert is
+ * never lost: it waits on the phone until Séra takes it.
+ *
+ * And, on one phone and one rider: after « Non » at the stall and the
+ * buyer's refund, her place, the way there and her voice leave his screen
+ * once his session no longer carries the course.
+ *
+ * These walks mount the REAL app and press the REAL controls; only
+ * `globalThis.fetch` and the native doubles are faked.
+ *
+ * ⚠ THE STAND-INS: `/rider/moi` answers by the code in the Authorization
+ * header — rider A's course from `logistiqueCourse` (certified by its own
+ * e2e), rider B with no course, a code taken back with the Worker's one
+ * uniform 401. A cancelled course leaves the session (`assignment: null`), as
+ * the real Worker serves it after Shop+'s cancel (`annulation-apres-pret.e2e`,
+ * `reprendre.e2e`). Séra's two SOS doors answer as `rendu-sos-inconnu`'s
+ * certified stand-ins do; the door with no name can be made to give no answer.
+ * Custody's pickup check answers as `custody-do.ts` does: a « Non » is a
+ * recorded refusal.
+ *
+ * Its bound, like every double here: nothing about appearance.
+ */
+
+const CODE_A = 'SR-AAAA-AAAA-AAAA';
+const CODE_B = 'SR-BBBB-BBBB-BBBB';
+const ORDER_A = 'ord-telephone-a';
+const HOLD = 'Maintenir pour déclencher';
+const REPRISE = 'Séra a repris cette course.';
+
+interface Appel { path: string; auth: string | null; body: Record<string, unknown> | null }
+interface Monde {
+  course: CourseState;
+  /** A's course left his session (Shop+'s cancel landed). */
+  annulee: boolean;
+  /** Codes the founder took back: their door answers 401. */
+  morts: Set<string>;
+  /** The door for alerts with no name answers at all. */
+  sansNomRepond: boolean;
+  appels: Appel[];
+}
+
+let reseau: typeof import('./doubles/expo-network');
+
+function brancher(m: Monde): void {
+  const courseA = logistiqueCourse(m.course, ORDER_A);
+  const nommees = new Set<string>();
+  const sansNom = new Set<string>();
+  (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+    const path = new URL(input, 'http://sera.test').pathname;
+    const auth = ((init?.headers ?? {}) as Record<string, string>)['Authorization'] ?? null;
+    const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+    m.appels.push({ path, auth, body });
+    const json = (status: number, j: Record<string, unknown>): Response =>
+      new Response(JSON.stringify(j), { status, headers: { 'Content-Type': 'application/json' } });
+    if (path === '/sos/inconnu') {
+      if (!m.sansNomRepond) throw new TypeError('Network request failed');
+      const id = String(body?.['command_id'] ?? '');
+      const duplicate = sansNom.has(id);
+      sansNom.add(id);
+      return json(200, { ok: true, duplicate });
+    }
+    const code = auth?.startsWith('Bearer ') === true ? auth.slice('Bearer '.length) : null;
+    if (code === null || m.morts.has(code) || (code !== CODE_A && code !== CODE_B)) return json(401, { error: 'unauthorized' });
+    if (path === '/rider/sos') {
+      const id = String(body?.['command_id'] ?? '');
+      const duplicate = nommees.has(id);
+      nommees.add(id);
+      return json(200, { ok: true, duplicate, incident: { commandId: id, state: 'open' }, event: 'safety.sos_created.v1' });
+    }
+    if (code === CODE_B) {
+      if (path === '/rider/moi') {
+        return json(200, { ok: true, rider: { riderId: 'rider-b', displayName: 'Boureima', certified: true, privacyAckOk: true, shift: { status: 'on_shift' }, assignment: null } });
+      }
+      return json(404, { error: 'no_route', path });
+    }
+    if (path === '/rider/verification') {
+      const checks = body?.['checkResults'] as Record<string, unknown> | undefined;
+      const refused = checks === undefined || Object.values(checks).some((v) => v !== true);
+      return json(200, { ok: true, kind: refused ? 'refused' : 'accepted', ledgerSeq: 1, chainValid: true });
+    }
+    const r = courseA(path, body);
+    if (r === null) return json(404, { error: 'no_route', path });
+    if (m.annulee && path === '/rider/moi') {
+      return json(200, { ...r.json, rider: { ...(r.json['rider'] as Record<string, unknown>), assignment: null } });
+    }
+    return json(r.status, r.json);
+  };
+}
+
+const textOf = (n: ReactTestInstance): string => n.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
+function holdControls(s: Screen): ReactTestInstance[] {
+  return s.tree.root.findAll((n) => typeof n.type === 'string' && typeof n.props['onPressIn'] === 'function' && textOf(n).includes(HOLD));
+}
+async function holdSos(s: Screen): Promise<void> {
+  const controls = holdControls(s);
+  expect(controls, `exactly one « ${HOLD} » control. On screen: ${JSON.stringify(s.texts())}`).toHaveLength(1);
+  await act(async () => {
+    (controls[0]!.props['onPressIn'] as () => void)();
+  });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(650);
+  });
+  for (let i = 0; i < 6; i += 1) await s.settle();
+}
+const ecran = (s: Screen): string => JSON.stringify(s.texts());
+const sos = (m: Monde): Appel[] => m.appels.filter((a) => a.path.includes('sos'));
+
+beforeEach(async () => {
+  vi.resetModules();
+  vi.useFakeTimers();
+  const disk = await import('./doubles/expo-file-system');
+  disk.__resetFiles();
+  reseau = await import('./doubles/expo-network');
+  __modeChargement(null);
+  wiredEnv();
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+const monde = (): Monde => ({ course: freshCourse(), annulee: false, morts: new Set(), sansNomRepond: true, appels: [] });
+
+describe('one phone, two riders in a row', () => {
+  it('A raises an alert with no network and leaves; B signs in: A\'s alert leaves with no name, never under B or with A\'s course, and B\'s own alert is his', async () => {
+    const m = monde();
+    brancher(m);
+    const a = await mountRider();
+    await a.type(CODE_A);
+    await a.press('Entrer');
+    await a.press('Accepter la course');
+    expect(a.shows('Course acceptée'), ecran(a)).toBe(true);
+    await act(async () => reseau.__couper());
+    await a.settle();
+    await a.press('SOS');
+    await holdSos(a);
+    expect(sos(m), 'nothing leaves a phone with no network').toHaveLength(0);
+    a.unmount();
+
+    // B picks the phone up; the door with no name gives no answer yet.
+    m.sansNomRepond = false;
+    await act(async () => reseau.__retablir());
+    const b = await mountRider();
+    for (let i = 0; i < 6; i += 1) await b.settle();
+    const tentatives = sos(m).filter((x) => x.path === '/sos/inconnu');
+    expect(tentatives.length, 'A\'s alert tried the door with no name').toBeGreaterThan(0);
+    const alerteA = String(tentatives[0]!.body?.['command_id']);
+    await b.type(CODE_B);
+    await b.press('Entrer');
+    for (let i = 0; i < 6; i += 1) await b.settle();
+    expect(b.texts().length, 'the tree survived his sign-in').toBeGreaterThan(0);
+
+    // Not under B's name, never with A's course.
+    const sousB = sos(m).filter((x) => x.path === '/rider/sos');
+    expect(sousB.map((x) => ({ auth: x.auth, course: x.body?.['activeCourseId'] })), 'A\'s alert under B\'s code').toEqual([]);
+
+    // The door with no name comes back: A's alert arrives there, once settled, never lost.
+    m.sansNomRepond = true;
+    await b.poll();
+    for (let i = 0; i < 6; i += 1) await b.settle();
+    const arrivees = sos(m).filter((x) => x.path === '/sos/inconnu' && x.body?.['command_id'] === alerteA);
+    expect(arrivees.length, 'A\'s alert reached Séra with no name').toBeGreaterThan(0);
+    expect(arrivees.every((x) => x.auth === null && x.body?.['activeCourseId'] === undefined && x.body?.['riderId'] === undefined)).toBe(true);
+
+    // B's own alert: pressable, and his.
+    const avant = m.appels.length;
+    await b.press('SOS');
+    await holdSos(b);
+    const siennes = m.appels.slice(avant).filter((x) => x.path === '/rider/sos');
+    expect(siennes.length, `B's alert left: ${ecran(b)}`).toBe(1);
+    expect(siennes[0]!.auth).toBe(`Bearer ${CODE_B}`);
+    expect(siennes[0]!.body?.['riderId']).toBe('rider-b');
+    expect(siennes[0]!.body?.['activeCourseId'] ?? null).toBeNull();
+    expect(b.shows("Séra a reçu l'alerte."), ecran(b)).toBe(true);
+    b.unmount();
+  }, 30_000);
+
+  it('A\'s course is taken back and his code is taken back; B signs in: the card about A\'s course is not B\'s', async () => {
+    const m = monde();
+    brancher(m);
+    const s = await mountRider();
+    await s.type(CODE_A);
+    await s.press('Entrer');
+    await s.press('Accepter la course');
+    m.annulee = true;
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows(REPRISE), ecran(s)).toBe(true);
+
+    // The founder takes A's code back: his next read signs him out.
+    m.morts.add(CODE_A);
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Entrer'), `back to the sign-in: ${ecran(s)}`).toBe(true);
+
+    await s.type(CODE_B);
+    await s.press('Entrer');
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(s.shows('En ligne'), `B is in service: ${ecran(s)}`).toBe(true);
+    expect(s.shows(REPRISE), `A's card under B: ${ecran(s)}`).toBe(false);
+    await s.press('SOS');
+    expect(holdControls(s).length, `the SOS is there for B: ${ecran(s)}`).toBe(1);
+    s.unmount();
+  }, 30_000);
+});
+
+describe('one rider: « Non » at the stall, then the buyer is refunded', () => {
+  it('her place, the way and her voice leave his screen when the course leaves his session, and he is back in service', async () => {
+    const m = monde();
+    m.course.ramassageConfirmeAt = '2026-12-08T08:00:00.000Z';
+    m.course.codeVerification = 'K7M-9PQ';
+    m.course.codeScelle = 'SC-4K7M-9PQR';
+    brancher(m);
+    const s = await mountRider();
+    await s.type(CODE_A);
+    await s.press('Entrer');
+    await s.press('Accepter la course');
+    expect(s.shows('La pharmacie du marché'), ecran(s)).toBe(true);
+    await s.press('Oui', 2);
+    await s.press('Oui', 1);
+    await s.press('Non', 0);
+    expect(s.texts().length, 'the tree survived the « Non »').toBeGreaterThan(0);
+
+    // Shop+ refunds her: Séra takes the course back.
+    m.annulee = true;
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('La pharmacie du marché'), ecran(s)).toBe(false);
+    expect(s.shows('Après le carrefour'), ecran(s)).toBe(false);
+    expect(s.shows('Écouter le repère'), ecran(s)).toBe(false);
+    expect(s.shows(REPRISE), ecran(s)).toBe(true);
+    expect(s.shows('En ligne'), ecran(s)).toBe(true);
+    expect(s.canPress('Fermer'), ecran(s)).toBe(true);
+    await s.press('Fermer');
+    expect(s.shows(REPRISE), ecran(s)).toBe(false);
+    expect(s.shows('En ligne'), ecran(s)).toBe(true);
+    s.unmount();
+  }, 30_000);
+});

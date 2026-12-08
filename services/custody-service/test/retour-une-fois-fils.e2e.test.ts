@@ -169,6 +169,13 @@ async function fenetreFinie(mf: Miniflare, O: string, raison: string, paymentMod
   expect((await rider(mf, '/transit/depart', { orderId: O, command_id: `dep-${O}` })).status).toBe(200);
   expect((await rider(mf, '/transit/arrive', { orderId: O, command_id: `arr-${O}` })).status).toBe(200);
   expect((await rider(mf, '/delivery/evidence', { orderId: O, command_id: `e-${O}`, bundle: { taskId: `task-${O}`, packageId: `pkg-${O}`, custodySealId: `SEAL-${O}`, artifacts: [], capturedAt: T } })).status).toBe(200);
+  // A money reason comes after her accord at the door; her absence needs none.
+  if (raison === 'insufficient_balance' || raison === 'provider_failure') {
+    expect((await rider(mf, '/door/inspection', {
+      orderId: O, command_id: `i-${O}`, inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+      custodySealIntact: true, buyerAccepts: true, startedAt: T, completedAt: T, evidenceBundleId: `eb-door-${O}`,
+    })).status).toBe(200);
+  }
   expect((await rider(mf, '/door/refusal', { orderId: O, command_id: 'r-1', reasonCode: raison })).status).toBe(200);
   const fin = await objetCustody(mf, 'POST', '/door/expire', { orderId: O, command_id: 'x-1', at: new Date(Date.now() + 16 * 60_000).toISOString() });
   expect(fin.status, fin.text).toBe(200);

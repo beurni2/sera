@@ -149,6 +149,8 @@ export interface SosSenderParts {
   readonly base: string;
   /** The rider's code while he is signed in; null when the app has none. */
   readonly code: string | null;
+  /** The rider that code belongs to; null when the app has none. */
+  readonly riderId: string | null;
   /** The phone's own id (`offline/phoneId.ts`). */
   readonly phoneId: () => Promise<string>;
   /** The rider door answered 401: this code is dead, sign him out. */
@@ -166,6 +168,11 @@ export interface SosSenderParts {
  * just refused (401, which signs him out) — the SAME entry, with the SAME
  * `command_id`, goes to Séra's door for alerts with no name under the phone's
  * own id. Either way it settles only on Séra's 200.
+ *
+ * One phone, riders in turn: an alert goes through the rider door only under
+ * the code of the rider who raised it. An alert raised by another rider of
+ * this phone, or with no one signed in, leaves with no name — never under the
+ * next rider's code, and never with a course that is not his.
  */
 export function resolveSosSender(parts: SosSenderParts): OutboxSender {
   const root = parts.base.replace(/\/+$/, '');
@@ -174,7 +181,8 @@ export function resolveSosSender(parts: SosSenderParts): OutboxSender {
   return async (entry: OutboxEntry): Promise<FlushOutcome> => {
     if (entry.kind !== SOS_RAISE_KIND) return 'collision-refused';
     let envoi: Envoi | null = null;
-    if (parts.code !== null) {
+    const sonAlerte = parts.riderId !== null && parts.riderId !== '' && (entry.payload as SosRaiseIntent).riderId === parts.riderId;
+    if (parts.code !== null && sonAlerte) {
       envoi = await envoyerNomme(root, parts.code, entry, fetchFn, timeoutMs);
       if (envoi.kind === 'code_mort') {
         parts.onUnauthorized(parts.code);

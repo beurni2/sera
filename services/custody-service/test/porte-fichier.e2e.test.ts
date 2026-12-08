@@ -274,6 +274,13 @@ function appLogistique(mf: Miniflare) {
   return { acts: httpShiftActs('http://logistics', net, fetchFn), session: httpRiderSession('http://logistics', net, fetchFn) };
 }
 const id = (s: string) => s as never;
+/** « La cliente est d'accord », through the app's own port: on a pay-at-door order a money reason comes after it. */
+async function sonAccord(acts: ReturnType<typeof appCustody>, orderId: string, code: string, tag: string): Promise<void> {
+  expect(await acts.recordDoorInspection({
+    commandId: id(`${tag}-acc`), orderId, inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+    custodySealIntact: true, buyerAccepts: true, startedAt: T, completedAt: T, evidenceBundleId: `eb-${tag}-acc`,
+  } as never, code)).toMatchObject({ kind: 'recorded', body: { kind: 'accepted' } });
+}
 
 /** A certified rider with a personal code, as the founder makes one. */
 async function riderAvecCode(mf: Miniflare, riderId: string, alias: string): Promise<string> {
@@ -508,6 +515,7 @@ describe('only the rider who holds the course writes into a parcel\'s file', () 
     const { code } = await courseConfiee(w.logistics, O, HOLDER, 'r1', DOOR);
     const acts = appCustody(w);
     await jusquaLaPorte(w, O, code, 'r1', 'DROP-R1');
+    await sonAccord(acts, O, code, 'r1');
 
     // A door act asks logistics ONCE: identity and course in one answer.
     // (Only the door's questions are counted: custody's own message wires
@@ -636,6 +644,7 @@ describe('a closed file answers its closing rider\'s replay and re-type, and nob
     const strangerCode = await riderAvecCode(w.logistics, STRANGER, 'hx');
     const acts = appCustody(w);
     await jusquaLaPorte(w, O, code, 'h1', 'DROP-H1');
+    await sonAccord(acts, O, code, 'h1');
     expect(await acts.refuseAtDoor({ commandId: id('h1-ref'), orderId: O, reasonCode: 'insufficient_balance' }, code)).toMatchObject({ kind: 'recorded' });
     expect((await objetCustody(w.custody, 'POST', '/door/expire', { orderId: O, command_id: 'h1-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() })).status).toBe(200);
     const scelleRetour = (await assignmentDe(w.logistics, code))!['codeScelleRetour'] as string;
@@ -738,6 +747,7 @@ describe('a rider whose course was taken back gets no answer from his old act\'s
     const code2 = await redonnee(w, O, r1.assignmentId, 'rider-fichier-repris-h2', 'q2', DOOR);
     const acts = appCustody(w);
     await jusquaLaPorte(w, O, code2, 'q2', 'DROP-Q2');
+    await sonAccord(acts, O, code2, 'q2');
     expect(await acts.refuseAtDoor({ commandId: id('q2-ref'), orderId: O, reasonCode: 'insufficient_balance' }, code2)).toMatchObject({ kind: 'recorded' });
     expect((await objetCustody(w.custody, 'POST', '/door/expire', { orderId: O, command_id: 'q2-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() })).status).toBe(200);
     const scelleRetour = (await assignmentDe(w.logistics, code2))!['codeScelleRetour'] as string;
@@ -886,6 +896,7 @@ describe('wrong pickup checks and wrong return keys lock after five, and only th
     const { code } = await courseConfiee(w.logistics, O, 'rider-fichier-cles', 'k1', DOOR);
     const acts = appCustody(w);
     await jusquaLaPorte(w, O, code, 'k1', 'DROP-K1');
+    await sonAccord(acts, O, code, 'k1');
     expect(await acts.refuseAtDoor({ commandId: id('k1-ref'), orderId: O, reasonCode: 'insufficient_balance' }, code)).toMatchObject({ kind: 'recorded' });
     expect((await objetCustody(w.custody, 'POST', '/door/expire', { orderId: O, command_id: 'k1-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() })).status).toBe(200);
     const scelleRetour = (await assignmentDe(w.logistics, code))!['codeScelleRetour'] as string;
@@ -942,6 +953,7 @@ describe('a return key not armed yet is not a wrong key', () => {
     const { code } = await courseConfiee(w.logistics, O, 'rider-fichier-pas-arme', 'u1', DOOR);
     const acts = appCustody(w);
     await jusquaLaPorte(w, O, code, 'u1', 'DROP-U1');
+    await sonAccord(acts, O, code, 'u1');
     expect(await acts.refuseAtDoor({ commandId: id('u1-ref'), orderId: O, reasonCode: 'insufficient_balance' }, code)).toMatchObject({ kind: 'recorded' });
     expect((await objetCustody(w.custody, 'POST', '/door/expire', { orderId: O, command_id: 'u1-exp', at: new Date(Date.now() + 16 * 60_000).toISOString() })).status).toBe(200);
     const scelleRetour = (await assignmentDe(w.logistics, code))!['codeScelleRetour'] as string;

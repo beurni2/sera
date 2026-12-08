@@ -15,9 +15,9 @@ import {
  *  · when her accord lands, custody judges again the payment it already
  *    received for this order — the provider's word, as Shop+ forwarded it —
  *    and counts it then;
- *  · while such a payment waits, a window opened because the money was not
- *    ready (« Argent pas prêt », « Panne du paiement ») does not end on her
- *    fault: its end is refused by name and writes nothing, until her accord.
+ *  · a window opened because the money was not ready (« Argent pas prêt »,
+ *    « Panne du paiement »), which comes after her accord, does not end on
+ *    her fault once her payment is counted: its end is refused by name.
  *
  * A window she opened by changing her mind keeps today's road home, and a
  * payment that names another order changes nothing here. Driven on the real
@@ -42,15 +42,15 @@ function ouvrir(tag: string): Porte {
 const PAS_ATTENDU = { status: 409, json: { ok: false, reason: 'door_signal_not_awaited' } };
 
 describe('her accord counts the payment already received', () => {
-  it('« Argent pas prêt », then her payment, then her accord: counted at once, the window end is refused as paid, and her code hands it over', async () => {
+  it('her accord, then « Argent pas prêt », then her payment: counted at once, the window end is refused as paid, and her code hands it over', async () => {
     const p = ouvrir('c1-fenetre');
     const O = 'ord-avant-accord-fenetre';
     await aLaPorte(p.mf, O, DOOR);
-    expect((await refus(p.mf, O, 'r-1', 'insufficient_balance')).json).toMatchObject({ ok: true, kind: 'window_opened' });
-    expect(await paye(p.mf, O, 0)).toEqual(PAS_ATTENDU);
     expect((await accord(p.mf, O)).json).toEqual({ ok: true, kind: 'accepted' });
+    expect((await refus(p.mf, O, 'r-1', 'insufficient_balance')).json).toMatchObject({ ok: true, kind: 'window_opened' });
+    expect((await paye(p.mf, O, 0)).status, 'her payment inside the window').toBe(200);
 
-    expect(await resultats(p.mf, O), 'her payment is counted when her accord lands').toContain('door_payment_confirmed');
+    expect(await resultats(p.mf, O), 'her payment is counted at once').toContain('door_payment_confirmed');
     expect(await paye(p.mf, O, 1), 'Shop+ hears it is already counted, and stops').toEqual({ status: 200, json: { ok: true, duplicate: true } });
     const fin = await delai(p.mf, O, 'x-1');
     expect({ status: fin.status, json: fin.json }).toEqual({ status: 409, json: { ok: false, reason: 'door_already_paid' } });
@@ -88,22 +88,22 @@ describe('her accord counts the payment already received', () => {
   }, 90_000);
 });
 
-describe('a money window does not end on her fault while her payment waits for her accord', () => {
+describe('a money window does not end on her fault once her payment is counted', () => {
   for (const raison of ['insufficient_balance', 'provider_failure']) {
-    it(`« ${raison} »: the window end is refused by name and writes nothing; her accord then counts the payment`, async () => {
+    it(`her accord, then « ${raison} », then her payment: the window end is refused by name and writes only its own refusal; her payment is counted`, async () => {
       const p = ouvrir(`c2-${raison}`);
       const O = `ord-attend-accord-${raison}`;
       await aLaPorte(p.mf, O, DOOR);
+      expect((await accord(p.mf, O)).json).toEqual({ ok: true, kind: 'accepted' });
       expect((await refus(p.mf, O, 'r-1', raison)).json).toMatchObject({ ok: true, kind: 'window_opened' });
-      expect(await paye(p.mf, O, 0)).toEqual(PAS_ATTENDU);
+      expect((await paye(p.mf, O, 0)).status, 'her payment inside the window').toBe(200);
       const avant = { lignes: lignesDuJournal(p.dir), resultats: await resultats(p.mf, O) };
 
       const fin = await delai(p.mf, O, 'x-1');
-      expect({ status: fin.status, json: fin.json }).toEqual({ status: 409, json: { ok: false, reason: 'door_payment_awaits_accord' } });
-      expect(lignesDuJournal(p.dir), 'the refused end writes nothing').toEqual(avant.lignes);
+      expect({ status: fin.status, json: fin.json }).toEqual({ status: 409, json: { ok: false, reason: 'door_already_paid' } });
+      expect(lignesDuJournal(p.dir).rows, 'the refused end writes its own refusal, nothing more').toBe(avant.lignes.rows + 1);
       expect(await resultats(p.mf, O)).toEqual(avant.resultats);
 
-      expect((await accord(p.mf, O)).json).toEqual({ ok: true, kind: 'accepted' });
       expect(await resultats(p.mf, O)).toContain('door_payment_confirmed');
       expect((await remise(p.mf, O, 'd-1')).json).toMatchObject({ ok: true, status: 'custody_with_customer' });
       expect((await evenements(p.mf, O)).map((e) => e.name)).not.toContain('delivery.refused.v1');
@@ -127,13 +127,13 @@ describe('a money window does not end on her fault while her payment waits for h
     await sain(p.mf, O);
   }, 90_000);
 
-  it('control — a payment that names another order neither holds the window nor is counted by her accord', async () => {
+  it('control — a payment that names another order neither holds the window nor is counted', async () => {
     const p = ouvrir('c2-autre');
     const O = 'ord-attend-accord-autre';
     await aLaPorte(p.mf, O, DOOR);
+    expect((await accord(p.mf, O)).json).toEqual({ ok: true, kind: 'accepted' });
     expect((await refus(p.mf, O, 'r-1', 'insufficient_balance')).json).toMatchObject({ ok: true, kind: 'window_opened' });
     expect(await paye(p.mf, O, 0, { evt: 'evt-une-autre', payload: { order_id: 'ord-une-autre-commande' } })).toEqual(PAS_ATTENDU);
-    expect((await accord(p.mf, O)).json).toEqual({ ok: true, kind: 'accepted' });
     expect(await resultats(p.mf, O)).not.toContain('door_payment_confirmed');
     expect((await delai(p.mf, O, 'x-1')).json).toMatchObject({ ok: true, kind: 'window_expired', outcome: { family: 'return', reasonCode: 'insufficient_balance' } });
     await sain(p.mf, O);

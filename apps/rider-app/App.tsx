@@ -1135,6 +1135,15 @@ export default function App() {
   const riderIdSession = liveSession?.riderId ?? null;
   const derniereCourse = useRef<{ code: string; orderId: string; tenue: boolean; finie: boolean } | null>(null);
   const [courseQuittee, setCourseQuittee] = useState<'fermee' | 'reprise' | null>(null);
+  // One phone, riders in turn: the card about a course is said to its own
+  // rider only. Another rider signing in starts with no card; the same rider
+  // signing in again keeps his.
+  const riderDuTelephone = useRef<string | null>(null);
+  useEffect(() => {
+    if (riderIdSession === null) return;
+    if (riderDuTelephone.current !== null && riderDuTelephone.current !== riderIdSession) setCourseQuittee(null);
+    riderDuTelephone.current = riderIdSession;
+  }, [riderIdSession]);
   // After a kill the memory above is empty: the phone's own record of the
   // course it last carried says the card — for this rider only, by his id.
   useEffect(() => {
@@ -1407,6 +1416,8 @@ export default function App() {
    * logistics minted them; the app then sends NOTHING and the screen says so.
    * It never invents one — A7's lesson, kept exactly.
    */
+  /** The articles the last seal gesture went out for (see the re-arm below). */
+  const scellePour = useRef<readonly string[]>([]);
   const sendSeal = useCallback(
     (sealId: string) => {
       if (riderCode === null || liveAssignment === null) return;
@@ -1419,6 +1430,7 @@ export default function App() {
       // article's own ledger; the answer the screen keeps is the course's own
       // order's (its chain is the one the door evidence names first).
       const attempt = attemptFor(`seal|${liveAssignment.orderId}|${sealId}`);
+      scellePour.current = ordresEnCours;
       runAct(setSealPhase, () =>
         surColis(ordresEnCours, attempt, (orderId, commandId) => custodyActs.beginCustody(
           {
@@ -1452,6 +1464,18 @@ export default function App() {
     if (scelle === null) return;
     sendSeal(scelle);
   }, [WIRED, scelleAuto, liveAssignment, sendSeal]);
+  /**
+   * An article the seal went out for that is no longer in play (cancelled at
+   * the stall: custody refuses it, and the session soon names it
+   * `non_enlevee`) leaves the seal answered without the parcel held. The seal
+   * is armed again, so it fires once more for what he still carries: each
+   * kept article under its own command id, custody replaying what it already
+   * recorded, and never the article left behind.
+   */
+  useEffect(() => {
+    if (sealPhase.kind !== 'answered' || packageIsHeld(sealPhase, remembered)) return;
+    if (scellePour.current.some((orderId) => !ordresEnCours.includes(orderId))) setSealPhase(ACT_IDLE);
+  }, [sealPhase, remembered, ordresEnCours]);
 
   /**
    * The seal the DELIVERY evidence must present at the door — the same value
@@ -2623,6 +2647,7 @@ export default function App() {
     return resolveSosSender({
       base,
       code: signInState.kind === 'signed_in' ? signInState.code : null,
+      riderId: signInState.kind === 'signed_in' ? signInState.session.riderId : null,
       phoneId: () => phoneIdOf(phoneIdStore),
       onUnauthorized: codeMort,
       onRefus: (commandId, why) => sosRefus.current.set(commandId, why),
@@ -3293,6 +3318,13 @@ export default function App() {
                   <FasoStatusChip tone="info" label={t(assignmentStateKey(liveAssignment.status))} />
                   {colis !== null ? (
                     <FasoStatusChip tone="accent" label={`${t('colis.un_colis')} ${articlesPortes.length} ${t('colis.articles')}`} />
+                  ) : null}
+                  {/* An article of the bag cancelled at the stall stays with its
+                      supplier: said here until he sets off, never at her door. */}
+                  {colis !== null && colis.articles.some((a) => a.etat === 'non_enlevee') && !roadDeparted(departPhase, remembered) ? (
+                    <FasoCard>
+                      <FasoBody>{t('colis.annule_laisser')}</FasoBody>
+                    </FasoCard>
                   ) : null}
                   {/* MANIFESTE-1 (SE3.1, SE-I03) — the ONE current stop, as
                       logistics derives it from the book and the LEDGER (never

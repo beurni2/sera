@@ -21,6 +21,8 @@
  *     with `overwrite` the destination is already gone (`CopyMoveStrategy`
  *     `prepareAsDestination` runs `deleteRecursively()` before any rename).
  *   · `text()` is asynchronous and throws on a missing file.
+ *   · `delete()` THROWS on a missing file (`FileSystemPath.kt` `delete`:
+ *     « uri … does not exist »), as the native code does.
  *   · `rename` is not modelled: nothing in the app calls it.
  *
  * The `__` controls stand for what a phone does on its own — dying, a full
@@ -105,6 +107,7 @@ export class File {
     this.uri = dest.uri;
   }
   delete(): void {
+    if (!files.has(this.uri)) throw new Error(`UnableToDeleteException: uri '${this.uri}' does not exist`);
     files.delete(this.uri);
   }
 }

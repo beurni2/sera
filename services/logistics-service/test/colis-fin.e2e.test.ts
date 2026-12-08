@@ -27,11 +27,12 @@ import { httpCourses } from '../../../apps/dispatch-console/src/courses-port';
  *    word of its own, is refused by name (`tete_en_route`) so custody sends it
  *    again; once the first article is in the return bag or settled, the same
  *    word puts the package on the founder's desk.
- *  - An article the rider refused at the stall was never carried. Once Shop+
- *    says it is cancelled AND custody says no pickup check was accepted and
- *    custody never began, the course records it `non_enlevee`: it is never
- *    counted on the fleet book, never « going home », and the course closes
- *    once every article it carries has ended.
+ *  - An article the rider refused at the stall, or checked and never sealed,
+ *    was never carried. Once Shop+ says it is cancelled AND custody says
+ *    custody never began (an accepted check is first cancelled by custody's
+ *    own act), the course records it `non_enlevee`: it is never counted on
+ *    the fleet book, never « going home », and the course closes once every
+ *    article it carries has ended.
  *
  * Two Miniflares run the shipped bundles, each behind the other's binding:
  *
@@ -762,8 +763,8 @@ describe('an article the rider refused at the stall ends « never picked up », 
     expect((await ops(logistics, '/ops/flotte')).json['coursesCount']).toBe(2);
   }, LONG);
 
-  it('control: an article whose check at the stall was accepted but never sealed, then cancelled, never ends « never picked up »: the fact is applied as before and the course stays', async () => {
-    const { logistics, custody } = both();
+  it('an article whose check at the stall was accepted but never sealed, then cancelled: custody is asked once to cancel its check, it ends « never picked up », and the course stays for the article still carried', async () => {
+    const { logistics, custody, hold } = both();
     const A = 'ord-cfin-ka';
     const B = 'ord-cfin-kb';
     const { code, assignmentId, colis } = await confie(logistics, [A, B], 'rider-cfin-k', 'ck');
@@ -783,8 +784,9 @@ describe('an article the rider refused at the stall ends « never picked up », 
     expect(await mot.json()).toMatchObject({ ok: true, open: true, pickupVerifiedBy: expect.any(String), custodyBegun: false, currentCustodian: null });
 
     expect(await annule(logistics, A, colis)).toEqual({ ok: true, orderId: A, applied: true });
-    expect(((await colisDuTableau(logistics, assignmentId))!['reglement'] as Json)[A], 'A was checked at the stall: not « never picked up »').toBeUndefined();
-    expect(await moi(logistics, code), 'the course stays').not.toBeNull();
+    expect(hold.relais.filter((r) => r.path === '/produce/pickup/annuler' && r.orderId === A).map((r) => r.status), 'custody is asked once to cancel A\'s check').toEqual([200]);
+    expect(((await colisDuTableau(logistics, assignmentId))!['reglement'] as Json)[A], 'A was never sealed: « never picked up »').toBe('non_enlevee');
+    expect(await moi(logistics, code), 'the course stays: B is still carried').not.toBeNull();
   }, LONG);
 
   it('an article whose custody file was never opened, then cancelled, ends « never picked up »; B handed over and the course closes delivered', async () => {

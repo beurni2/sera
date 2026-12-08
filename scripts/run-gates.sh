@@ -554,6 +554,7 @@ capture live-watch-proof pass node scripts/gates/live-watch-proof.mjs
 
 log "gate: watch-age — proof of the « last passed » line each watch prints first (must pass)"
 capture watch-age-proof pass node scripts/gates/watch-age-proof.mjs
+log "gate: rollback — decide, the floors, the deploy stamp, and the rollback's own script driven on stand-ins (must pass)"; capture rollback-proof pass node --test 'scripts/rollback/*.test.mjs'
 
 # LIBRARY WARNINGS (founder's card 2026-12-03, « What runs on the servers ») —
 # the libraries the services and the shared packages run carry no published

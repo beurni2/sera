@@ -325,6 +325,11 @@ describe('REPROGRAMMATION-1 — the reschedule reaches logistics, and the 2e pas
     // A money reason is a door-payment reason: only a door-payment order owes money at the door.
     await prepaidArmed(mf, O, 'PICKUP-R1', 'DROP-R1', 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     await atTheDoor(mf, O, 'PICKUP-R1', 'SEAL-R1');
+    // A money reason comes after her accord at the door.
+    expect((await call(mf, 'POST', '/rider/door/inspection', RIDER_CODE, {
+      orderId: O, command_id: 'insp-r', inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+      custodySealIntact: true, buyerAccepts: true, startedAt: T, completedAt: T, evidenceBundleId: `eb-door-${O}`,
+    })).status).toBe(200);
     expect((await call(mf, 'POST', '/rider/door/refusal', RIDER_CODE, { orderId: O, command_id: 'ref-r', reasonCode: 'insufficient_balance' })).status).toBe(200);
     const expired = await objetCustody(mf, 'POST', '/door/expire', { orderId: O, command_id: 'exp-r', at: plus16() });
     expect(expired.json['outcome']).toMatchObject({ family: 'return' });

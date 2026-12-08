@@ -393,12 +393,19 @@ describe('only the parcel\'s holder acts at the door; every door act names its r
     const C = 'ord-holder-ladder';
     await opened(mf, C, 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR', 'PICKUP-HOLDER-C', 'DROP-HOLDER-C1');
     await r1HoldsIt(mf, C, 'PICKUP-HOLDER-C', 'SEAL-HOLDER-C');
+    // On a pay-at-door order a money reason comes after her accord: one more rung, and it names him too.
+    expect(await acts.recordDoorInspection({
+      commandId: id('r1-i'), orderId: C, inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+      custodySealIntact: true, buyerAccepts: true, startedAt: T, completedAt: T, evidenceBundleId: `eb-door-${C}`,
+    } as never, R1_CODE))
+      .toMatchObject({ kind: 'recorded', body: { kind: 'accepted' } });
     expect(await acts.refuseAtDoor({ commandId: id('r1-r'), orderId: C, reasonCode: 'insufficient_balance' }, R1_CODE))
       .toMatchObject({ kind: 'recorded', body: { kind: 'window_opened' } });
     // Custody's own clock: the window has not run out, and the spine says so.
     expect(await acts.expireWindow(R1_CODE, C, id('r1-x'))).toEqual({ kind: 'refused', reason: 'window_not_expired' });
     const { rows } = await doorActs(mf, C);
     expect(rows.map((r) => [r.kind, r.command_id, r.riderId, r.attribution, r.recorded])).toEqual([
+      ['door_inspection', 'r1-i', R1, 'rider_authenticated', true],
       ['door_refusal', 'r1-r', R1, 'rider_authenticated', true],
       ['door_expire', 'r1-x', R1, 'rider_authenticated', false],
     ]);

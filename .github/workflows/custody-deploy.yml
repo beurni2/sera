@@ -112,7 +112,7 @@ jobs:
         working-directory: services/custody-service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: pnpm exec wrangler deploy
+        run: pnpm exec wrangler deploy --message "${{ github.sha }} custody-deploy ${{ github.run_number }}"
       - name: Arm SERA_CUSTODY_OPS_SECRET (piped — skipped only if the repo secret is absent)
         working-directory: services/custody-service
         env:

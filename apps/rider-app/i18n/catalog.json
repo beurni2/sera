@@ -2220,6 +2220,12 @@
     "screenClass": "status"
   },
   {
+    "key": "colis.annule_laisser",
+    "fr": "Un article de ce sac est annulé. Laissez-le chez le fournisseur.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
     "key": "jour.dimanche",
     "fr": "dimanche",
     "register": "neutral",

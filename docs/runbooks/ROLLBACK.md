@@ -2,47 +2,69 @@
 
 This page says how to put a live part of Séra back to how it was before a release, in plain words. Read it before you need it.
 
-**The one rule first.** A rollback puts back the *code*, and with it the service's *keys* as they were in that version. It never puts back *data*: orders, custody records, accounts and photos stay as they are now. If a release wrote bad data, a rollback does not undo it.
+**The one rule first.** A rollback puts back the *code*. It never puts back *data*: orders, custody records, accounts and photos stay as they are now. If a release wrote bad data, a rollback does not undo it.
 
 ---
 
 ## 1. A live service (Cloudflare Worker): `custody-service`, `logistics-service`
 
-Cloudflare keeps the last 100 versions of each service. Rolling back points the service at one of them again. Nothing is rebuilt and nothing is uploaded.
+Cloudflare keeps older versions of each service. Rolling back points the service at one of them again. Nothing is rebuilt and nothing is uploaded.
 
-### The easy road: the « rollback » workflow
+A **release** is one deploy from `main`: its code upload, then the keys it puts on the service. Each step makes a version, so one release is several versions. Every code upload is stamped with its commit and its run (« custody-deploy 43 »), so the rollback knows which release a version belongs to.
+
+### The floor: how far back is safe
+
+Each service has a **floor**: the oldest release that reads everything the service may have stored without misreading it. A record that release does not know is left untouched until the service moves forward again. The floors are written in `docs/runbooks/rollback-floors.json`.
+
+**Never below the floor. Only the founder raises it.** The rollback refuses any release below it. Changing that file is his decision, and a test holds each floor to what he approved.
+
+| Service | Floor | Why |
+| --- | --- | --- |
+| `custody-service` | custody-deploy 42 (`64836eb`) | The oldest custody release that reads every record custody writes today, including the cancelled pickup check and the door's rule 3. |
+| `logistics-service` | logistics-deploy 53 (`c38d969`) | The oldest logistics release that reads the rider book without misreading it. |
+
+**What waits, at or above the floor.** Going back never breaks a record; it only pauses what the newer releases added, until the service moves forward again:
+
+- `custody-service` on release 42: what the releases after 42 added stops until the service moves forward. Nothing stored is misread.
+- `logistics-service` on release 53: the marks that erase a buyer's place and voice note 30 days after her course are kept untouched, so that erasing waits; and the « coursier absent » rows (« Le coursier ne revient pas ») are kept untouched, so they wait too.
+- `logistics-service` on releases 54 or 55: the « coursier absent » rows wait, untouched.
+- `logistics-service` on releases 56 and 57: nothing known waits.
+
+**The reader comes first.** A change to what a service stores always ships in two releases: first a release that can read the new record, then the release that writes it. So the release before a writer can always read what the writer stored, and the floor only has to move when the founder decides it.
+
+### The road: the « rollback » workflow
 
 1. On GitHub, open **Actions → rollback → Run workflow**, on the branch **main**.
-2. Pick the **service**. Leave **rollback** unticked the first time: the run only lists the newest versions (date and version id) and reads what runs live now. Nothing changes.
-3. Run it again with **rollback** ticked:
-   - leave **version** empty to go back to the version before the current one, or
-   - paste a version id from the list to go back to that one.
-4. You approve the run (it waits for you, like every release). It then reads the service's health page for one minute and prints the live release before and after, with the time it took.
+2. Pick the **service**. Leave **rollback** unticked: the run lists the releases it can reach, newest first. Each line says the release (« custody-deploy 42 »), its commit, the id of its **last version**, its date, which one is **LIVE**, and which are **below the floor**. It also reads what runs live now, and checks that its key finds the one Cloudflare account a rollback would use: it says only « account found: yes », never the account's id. If the key finds no account or more than one, the run goes red, and a rollback would be refused the same way. Nothing changes. Run it this way once after this workflow is released: it proves the key works before a real rollback needs it.
+   The rollback reaches only the newest ten versions Cloudflare lists; an older one is refused.
+3. Run it again with **rollback** ticked and **version** set to the **last version** id of the release you want, copied from the list. An empty version is refused.
+4. Before anything changes, the run checks the version and refuses, in plain words, one that is not in the list, not a release, not built from `main`, below the floor, the release already live, or not the last version of its release (it names the right one). It also refuses while two versions share the traffic (« a split deployment is live: finish it first »).
+5. You approve the run (it waits for you, like every release). It then switches all the traffic to that version, reads the service's health page for one minute, and prints the live release before and after.
 
-### The other road: the Cloudflare dashboard
+### The keys
 
-Cloudflare dashboard → **Workers & Pages** → the service → **Deployments** → **Version history** → on the older version, **Deploy**. Then open the service's `/health` page and check the `release` it names.
+Each version of a service carries its own keys (its secrets). Going back to an older version would also put back the key values that version had. When a key changed since that version, Cloudflare refuses the switch, and so does the run:
 
-### The keys go back too
+- **keys_go_back unticked** (the normal case): **nothing is changed**. The run says so and goes red.
+- **keys_go_back ticked**: tick it only if you accept that the keys go back to what that version had. The run switches anyway, then names each key (the name only, never a value):
+  - a key on that version: « K now holds the value it had in that older version. », then how today's value comes back;
+  - a key missing from that version: « K is not on that version: it comes back only when the service moves forward. »
 
-Each version of a service carries its own keys (its secrets). Going back to an older version puts back the key values that version had. If a key was changed since, Cloudflare first asks to confirm; the workflow cannot answer, so the answer is « yes » and the rollback goes ahead with the older keys. The dashboard asks you the same question.
+**Today's value comes back only by moving forward, never by a key put on the rolled-back code.** Release the fix from `main`:
 
-So after a rollback, read the run's yellow warnings: each one names a key that went back (the name only, never the value) and says how to write today's value again:
+- a key the deploy writes: run **custody-deploy** or **logistics-deploy** on `main`; it writes the key. `SHOP_PROGRESS_SECRET` (the delivery key) is written only when **write_shop_progress_secret** is ticked.
+- a key the deploy does not write: run the deploy on `main` first; then put the key again the way it was first set, only after that deploy.
+- `RESTAURATION_CLE` (the rewind key) is never put back. If it came back with the version, remove it by hand: Cloudflare dashboard, Workers, the service, Settings, Variables and Secrets. The run's last step turns red while it is there.
 
-- `custody-service`: `SERA_CUSTODY_OPS_SECRET`, `SERA_RIDER_VERIFY_SECRET`, `SERA_PRODUCE_SECRET`, `SHOP_ARM_SECRET`, `SERA_COURSE_LIVREE_SECRET`: run **custody-deploy** on `main` (it writes them on every run). `SHOP_PROGRESS_SECRET` (the delivery key): run **custody-deploy** with **write_shop_progress_secret** ticked.
-- `logistics-service`: `SERA_OPS_SECRET`, `SERA_INTAKE_SECRET`, `SERA_INTAKE_SHOP_SECRET`, `SERA_INTAKE_BOUTIK_SECRET`, `SERA_RIDER_VERIFY_SECRET`, `SERA_PRODUCE_SECRET`, `SERA_COURSE_LIVREE_SECRET`: run **logistics-deploy** on `main`.
+Until today's keys are back, whatever relies on a key that went back (another service, the console, a phone) can be refused.
 
-Until that is done, whatever relies on that key (another service, the console, a phone) can be refused.
+### The dashboard
 
-### Rules an older version does not have
-
-A rollback puts back that version's rules with its code. Know these before you pick a version:
-
-- `logistics-service` from before 27 November 2026 hands the rider the pickup code before the supplier has confirmed the handover. The rider app published after 3 December 2026 waits for the supplier's confirmation itself, so its riders still wait; riders on an older app do not.
+Cloudflare dashboard → **Workers & Pages** → the service → **Deployments** → **Version history** → on the older version, **Deploy**. The dashboard checks nothing: not the floor, not the release, not the keys. Use it only when the workflow cannot run, and only for the last version of a release the workflow's list showed at or above the floor. Then open the service's `/health` page and check the `release` it names.
 
 ### When Cloudflare refuses
 
-Cloudflare will not roll back across a change to the service's stored objects (a Durable Object class added, renamed or deleted, or a migration), or to a version whose links to other parts (bindings) were since removed. Then there is no way back, only forward: undo the change on `main` (a revert, reviewed like any change), let the checks go green, and release again.
+Cloudflare will not roll back across a change to the service's stored objects (a Durable Object class added, renamed or deleted, or a migration), or to a version whose links to other parts (bindings) were since removed. The run prints Cloudflare's code only and goes red. Then there is no way back, only forward: undo the change on `main` (a revert, reviewed like any change), let the checks go green, and release again.
 
 ### Afterwards
 
@@ -54,4 +76,4 @@ Phones fetch the newest update published on the channel. To put an earlier one b
 
 ---
 
-*Why this page exists:* a release now goes out only from a commit whose checks passed, and only after the founder approves it. This page is the other half: how to go back when a release that passed still turns out wrong.
+*Why this page exists:* a release goes out only from a commit whose checks passed, and only after the founder approves it. A rollback is approved by him the same way. This page is the other half: how to go back when a release that passed still turns out wrong.

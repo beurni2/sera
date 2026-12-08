@@ -85,10 +85,11 @@ interface Phone {
 function phone(): Phone {
   return { outbox: memStore(), idFile: memStore(), refus: new Map(), signedOut: [] };
 }
-function senderOf(mf: Miniflare, p: Phone, code: string | null) {
+function senderOf(mf: Miniflare, p: Phone, code: string | null, riderId: string | null) {
   return resolveSosSender({
     base: 'http://logistics',
     code,
+    riderId,
     phoneId: () => phoneIdOf(p.idFile),
     onUnauthorized: (c) => p.signedOut.push(c),
     onRefus: (commandId, why) => p.refus.set(commandId, why),
@@ -96,14 +97,16 @@ function senderOf(mf: Miniflare, p: Phone, code: string | null) {
   });
 }
 let seq = 0;
-/** The rider holds the disc: the app appends the raise, then drains. */
-async function holdSos(mf: Miniflare, p: Phone, code: string | null = null): Promise<string> {
+/** The rider holds the disc: the app appends the raise, then drains. As the
+ *  app does, a signed-in rider's raise and sender carry his id; with no one
+ *  signed in, the raise carries none. */
+async function holdSos(mf: Miniflare, p: Phone, code: string | null = null, riderId: string | null = null): Promise<string> {
   seq += 1;
   const commandId = `cmd-sos-${seq}`;
   await appendSosRaise(p.outbox, commandId as never, {
-    riderId: '', hours: 'in_hours', onShift: false, activeCourseId: null, raisedAt: '2026-11-30T17:00:00.000Z',
+    riderId: riderId ?? '', hours: 'in_hours', onShift: false, activeCourseId: null, raisedAt: '2026-11-30T17:00:00.000Z',
   });
-  await flush(p.outbox, senderOf(mf, p, code));
+  await flush(p.outbox, senderOf(mf, p, code, riderId));
   return commandId;
 }
 const owed = async (p: Phone): Promise<number> => (await restore(p.outbox)).length;
@@ -214,7 +217,7 @@ describe('the app’s own sender, signed out, against the real board', () => {
     const code = await riderWithCode(mf, 'rider-issa');
     await ops(mf, '/ops/rider-code/revoke', { riderId: 'rider-issa' });
     const p = phone();
-    const id = await holdSos(mf, p, code);
+    const id = await holdSos(mf, p, code, 'rider-issa');
     expect(p.signedOut).toEqual([code]);
     expect(await owed(p)).toBe(0);
     const rows = await board(mf);
@@ -228,7 +231,7 @@ describe('a signed-in rider’s SOS is unchanged beside the alerts with no name'
     const mf = spawn();
     const code = await riderWithCode(mf, 'rider-issa');
     const p = phone();
-    const id = await holdSos(mf, p, code);
+    const id = await holdSos(mf, p, code, 'rider-issa');
     expect(p.signedOut).toEqual([]);
     expect(await owed(p)).toBe(0);
 

@@ -571,7 +571,7 @@ export type CustodyCommand =
       riderId?: string;
       /**
        * Set by THIS object on every command it builds, never read from a
-       * caller: the act is judged by the door rule of today (rule 2). Absent
+       * caller: the act is judged by the door rule of today (rule 3). Absent
        * on every command logged before it existed, which therefore replays
        * by the rule it was answered by.
        */
@@ -596,7 +596,7 @@ export type CustodyCommand =
       riderId?: string;
       /**
        * Set by THIS object on every command it builds, never read from a
-       * caller: the act is judged by the door rule of today (rule 2). Absent
+       * caller: the act is judged by the door rule of today (rule 3). Absent
        * on every command logged before it existed, which therefore replays
        * by the rule it was answered by.
        */
@@ -618,7 +618,7 @@ export type CustodyCommand =
       event: unknown;
       /**
        * Set by THIS object on every command it builds, never read from a
-       * caller: the act is judged by the door rule of today (rule 2). Absent
+       * caller: the act is judged by the door rule of today (rule 3). Absent
        * on every command logged before it existed, which therefore replays
        * by the rule it was answered by.
        */
@@ -680,7 +680,7 @@ export type CustodyCommand =
       riderId?: string;
       /**
        * Set by THIS object on every command it builds, never read from a
-       * caller: the act is judged by the door rule of today (rule 2). Absent
+       * caller: the act is judged by the door rule of today (rule 3). Absent
        * on every command logged before it existed, which therefore replays
        * by the rule it was answered by.
        */
@@ -701,7 +701,7 @@ export type CustodyCommand =
       riderId?: string;
       /**
        * Set by THIS object on every command it builds, never read from a
-       * caller: the act is judged by the door rule of today (rule 2). Absent
+       * caller: the act is judged by the door rule of today (rule 3). Absent
        * on every command logged before it existed, which therefore replays
        * by the rule it was answered by.
        */
@@ -930,9 +930,10 @@ function fingerprint(cmd: CustodyCommand): string {
 }
 
 /** The rule a door act is judged by: the object's mark, or rule 1 for a
- *  command logged before the mark existed. Rule 3 is read here before this
- *  object writes it (every door act below still writes 2), so the release
- *  that first writes it is never replayed by one that cannot read it. */
+ *  command logged before the mark existed. Every door act below writes 3; a
+ *  file may hold acts marked 1, 2 and 3, each judged by its own. The release
+ *  before the one that first wrote 3 already read it, so a rollback to it
+ *  replays every act this one logs. */
 function doorRuleOf(cmd: { doorRule?: 2 | 3 }): DoorRule {
   return cmd.doorRule === 3 ? 3 : cmd.doorRule === 2 ? 2 : 1;
 }
@@ -1778,19 +1779,25 @@ export class CustodyDO {
   /**
    * The impossible-custody row, written once per order: the first sight of a
    * file that cannot vouch for itself raises it, and every later one finds it
-   * already there. Package and task are named only from a chain that names
+   * already there. Once that alert has reached logistics, the same file
+   * failing for ANOTHER reason is said again, under an id of its own: the
+   * founder may have closed the first one (a file that read wrong while an
+   * older release ran, then read right again), and a later damage must reach
+   * his list open. Package and task are named only from a chain that names
    * this order — a misfiled chain is another order's file.
    */
   private async ecrireAlerteGarde(detail: string, orderId: string): Promise<boolean> {
-    if ((await this.state.storage.get(ALERTE_GARDE_KEY)) !== undefined) return false;
+    const stored = await this.state.storage.get<AlerteOutbox>(ALERTE_GARDE_KEY);
+    if (stored !== undefined && (stored.status !== 'delivered' || stored.body.payload['detail'] === detail)) return false;
     const own = this.chain !== null && this.chain.order_id === orderId ? this.chain : null;
+    const event = alerteEvent('impossible_custody', orderId, own?.correlation_id ?? `ops-${orderId}`, new Date().toISOString(), {
+      ...(own !== null ? { package_id: own.package_id, task_id: own.task_id } : {}),
+      detail,
+    });
     await this.state.storage.put(ALERTE_GARDE_KEY, {
       status: 'pending',
       attempts: 0,
-      body: alerteEvent('impossible_custody', orderId, own?.correlation_id ?? `ops-${orderId}`, new Date().toISOString(), {
-        ...(own !== null ? { package_id: own.package_id, task_id: own.task_id } : {}),
-        detail,
-      }),
+      body: stored === undefined ? event : { ...event, envelope: { ...event.envelope, command_id: `${event.envelope.command_id}-${detail}` } },
     } satisfies AlerteOutbox);
     return true;
   }
@@ -2084,6 +2091,22 @@ export class CustodyDO {
     return delivered ? 0 : attempts;
   }
 
+  /** The course's ending, already delivered to logistics, sent once more
+   *  (see `/wires/reviver`): the row goes back to pending and the alarm
+   *  flushes it on the same terms as the first send. */
+  private async redireFinDeCourse(): Promise<void> {
+    const revive: Record<string, unknown> = {};
+    const livree = await this.state.storage.get<CourseLivreeOutbox>(COURSE_LIVREE_OUTBOX_KEY);
+    if (livree?.status === 'delivered') revive[COURSE_LIVREE_OUTBOX_KEY] = { ...livree, status: 'pending' } satisfies CourseLivreeOutbox;
+    const retournee = await this.state.storage.get<RetourOutbox>(COURSE_RETOURNEE_OUTBOX_KEY);
+    if (retournee?.status === 'delivered') revive[COURSE_RETOURNEE_OUTBOX_KEY] = { ...retournee, status: 'pending' } satisfies RetourOutbox;
+    if (Object.keys(revive).length === 0) return;
+    await this.state.storage.put(revive);
+    if (await this.reveilLibre()) {
+      await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+    }
+  }
+
   /** RETOUR-VIVANT-1 — the return wires' revival on a replayed return act:
    *  `reviveDropOutboxRows`' law, row by row on its own status. The
    *  reprogrammation wire (REPROGRAMMATION-1) revives the same way, on a
@@ -2253,7 +2276,7 @@ export class CustodyDO {
       kind: 'door_signal',
       command_id: `rejuge-${paiement.command_id}`,
       event: paiement.event,
-      doorRule: 2,
+      doorRule: 3,
       at: new Date().toISOString(),
     };
     if (this.priorFor(cmd).kind !== 'none') return;
@@ -3472,7 +3495,7 @@ export class CustodyDO {
         attribution: doorRider !== null && doorRider !== '' ? 'rider_authenticated' : 'founder_attested',
         ...(doorRider !== null && doorRider !== '' ? { riderId: doorRider } : {}),
         // The object's own mark, never the request's (`doorRuleOf`).
-        doorRule: 2,
+        doorRule: 3,
         // Rider-attributed: THIS Worker's clock (the ladder's law, `/door/refusal`).
         at: doorRider !== null && doorRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
@@ -3576,7 +3599,7 @@ export class CustodyDO {
         ...(doorRider !== null && doorRider !== '' ? { riderId: doorRider } : {}),
         // Rider-attributed: THIS Worker's clock (the ladder's law, `/door/refusal`).
         // The object's own mark, never the request's (`doorRuleOf`).
-        doorRule: 2,
+        doorRule: 3,
         at: doorRider !== null && doorRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
       // PORTE-FICHIER-1 — the router's mark: logistics no longer counts this
@@ -3720,7 +3743,7 @@ export class CustodyDO {
         ...(doorRider !== null && doorRider !== '' ? { riderId: doorRider } : {}),
         // Rider-attributed: THIS Worker's clock (the ladder's law, `/door/refusal`).
         // The object's own mark, never the request's (`doorRuleOf`).
-        doorRule: 2,
+        doorRule: 3,
         at: doorRider !== null && doorRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
       const prior = this.priorFor(cmd);
@@ -3824,7 +3847,7 @@ export class CustodyDO {
         command_id: (body['command_id'] as string).trim(),
         event,
         // The object's own mark, never the request's (`doorRuleOf`).
-        doorRule: 2,
+        doorRule: 3,
         at: (body['at'] as string | undefined) ?? new Date().toISOString(),
       };
       const prior = this.priorFor(cmd);
@@ -3896,7 +3919,7 @@ export class CustodyDO {
         ...(returnRider !== null && returnRider !== '' ? { riderId: returnRider } : {}),
         ...(this.spine.dispatcherReturnAwaitsOpen() ? { dispatcherDecided: true as const } : {}),
         // The object's own mark, never the request's (`doorRuleOf`).
-        doorRule: 2,
+        doorRule: 3,
         // Rider-attributed: THIS Worker's clock (the ladder's law, `/door/refusal`).
         at: returnRider !== null && returnRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
@@ -3984,7 +4007,7 @@ export class CustodyDO {
         // it. Replay stays byte-identical: the fingerprint excludes
         // `at`, and the stamped command is what the log holds.
         // The object's own mark, never the request's (`doorRuleOf`).
-        doorRule: 2,
+        doorRule: 3,
         at: refusalRider !== null && refusalRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
       const prior = this.priorFor(cmd);
@@ -4000,6 +4023,11 @@ export class CustodyDO {
       }
       if (await this.notArrived(refusalRider)) {
         return Response.json({ ok: false, reason: 'not_arrived' }, { status: 409 });
+      }
+      // Her accord first, for a money reason on a pay-at-door order: refused
+      // here, nothing logged (see `argentAvantAccord`).
+      if (this.spine.argentAvantAccord((body['reasonCode'] as string).trim())) {
+        return Response.json({ ok: false, reason: 'inspection_not_accepted' }, { status: 409 });
       }
       const applied = this.apply(this.spine, cmd) as
         | { ok: true; outcome: unknown }
@@ -4036,7 +4064,7 @@ export class CustodyDO {
         // The rider's tap is judged against CUSTODY's clock, never a body
         // `at` (see `/door/refusal`): the window cannot be shortened by hand.
         // The object's own mark, never the request's (`doorRuleOf`).
-        doorRule: 2,
+        doorRule: 3,
         at: expireRider !== null && expireRider !== '' ? new Date().toISOString() : ((body['at'] as string | undefined) ?? new Date().toISOString()),
       };
       const prior = this.priorFor(cmd);
@@ -4362,9 +4390,16 @@ export class CustodyDO {
      * pending. Idempotent; answers the state so the caller can see it. Ops
      * and produce doors — logistics calls it for every live course on the
      * founder's board read.
+     *
+     * Logistics asks only about an article its book still has under way, so
+     * a course ending this file already told it (delivered, or returned to
+     * the supplier) is told again: the book that asks no longer holds it,
+     * as after a rewind of the rider book. Logistics answers every settled
+     * ending 200, so a book that did hear it changes nothing.
      */
     if (request.method === 'POST' && pathname === '/wires/reviver') {
       const healed = await this.healReprogrammationWire();
+      await this.redireFinDeCourse();
       await this.reviveRetourRows([RETOUR_OUVERT_OUTBOX_KEY, COURSE_RETOURNEE_OUTBOX_KEY, REPROGRAMMATION_OUTBOX_KEY]);
       const reprog = await this.state.storage.get<RetourOutbox>(REPROGRAMMATION_OUTBOX_KEY);
       return Response.json({
