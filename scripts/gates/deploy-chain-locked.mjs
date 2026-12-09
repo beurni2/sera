@@ -30,7 +30,9 @@ import { basename, join } from 'node:path';
  *      a repository, a path or an env: would check out other code than the
  *      commit released), then the guard step itself, holding only name, env
  *      (GH_TOKEN: ${{ github.token }} alone) and run, never an `if:` or a
- *      `continue-on-error:` that would let the job go on past a refusal;
+ *      `continue-on-error:` that would let the job go on past a refusal; and
+ *      neither its workflow nor its job sets `defaults:`, whose shell or
+ *      folder would run the guard otherwise than as written;
  * And the release rules on the files this repository names:
  *   6. SERVICE RELEASES (custody-deploy, logistics-deploy): the guard opening every job,
  *      `environment: production` on every job, `actions: read` in the
@@ -48,15 +50,21 @@ import { basename, join } from 'node:path';
  *   8. ROLLBACK (rollback.yml): dispatch only, on main only,
  *      `environment: production` on every job, and it never builds,
  *      bundles or uploads code — it only points the service back at a
- *      version Cloudflare already holds. What it runs is NAMED, and the rest
- *      refused (CONFIG.rollback): only the actions checkout, pnpm/action-setup
- *      and setup-node; wrangler only as `pnpm exec wrangler` versions list,
- *      versions view, deployments list or versions secret list; pnpm only
- *      `install --frozen-lockfile` or `exec wrangler`; node only `-e` or the
- *      decide script; curl only a read, or a POST (`-X POST` or
- *      `--data-binary`) to "$URL" or "$URL?force=true", with only the options
- *      it names (no -T, --upload-file, -F, --form, no other method), on one
- *      line; URL only the deployments address and API only Cloudflare's;
+ *      version Cloudflare already holds. For each tool this gate names, what
+ *      the rollback may run is NAMED and the rest refused (CONFIG.rollback):
+ *      only the actions checkout, pnpm/action-setup and setup-node; wrangler
+ *      only as `pnpm exec wrangler` versions list, versions view, deployments
+ *      list or versions secret list; pnpm only `install --frozen-lockfile` or
+ *      `exec wrangler`; node only `-e` or the decide script; curl only a read,
+ *      or a POST (`-X POST` or `--data-binary`) to "$URL" or "$URL?force=true",
+ *      with only the options it names, each its own word (no -T, -F, -d,
+ *      --json, no other method, and a glued -XDELETE is an option it does not
+ *      name), on one line; gh only `gh api` reads (GET, with only -H, -q/--jq
+ *      and --paginate: no -f, -F, --field, --raw-field, --input, no other
+ *      method), on one line; URL only the deployments address and API only
+ *      Cloudflare's. ITS LIMIT: a command this gate does not name (wget,
+ *      python, a script the step runs) is not read in the rollback at all;
+ *      review holds it;
  *   9. the custody release writes the delivery key (SHOP_PROGRESS_SECRET) onto
  *      the live Worker only when the person dispatching asks for it — a
  *      boolean input, default false — never on every run;
@@ -92,6 +100,15 @@ import { basename, join } from 'node:path';
  *      rollback and the data rewind wait in the same top-level concurrency
  *      group, `release-<service>`, never cancelling; where the group names a
  *      dispatch input, that input is a choice of exactly the services.
+ *  16. PAST A REFUSAL, ONLY READS AND TAKING A KEY OFF: in a job that opens
+ *      with its guard, a step whose if: holds always(), failure() or
+ *      cancelled() (!cancelled() too, any letter case, read anywhere in the
+ *      step) runs even when the guard refused. Such a step uses no action;
+ *      wrangler only as `pnpm exec wrangler` secret list, versions secret
+ *      list or secret delete; pnpm only to run that wrangler; none of the
+ *      words in PAST_REFUSAL.words (a shell, node, a package runner, cf,
+ *      curl, wget, gh, source, eval), no `./…` and no script file. Its limit
+ *      is rule 8's: a command it does not name is not read there.
  * And the deploy tool: the custody and logistics manifests pin wrangler to
  * one exact version, the same in both (the workflows call it from the lock file).
  * Scanning `.github/workflows` (the default), every file rules 6–10 name must
@@ -99,9 +116,10 @@ import { basename, join } from 'node:path';
  *
  * WHAT IT DOES NOT READ, stated so green is never read as more: inside a
  * `run:` script it reads only the words it names (wrangler, pnpm, node,
- * curl, npx, the guards, URL and API). It does not follow `git config`,
- * `trap`, npm, a shell script a step runs, the code inside `node -e`, or the
- * env: of a job or a whole workflow. Those stay with review.
+ * curl, gh, npx, the guards, URL and API, and past a refusal the words of
+ * rule 16). It does not follow `git config`, `trap`, npm, a shell script a
+ * step runs, the code inside `node -e`, a curl or gh setting file a step
+ * writes, or the env: of a job or a whole workflow. Those stay with review.
  *
  * Usage: deploy-chain-locked.mjs [workflowsDirOrFile]   (default .github/workflows)
  */
@@ -414,6 +432,47 @@ function notGuardFirst(job, guard) {
   return null;
 }
 
+/**
+ * 16. Why a step that runs even when the guard refused does more than read or
+ * take a key off, or null. The condition is looked for anywhere in the step,
+ * so a quoted key, a block scalar or a one-line step is read the same.
+ */
+const PAST_REFUSAL = {
+  wrangler: ['secret list', 'versions secret list', 'secret delete'],
+  words: ['bash', 'sh', 'zsh', 'node', 'npm', 'npx', 'yarn', 'cf', 'curl', 'wget', 'gh', 'python', 'python3', 'source', 'eval'],
+};
+function pastRefusalWhy(step) {
+  const text = step.join('\n');
+  if (!/(?<![\w-])(?:always|failure|cancelled)\s*\(\s*\)/i.test(text)) return null;
+  if (/(?:^|[\s{,])['"]?uses['"]?\s*:/.test(text)) return 'uses an action, whose work this gate does not read';
+  const after = (list, rest) => list.some((c) => new RegExp(`^\\s+${c.split(' ').map(esc).join('\\s+')}(?=$|[\\s;|&)>])`).test(rest));
+  for (const line of step) {
+    for (const m of line.matchAll(/(?<![\w-])wrangler(?![\w-])/g)) {
+      if (!/pnpm\s+exec\s+$/.test(line.slice(0, m.index)) || !after(PAST_REFUSAL.wrangler, line.slice(m.index + m[0].length))) return `runs wrangler other than to list keys or take one off (only pnpm exec wrangler ${PAST_REFUSAL.wrangler.join(', ')})`;
+    }
+    for (const m of line.matchAll(/(?<![\w-])pnpm(?![\w-])/g)) {
+      if (!/^\s+exec\s+wrangler(?![\w-])/.test(line.slice(m.index + m[0].length))) return 'runs pnpm other than to run that wrangler (only pnpm exec wrangler)';
+    }
+    const w = PAST_REFUSAL.words.find((x) => new RegExp(`(?<![\\w.-])${esc(x)}(?![\\w-])`).test(line));
+    if (w !== undefined) return `runs ${w}, which this gate does not read past a refusal`;
+    const file = line.match(/(?<![\w.])\.{1,2}\/\S*|[\w./$-]+\.(?:sh|bash|mjs|cjs|js|ts|py)(?![\w-])/);
+    if (file !== null) return `runs a script file (${file[0]}), which this gate does not read`;
+  }
+  return null;
+}
+
+/** Rules 5 and 16 for one job that opens with its guard: no defaults:, and
+ *  past a refusal only reads and taking a key off. */
+function guardedJobWhy(job) {
+  const out = [];
+  if (jobBlock(job, 'defaults') !== null) out.push('sets defaults: for its steps (a default shell or folder would run the guard otherwise than as written)');
+  for (const step of stepsOf(job)) {
+    const why = pastRefusalWhy(step);
+    if (why !== null) out.push(`step « ${stepKey(step, 'name') ?? step[0].trim()} » runs even when the guard refused (always(), failure() or cancelled()) and ${why}`);
+  }
+  return out;
+}
+
 /** The options of a dispatch input of type choice, or null when it is not one. */
 function choiceOf(on, input) {
   const lines = on ?? [];
@@ -504,6 +563,28 @@ function curlWhy(rest, targets) {
   return null;
 }
 
+/** Why one gh in the rollback is not a `gh api` read, or null. Each option is
+ *  its own word, so a glued -XDELETE or -fname=x is an option it does not name. */
+const GH_ARGS = ['-H', '--header', '-q', '--jq'];
+function ghWhy(rest) {
+  if (/\\\s*$/.test(rest)) return 'continues on the next line (one gh, one line, so all of it is read)';
+  const words = shellWords(rest);
+  if (words[0] !== 'api') return `runs gh ${words[0] ?? ''} (only a gh api read)`;
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i];
+    if (!w.startsWith('-') || w === '--paginate') continue;
+    const v = words[++i];
+    if (w === '-X' || w === '--method') {
+      const method = (v ?? '').replace(/^['"]|['"]$/g, '');
+      if (method !== 'GET') return `uses the method ${method || 'none'} (only GET)`;
+      continue;
+    }
+    if (!GH_ARGS.includes(w)) return `uses an option this gate does not allow (${w}: only -X GET, --method GET, --paginate, ${GH_ARGS.join(' ')})`;
+    if (v === undefined) return `ends without the value of ${w}`;
+  }
+  return null;
+}
+
 for (const file of files) {
   const name = basename(file);
   const raw = readFileSync(file, 'utf8').split('\n');
@@ -558,12 +639,17 @@ for (const file of files) {
   const conc = topBlock(raw, 'concurrency');
   const jobs = jobsOf(raw);
 
+  // A default shell or folder for the whole file reaches its guard too.
+  if ((holdsDeployToken && !isPublish && !isRollback) || isService || isRewind) {
+    if (topBlock(raw, 'defaults') !== null) refused.push(`${file} sets defaults: for its steps (a default shell or folder would run the guard otherwise than as written)`);
+  }
   if (holdsDeployToken && !isPublish && !isRollback && !isService && !isRewind) {
     for (const job of jobs) {
       const first = firstRunOf(job);
       if (first !== CONFIG.guard) refused.push(`${file} job ${job.name} deploys but its first run: step is not \`${CONFIG.guard}\` (found: ${first ?? 'none'})`);
       const why = notGuardFirst(job, CONFIG.guard);
       if (why !== null) refused.push(`${file} job ${job.name} does not open with its guard: ${why}`);
+      for (const w of guardedJobWhy(job)) refused.push(`${file} job ${job.name} ${w}`);
     }
   }
   // 14. A data rewind opens with the rewind guard, and only a rewind may run it.
@@ -573,6 +659,7 @@ for (const file of files) {
       if (first !== CONFIG.rewindGuard) refused.push(`${file} job ${job.name} is a data rewind whose first run: step is not \`${CONFIG.rewindGuard}\` (found: ${first ?? 'none'})`);
       const why = notGuardFirst(job, CONFIG.rewindGuard);
       if (why !== null) refused.push(`${file} job ${job.name} does not open with its guard: ${why}`);
+      for (const w of guardedJobWhy(job)) refused.push(`${file} job ${job.name} ${w}`);
     }
   } else if (CONFIG.rewindGuard && has(raw, new RegExp(`${esc(CONFIG.rewindGuard)}\\b`))) {
     refused.push(`${file} runs the rewind guard, which only the data rewinds (${CONFIG.rewinds.join(', ')}) may run`);
@@ -603,6 +690,7 @@ for (const file of files) {
       if (first !== CONFIG.guard) refused.push(`${file} job ${job.name} is a service release whose first run: step is not \`${CONFIG.guard}\` (found: ${first ?? 'none'})`);
       const why = notGuardFirst(job, CONFIG.guard);
       if (why !== null) refused.push(`${file} job ${job.name} does not open with its guard: ${why}`);
+      for (const w of guardedJobWhy(job)) refused.push(`${file} job ${job.name} ${w}`);
     }
     for (const need of CONFIG.servicePermissions) {
       if (!hasLine(perms, new RegExp(`^\\s+${need}:\\s*read\\s*$`))) refused.push(`${file} is a service release without \`${need}: read\` (its guard reads ci through the job's own token)`);
@@ -718,6 +806,10 @@ for (const file of files) {
       for (const m of text.matchAll(word('curl'))) {
         const why = curlWhy(rest(m), R.switchTargets);
         if (why !== null) refused.push(`${where} the rollback's curl ${why}`);
+      }
+      for (const m of text.matchAll(word('gh'))) {
+        const why = ghWhy(rest(m));
+        if (why !== null) refused.push(`${where} the rollback's gh ${why}`);
       }
       // The switch's address, and the API it stands on, are the ones named.
       let left = text.replace(new RegExp(`(^|\\s)URL=${esc(R.switchUrl)}(?=$|[\\s;])`, 'g'), ' ');
@@ -879,4 +971,4 @@ if (refused.length > 0) {
   for (const r of refused) console.error(`  - ${r}`);
   process.exit(1);
 }
-console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every keyed job opens with its guard (the rewind guard only in a data rewind), one queue per service, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back and runs only what it names, every key read inside its environment${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs three times a day' : ''}${CONFIG.watch ? ', the live watch follows each board, prints the age of the last passes and checks each app publish' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);
+console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every keyed job opens with its guard (the rewind guard only in a data rewind) and past a refusal only reads or takes a key off, one queue per service, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back and, of the tools this gate names, runs only what it names, every key read inside its environment${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs three times a day' : ''}${CONFIG.watch ? ', the live watch follows each board, prints the age of the last passes and checks each app publish' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);
