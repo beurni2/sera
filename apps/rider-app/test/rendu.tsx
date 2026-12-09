@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'react-test-renderer';
-import { expect, vi } from 'vitest';
+import { ENREGISTREMENTS, refusDuSubstitut } from '@platform/recorded-answers';
+import { afterEach, expect, vi } from 'vitest';
 
 /**
  * ═══ RENDU-RÉEL — mount the rider's real screen and USE it ═══
@@ -25,6 +26,43 @@ import { expect, vi } from 'vitest';
  * `test/doubles/react-native.tsx` — there is no layout and no colour here.
  */
 
+/**
+ * ⚠ EVERY ANSWER GIVEN AT A SÉRA BASE IS JUDGED (Execution Contract §3: the
+ * mock passes the producer's conformance suite). It must be a form one of
+ * Séra's two Workers gave for that door in its own workerd suites — the forms
+ * recorded in `@platform/recorded-answers`, which scripts/certifier-reponses.mjs
+ * checks against both Workers. The harness's own unrouted 404 is judged too.
+ * A walk that heard any other answer fails after it runs, whatever it
+ * asserted. ITS BOUND: it proves a stand-in never says what the real door
+ * never says (a status, a field, a reason word); not that it picks the answer
+ * the real door would pick for that request.
+ */
+const SERA = ENREGISTREMENTS.filter((p) => p.producteur === 'sera');
+let refus: string[] = [];
+/** The two bases a wired build reads (`wiredEnv`), read at each call. */
+const estSera = (origin: string): boolean =>
+  ['EXPO_PUBLIC_SERA_LOGISTICS_BASE', 'EXPO_PUBLIC_SERA_CUSTODY_BASE'].some((k) => {
+    const base = process.env[k];
+    return base !== undefined && base !== '' && new URL(base).origin === origin;
+  });
+/** Answers already judged where they were made: never judged twice. */
+const jugees = new WeakSet<Response>();
+const juger = (url: URL, method: string, status: number, corps: unknown): void => {
+  if (!estSera(url.origin)) return;
+  const why = refusDuSubstitut(SERA, method, url.pathname, status, corps);
+  if (why !== null) refus.push(why);
+};
+/** What the walk heard at a Séra base that no recording holds — and forget it. */
+export function substitutsRefuses(): string[] {
+  const r = refus;
+  refus = [];
+  return r;
+}
+afterEach(() => {
+  const r = substitutsRefuses();
+  if (r.length > 0) throw new Error(`a stand-in said what the real door never says:\n  ${r.join('\n  ')}`);
+});
+
 /** One scripted answer. `handler` sees the path and the parsed body. */
 export type Route = (path: string, body: Record<string, unknown> | null) =>
   | { status: number; json: Record<string, unknown> }
@@ -43,20 +81,21 @@ export interface Wire {
 export function wire(routes: readonly Route[]): Wire {
   const calls: Wire['calls'] = [];
   const fake = async (input: string, init?: RequestInit): Promise<Response> => {
-    const path = new URL(input, 'http://sera.test').pathname;
+    const url = new URL(input, 'http://sera.test');
+    const path = url.pathname;
+    const method = init?.method ?? 'GET';
     const raw = init?.body;
     const body = typeof raw === 'string' ? (JSON.parse(raw) as Record<string, unknown>) : null;
-    calls.push({ path, method: init?.method ?? 'GET', body });
-    for (const r of routes) {
-      const answer = r(path, body);
-      if (answer !== null) {
-        return new Response(JSON.stringify(answer.json), {
-          status: answer.status,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-    }
-    return new Response(JSON.stringify({ error: 'no_route', path }), { status: 404 });
+    calls.push({ path, method, body });
+    const routed = routes.reduce<ReturnType<Route>>((a, r) => a ?? r(path, body), null);
+    const answer = routed ?? { status: 404, json: { error: 'no_route', path } };
+    juger(url, method, answer.status, answer.json);
+    const res =
+      routed === null
+        ? new Response(JSON.stringify(answer.json), { status: 404 })
+        : new Response(JSON.stringify(answer.json), { status: answer.status, headers: { 'Content-Type': 'application/json' } });
+    jugees.add(res);
+    return res;
   };
   (globalThis as { fetch: unknown }).fetch = fake;
   return { calls };
@@ -123,6 +162,30 @@ export async function mountRider(): Promise<Screen> {
   // React 19 wants this flag before any act(); without it every mount warns
   // « not configured to support act(...) » and effects can flush unpredictably.
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // Every answer the app hears is judged, whoever made it — a walk's own
+  // wrapper (a 401 on a dead code) as much as `wire`'s routes. The app takes
+  // `globalThis.fetch` when it builds each port, at or after this mount.
+  const dessous = globalThis.fetch as ((input: string, init?: RequestInit) => Promise<Response>) | undefined;
+  if (typeof dessous === 'function') {
+    (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+      const res = await dessous(input, init);
+      if (!jugees.has(res)) {
+        jugees.add(res);
+        const url = new URL(input, 'http://sera.test');
+        if (estSera(url.origin)) {
+          const texte = await res.clone().text();
+          let corps: unknown = texte;
+          try {
+            corps = JSON.parse(texte);
+          } catch {
+            // a body that is not JSON is judged as the text it is
+          }
+          juger(url, init?.method ?? 'GET', res.status, corps);
+        }
+      }
+      return res;
+    };
+  }
   const { default: App } = (await import('../App')) as { default: React.FC };
   let tree!: ReactTestRenderer;
   await act(async () => {
