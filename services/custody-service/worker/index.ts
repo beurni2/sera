@@ -282,6 +282,10 @@ const PRODUCE_ROUTES: ReadonlySet<string> = new Set([
   // « Le coursier ne revient pas »: the founder cancels an unsealed pickup
   // check, relayed per article. Never a rider's act, never Shop+'s.
   'POST /pickup/annuler',
+  // « Renvoyer au vendeur » for a parcel whose order Shop+ cancelled after
+  // the seal: the founder's console act, relayed per article. It opens the
+  // return; custody still moves only at the two keys. Never a rider's act.
+  'POST /return/annulee',
 ]);
 // COLIS-FOURNISSEUR-1 — a third act: Shop+ declares a package's door
 // collection reference to each article's file before the charge. It carries
@@ -340,7 +344,7 @@ const ROUTES_OBJET = [
   '/attestations', '/colis/perdu', '/custodian', '/custody/begin', '/delivery/decide', '/delivery/drop',
   '/delivery/evidence', '/door-reference', '/door-signal', '/door/expire', '/door/inspection', '/door/refusal',
   '/drop-code/lock', '/drop-code/unlock', '/events', '/ledger', '/ledger/verify', '/liability-claims',
-  '/order/open', '/pickup/annuler', '/return/apply', '/return/claim', '/return/handover', '/return/open', '/secrets/arm',
+  '/order/open', '/pickup/annuler', '/return/annulee', '/return/apply', '/return/claim', '/return/handover', '/return/open', '/secrets/arm',
   '/transit/arrive', '/transit/depart', '/verification', '/wires/reviver',
 ];
 const cheminsDe = (routes: ReadonlySet<string>): string[] => [...routes].map((r) => r.slice(r.indexOf(' ') + 1));
