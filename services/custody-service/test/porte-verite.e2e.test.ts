@@ -210,6 +210,23 @@ describe('her door payment, confirmed by the provider, is the road', () => {
     await sain(mf, O);
   }, 60_000);
 
+  it('paid INSIDE the window, through his own door: « Le temps est passé » and « Préparer le retour » are both refused by name, and the parcel stays his', async () => {
+    const mf = boot('r1-porte');
+    const O = 'ord-verite-r1-porte';
+    await aLaPorte(mf, O, DOOR);
+    expect((await accord(mf, O)).json).toEqual({ ok: true, kind: 'accepted' });
+    expect((await refus(mf, O, 'r-1', 'insufficient_balance')).json).toMatchObject({ ok: true, kind: 'window_opened' });
+    expect((await paye(mf, O, 'sig-1')).json).toEqual({ ok: true, duplicate: false });
+
+    const avant = await resultats(mf, O);
+    const fin = await rider(mf, '/door/expire', { orderId: O, command_id: 'x-porte' });
+    expect({ status: fin.status, json: fin.json }).toEqual({ status: 409, json: { ok: false, reason: 'door_already_paid' } });
+    const retour = await retourOuvert(mf, O, 'ro-porte');
+    expect({ status: retour.status, json: retour.json }).toEqual({ status: 409, json: { ok: false, reason: 'door_already_paid' } });
+    expect(await resultats(mf, O), 'no ladder row once she paid').toEqual(avant);
+    expect((await registre(mf, O)).custodian, 'the parcel stays in his hands').toBe(`courier:${RIDER}`);
+  }, 60_000);
+
   it('paid AFTER the window already sent it home and the return is open: the signal is settled by name, ONE alert, and no payment row lands on the ledger', async () => {
     const mf = boot('r1-tard');
     const O = 'ord-verite-r1-tard';

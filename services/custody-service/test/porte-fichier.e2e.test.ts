@@ -583,6 +583,26 @@ describe('an answer that does not say whether he holds the course is no answer',
     }
     expect(await fichier(w, O), 'the file did not move').toBe(avant);
   }, TIMEOUT);
+
+  it('the same silence on the door\'s inspection and on the delivery evidence: both refused 503 by name, and nothing is written', async () => {
+    const w = monde();
+    const O = 'ord-fichier-sans-reponse-porte';
+    const { code } = await courseConfiee(w.logistics, O, 'rider-fichier-sans-reponse-porte', 's2');
+    await arme(w, O, 'pickup_verification_code');
+    const avant = await fichier(w, O);
+    w.hold.sansCourse = true;
+    const actes = [
+      ['/rider/door/inspection', {
+        orderId: O, command_id: 's2-insp', inspectionCategory: 'uncategorised_conservative', packageOpened: false, manufacturerSealOpened: false,
+        custodySealIntact: true, buyerAccepts: true, startedAt: T, completedAt: T, evidenceBundleId: 'eb-s2-insp',
+      }],
+      ['/rider/delivery/evidence', { orderId: O, command_id: 's2-ev', bundle: { orderId: O } }],
+    ] as const;
+    for (const [path, body] of actes) {
+      expect(await custodyCall(w.custody, 'POST', path, code, body), path).toEqual({ status: 503, json: { ok: false, reason: 'rider_directory_unavailable' }, headers: expect.anything() });
+    }
+    expect(await fichier(w, O), 'the file did not move').toBe(avant);
+  }, TIMEOUT);
 });
 
 describe('a closed file answers its closing rider\'s replay and re-type, and nobody else', () => {
@@ -1024,6 +1044,19 @@ describe('the rider door has a ceiling per address, asked before logistics', () 
     expect(questionsDepuis(w, 0).length, 'logistics was never asked past the ceiling').toBe(asked);
     expect((await knock(B, 'b1')).status, 'another address has its own budget').not.toBe(429);
     expect(questionsDepuis(w, 0).length).toBe(asked + 1);
+  }, TIMEOUT);
+
+  it('the drop is the ceiling\'s too: past it, the buyer\'s code is answered 429 by name and logistics is never asked', async () => {
+    const reste = 60_000 - (Date.now() % 60_000);
+    if (reste < 20_000) await new Promise((r) => setTimeout(r, reste + 50));
+    const w = monde({ ceiling: 3 });
+    const code = await riderAvecCode(w.logistics, 'rider-fichier-plafond-remise', 'pr');
+    const knock = (n: string) => custodyCall(w.custody, 'POST', '/rider/delivery/drop', code, { orderId: 'ord-fichier-plafond-remise', command_id: `pr-${n}`, dropCode: 'DROP-PR' }, A);
+    for (let i = 1; i <= 3; i += 1) expect((await knock(`a${i}`)).status, `knock ${i} reaches the door`).not.toBe(429);
+    const asked = questionsDepuis(w, 0).length;
+    const trop = await knock('a4');
+    expect({ status: trop.status, json: trop.json }).toEqual({ status: 429, json: { ok: false, reason: 'too_many_requests' } });
+    expect(questionsDepuis(w, 0).length, 'logistics was never asked past the ceiling').toBe(asked);
   }, TIMEOUT);
 
   it('an address past the rider ceiling still reaches the founder\'s door and the producers\' door, answered as a fresh address is', async () => {
