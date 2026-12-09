@@ -74,7 +74,12 @@ onlyBuiltDependencies:
 # false-alarm button, the founder's rescue buttons on his riders desk, an order
 # cancelled after the seal), the buyer site's first-visit count, and the
 # answers Séra recorded for the doors behind the founder's desks.
+# CANON 3.40.0 (batch 25, sha 49b4d4b) — the rule book's new lines (the founder's
+# « Renvoyer au vendeur » takes a cancelled order's sealed parcel home directly;
+# a parcel held with no course goes to the Séra base or another rider; Shop+'s
+# daily ceiling on new reseller accounts), and the answers Séra recorded for the
+# rider's doors, the readiness door and the founder's send-home.
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#60881039f5f4b70fbcc015a0c04e1802c0d47334&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#60881039f5f4b70fbcc015a0c04e1802c0d47334&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#60881039f5f4b70fbcc015a0c04e1802c0d47334&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#49b4d4b1344268c107d5b88694a40f9022d6d843&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#49b4d4b1344268c107d5b88694a40f9022d6d843&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#49b4d4b1344268c107d5b88694a40f9022d6d843&path:packages/ui-tokens"
