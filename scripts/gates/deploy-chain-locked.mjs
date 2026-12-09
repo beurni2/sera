@@ -34,8 +34,12 @@ import { basename, join } from 'node:path';
  *      run: one inline line that no more-indented line continues (the runner
  *      would run « guard || true »), so it is read whole; neither its
  *      workflow nor its job sets `defaults:`, whose shell or folder would run
- *      the guard otherwise than as written; and the job runs in no
- *      `container:`, whose image's shell and env would reach the guard;
+ *      the guard otherwise than as written; the `env:` of its workflow and of
+ *      its job holds only GH_TOKEN and keys named EXPO_PUBLIC_[A-Z0-9_]+, each
+ *      on its own line (a flow map `{…}` or an expression is refused), since
+ *      every other key — BASH_ENV, ENV, PATH, DEPLOY_REMOTE, GITHUB_*,
+ *      RUNNER_*, any — is in the guard's shell before it runs; and the job
+ *      runs in no `container:`, whose image's shell and env would reach the guard;
  * And the release rules on the files this repository names:
  *   6. SERVICE RELEASES (custody-deploy, logistics-deploy): the guard opening every job,
  *      `environment: production` on every job, `actions: read` in the
@@ -125,9 +129,9 @@ import { basename, join } from 'node:path';
  * curl, gh, npx, the guards, URL and API, and past a refusal the words of
  * rule 16). It does not follow `git config`, `trap`, npm, a shell script a
  * step runs, the code inside `node -e`, a curl or gh setting file a step
- * writes, the env: of a job or a whole workflow (a BASH_ENV there reaches
- * the guard as a container's would), or the runner a job runs on. Those stay
- * with review.
+ * writes, the value of a key rule 5 allows in an env: above a guard, the env:
+ * of a job or workflow that opens with no guard (an app publish, the
+ * rollback, ci), or the runner a job runs on. Those stay with review.
  *
  * Usage: deploy-chain-locked.mjs [workflowsDirOrFile]   (default .github/workflows)
  */
@@ -483,12 +487,52 @@ function pastRefusalWhy(step) {
   return null;
 }
 
-/** Rules 5 and 16 for one job that opens with its guard: no defaults:, and
- *  past a refusal only reads and taking a key off. */
+/**
+ * 5. Why an env: above a guard (the whole workflow's, or its job's) holds more
+ * than the job's token and the app's public addresses, or null. Every key set
+ * there is in the guard's shell before its first line runs — BASH_ENV and ENV
+ * run a file, PATH chooses its commands, DEPLOY_REMOTE names the remote main
+ * is read from — so the keys allowed are named and every other one refused,
+ * as is a block this gate cannot read key by key (a flow map, an expression).
+ * `lines` are comment-stripped; `at` is the env: line.
+ */
+const ENV_KEYS = /^(?:GH_TOKEN|EXPO_PUBLIC_[A-Z0-9_]+)$/;
+function envWhy(lines, at, where) {
+  const ind = indentOf(lines[at]);
+  const value = lines[at].slice(ind).replace(/^['"]?env['"]?\s*:/, '').trim();
+  if (value !== '') return `writes ${where} as « ${value} » (each key on its own line under it, so each is read)`;
+  let keyAt = -1;
+  const other = [];
+  for (const l of lines.slice(at + 1)) {
+    if (l.trim() === '') continue;
+    const i = indentOf(l);
+    if (i <= ind) break;
+    if (keyAt < 0) keyAt = i;
+    if (i > keyAt) continue;
+    const m = i < keyAt ? null : l.trim().match(/^(["']?)([^"':\s]+)\1\s*:(?:\s|$)/);
+    if (m === null) return `writes ${where} in a form this gate cannot read (« ${l.trim()} »: each key on its own line)`;
+    if (!ENV_KEYS.test(m[2])) other.push(m[2]);
+  }
+  if (other.length > 0) return `sets ${other.join(', ')} in ${where} (only GH_TOKEN and EXPO_PUBLIC_* there: any other key reaches the guard before its first line runs)`;
+  return null;
+}
+/** The env: lines of a block whose own keys sit at its shallowest indent. */
+function envLinesOf(lines) {
+  const own = Math.min(...lines.filter((l) => l.trim() !== '').map(indentOf));
+  return lines.flatMap((l, i) => (indentOf(l) === own && /^\s*['"]?env['"]?\s*:/.test(l) ? [i] : []));
+}
+
+/** Rules 5 and 16 for one job that opens with its guard: no defaults:, no
+ *  env: but its token and public addresses, and past a refusal only reads
+ *  and taking a key off. */
 function guardedJobWhy(job) {
   const out = [];
   if (jobBlock(job, 'defaults') !== null) out.push('sets defaults: for its steps (a default shell or folder would run the guard otherwise than as written)');
   if (jobBlock(job, 'container') !== null) out.push('runs in a container: (its image\'s shell and its env, a BASH_ENV among them, would reach the guard)');
+  for (const at of envLinesOf(job.lines)) {
+    const why = envWhy(job.lines, at, 'its env:');
+    if (why !== null) out.push(why);
+  }
   for (const step of stepsOf(job)) {
     const why = pastRefusalWhy(step);
     if (why !== null) out.push(`step « ${stepKey(step, 'name') ?? step[0].trim()} » can run even when the guard refused (a status function in it, its if: not success() or success() && a condition naming none, with no ||) and ${why}`);
@@ -662,9 +706,14 @@ for (const file of files) {
   const conc = topBlock(raw, 'concurrency');
   const jobs = jobsOf(raw);
 
-  // A default shell or folder for the whole file reaches its guard too.
+  // A default shell or folder, or an env:, for the whole file reaches its guard too.
   if ((holdsDeployToken && !isPublish && !isRollback) || isService || isRewind) {
     if (topBlock(raw, 'defaults') !== null) refused.push(`${file} sets defaults: for its steps (a default shell or folder would run the guard otherwise than as written)`);
+    const top = raw.map(strip);
+    for (const at of top.flatMap((l, i) => (/^['"]?env['"]?\s*:/.test(l) ? [i] : []))) {
+      const why = envWhy(top, at, 'its workflow-level env:');
+      if (why !== null) refused.push(`${file} ${why}`);
+    }
   }
   if (holdsDeployToken && !isPublish && !isRollback && !isService && !isRewind) {
     for (const job of jobs) {
@@ -994,4 +1043,4 @@ if (refused.length > 0) {
   for (const r of refused) console.error(`  - ${r}`);
   process.exit(1);
 }
-console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every keyed job opens with its guard (the rewind guard only in a data rewind) and past a refusal only reads or takes a key off, one queue per service, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back and, of the tools this gate names, runs only what it names, every key read inside its environment${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs three times a day' : ''}${CONFIG.watch ? ', the live watch follows each board, prints the age of the last passes and checks each app publish' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);
+console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every keyed job opens with its guard (the rewind guard only in a data rewind) under no env: but its token and public addresses and past a refusal only reads or takes a key off, one queue per service, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back and, of the tools this gate names, runs only what it names, every key read inside its environment${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs three times a day' : ''}${CONFIG.watch ? ', the live watch follows each board, prints the age of the last passes and checks each app publish' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);
