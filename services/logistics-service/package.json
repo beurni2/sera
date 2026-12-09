@@ -17,12 +17,12 @@
   },
   "dependencies": {
     "@sera/observability": "workspace:*",
-    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#c50b044435820359216fb78b4ed7ce6e75dd38ac&path:packages/contracts"
+    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#c8266b89573fbc319ad0b0f8976b3c4f0f9b499d&path:packages/contracts"
   },
   "devDependencies": {
     "typescript": "^5.9.2",
     "vitest": "^3.2.4",
-    "@platform/recorded-answers": "git+https://github.com/beurni2/platform-contracts.git#c50b044435820359216fb78b4ed7ce6e75dd38ac&path:packages/recorded-answers",
+    "@platform/recorded-answers": "git+https://github.com/beurni2/platform-contracts.git#c8266b89573fbc319ad0b0f8976b3c4f0f9b499d&path:packages/recorded-answers",
     "@cloudflare/workers-types": "^4.20250705.0",
     "esbuild": "^0.25.5",
     "miniflare": "^4.20250705.0",

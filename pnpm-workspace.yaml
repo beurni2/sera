@@ -75,6 +75,6 @@ onlyBuiltDependencies:
 # cancelled after the seal), the buyer site's first-visit count, and the
 # answers Séra recorded for the doors behind the founder's desks.
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#c50b044435820359216fb78b4ed7ce6e75dd38ac&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#c50b044435820359216fb78b4ed7ce6e75dd38ac&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#c50b044435820359216fb78b4ed7ce6e75dd38ac&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#c8266b89573fbc319ad0b0f8976b3c4f0f9b499d&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#c8266b89573fbc319ad0b0f8976b3c4f0f9b499d&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#c8266b89573fbc319ad0b0f8976b3c4f0f9b499d&path:packages/ui-tokens"
