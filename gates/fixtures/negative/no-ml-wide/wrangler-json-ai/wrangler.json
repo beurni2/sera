@@ -1,0 +1,5 @@
+{
+  "name": "fixture",
+  "main": "worker.ts",
+  "ai": { "binding": "MODEL" }
+}

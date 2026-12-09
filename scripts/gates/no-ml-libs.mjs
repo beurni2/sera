@@ -10,15 +10,23 @@ import { DEFAULT_ROOTS, countScannedFiles, scanForPatterns, unclassifiedTopLevel
  * ML/generative/inference dependency list over every workspace package.json
  * (and the package named exactly `ai`, which no substring can name safely),
  * (b) a banned import scan over source, with a read of a Worker's model
- * binding (`env.AI`, `env['AI']`), and (c) every wrangler.toml, where a model
- * binding is declared (`[ai]`, `[env.<name>.ai]`, `ai = { … }`). Deterministic
- * image libs are not on the list; models are.
+ * binding (`env.AI`, `env['AI']`), and (c) every Worker settings file
+ * (wrangler.toml, wrangler.json, wrangler.jsonc), where a model binding is
+ * declared. In TOML, a key path with a part `ai` (quotes and escapes taken
+ * off) is one — the path of a table header (`[…]`, `[[…]]`), of the key that
+ * starts a line, and of each key after a `{` or a `,` inside an inline table,
+ * at the root or under any table: `[ai]`, `["ai"]`, `[env.<name>.ai]`,
+ * `ai = { … }`, `ai.binding = …`, `'ai'.binding = …`, `"\u0061i".binding = …`,
+ * `env.<name>.ai.binding = …`, `<name> = { ai = { … } }` under `[env]`. In
+ * JSON and JSONC, any object key that reads `"ai"` (comments skipped, each key
+ * decoded as JSON, so its escapes are read).
+ * Deterministic image libs are not on the list; models are.
  *
- * What it reads: every package.json, source file and wrangler.toml under the
- * roots it is given (the product roots by default, with every other top-level
- * directory named and reasoned in scan.mjs). A whole-product run that read no
- * source, or no wrangler.toml, could not have checked anything: it stops with
- * exit 2, never a pass.
+ * What it reads: every package.json, source file and Worker settings file
+ * under the roots it is given (the product roots by default, with every other
+ * top-level directory named and reasoned in scan.mjs). A whole-product run
+ * that read no source, or no settings file, could not have checked anything:
+ * it stops with exit 2, never a pass.
  */
 const BANNED_LIBS = [
   'tensorflow',
@@ -85,10 +93,10 @@ if (countScannedFiles(roots) === 0) {
   console.error(`no-ml-libs ERROR — no scannable files under ${roots.join(', ')}; refusing to pass on an empty scan`);
   process.exit(2);
 }
-const WRANGLER = /^wrangler(\.[\w-]+)?\.toml$/;
+const WRANGLER = /^wrangler(\.[\w-]+)?\.(?:toml|jsonc?)$/;
 const wranglers = roots.flatMap((root) => [...walkFiles(root, WRANGLER)]);
 if (wholeProduct && wranglers.length === 0) {
-  console.error(`no-ml-libs ERROR — no wrangler.toml under ${roots.join(', ')}: a Worker's model binding is declared there, and a run that read none checked none`);
+  console.error(`no-ml-libs ERROR — no Worker settings file (wrangler.toml/.json/.jsonc) under ${roots.join(', ')}: a Worker's model binding is declared there, and a run that read none checked none`);
   process.exit(2);
 }
 const problems = [];
@@ -137,20 +145,104 @@ for (const hit of scanForPatterns(roots, importPatterns)) {
 }
 
 // (c) the model binding declared where a Worker is configured
-const TOML_AI = [
-  { name: 'wrangler:[ai]', regex: /^\s*\[\[?\s*(env\.[^\]]+\.)?ai\s*\]\]?\s*(#.*)?$/ },
-  { name: 'wrangler:ai =', regex: /^\s*ai\s*=/ },
-];
-for (const file of wranglers) {
-  readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
-    for (const { name, regex } of TOML_AI) {
-      if (regex.test(line)) problems.push(`${file}:${i + 1} [${name}] ${line.trim()}`);
+/** A TOML basic string's text, its escapes read (a code point past Unicode stays as written). */
+const unescapeBasic = (t) => t.replace(/\\(?:u([0-9A-Fa-f]{4})|U([0-9A-Fa-f]{8})|x([0-9A-Fa-f]{2})|([\s\S]))/g, (all, u, U, x, c) => {
+  const hex = u ?? U ?? x;
+  if (hex === undefined) return { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', e: '\x1b' }[c] ?? c;
+  const cp = parseInt(hex, 16);
+  return cp <= 0x10ffff ? String.fromCodePoint(cp) : all;
+});
+/** The TOML key path at the start of `s` (its parts, quotes taken off) and
+ *  where it ends, or null when `s` starts with none. */
+function tomlKey(s) {
+  const parts = [];
+  let i = 0;
+  for (;;) {
+    while (s[i] === ' ' || s[i] === '\t') i++;
+    const m = s.slice(i).match(/^(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))/);
+    if (m === null) return null;
+    parts.push(m[1] !== undefined ? unescapeBasic(m[1]) : m[2] ?? m[3]);
+    i += m[0].length;
+    while (s[i] === ' ' || s[i] === '\t') i++;
+    if (s[i] !== '.') return { parts, end: i };
+    i++;
+  }
+}
+/** The lines of a TOML file that declare a model binding. */
+function tomlBindings(text) {
+  const hits = [];
+  text.split('\n').forEach((line, n) => {
+    const header = line.match(/^\s*\[\[?/);
+    const head = header === null ? null : tomlKey(line.slice(header[0].length));
+    if (head !== null && /^\s*\]/.test(line.slice(header[0].length + head.end))) {
+      if (head.parts.includes('ai')) hits.push({ n, name: 'table' });
+      return;
+    }
+    const key = tomlKey(line);
+    if (key !== null && line.slice(key.end).trimStart().startsWith('=') && key.parts.includes('ai')) hits.push({ n, name: 'key' });
+    // Inline tables: every key after a `{` or a `,` inside one.
+    const open = [];
+    let quote = null;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (quote !== null) { if (c === '\\' && quote === '"') i++; else if (c === quote) quote = null; continue; }
+      if (c === '"' || c === "'") { quote = c; continue; }
+      if (c === '#') break;
+      if (c === '{' || c === '[') open.push(c);
+      else if (c === '}' || c === ']') open.pop();
+      if (c === '{' || (c === ',' && open.at(-1) === '{')) {
+        const k = tomlKey(line.slice(i + 1));
+        if (k !== null && k.parts.includes('ai') && line.slice(i + 1 + k.end).trimStart().startsWith('=')) hits.push({ n, name: 'inline key' });
+      }
     }
   });
+  return hits;
+}
+/** The lines of a JSON or JSONC file holding an object key that reads "ai". */
+function jsonBindings(text) {
+  const hits = [];
+  let n = 0;
+  let i = 0;
+  const skip = () => {
+    for (;;) {
+      if (/\s/.test(text[i] ?? '')) { if (text[i] === '\n') n++; i++; continue; }
+      if (text.startsWith('//', i)) { while (i < text.length && text[i] !== '\n') i++; continue; }
+      if (text.startsWith('/*', i)) {
+        const end = text.indexOf('*/', i + 2);
+        const stop = end < 0 ? text.length : end + 2;
+        n += text.slice(i, stop).split('\n').length - 1;
+        i = stop;
+        continue;
+      }
+      return;
+    }
+  };
+  while (i < text.length) {
+    if (text[i] === '/' && (text[i + 1] === '/' || text[i + 1] === '*')) { skip(); continue; }
+    if (text[i] === '\n') n++;
+    if (text[i] !== '"') { i++; continue; }
+    const m = text.slice(i).match(/^"((?:[^"\\]|\\.)*)"/);
+    if (m === null) break;
+    const at = n;
+    i += m[0].length;
+    skip();
+    if (text[i] !== ':') continue;
+    let key;
+    try { key = JSON.parse(`"${m[1]}"`); } catch { key = m[1]; }
+    if (key === 'ai') hits.push({ n: at, name: 'json key' });
+  }
+  return hits;
+}
+for (const file of wranglers) {
+  const text = readFileSync(file, 'utf8');
+  const lines = text.split('\n');
+  for (const { n, name } of file.endsWith('.toml') ? tomlBindings(text) : jsonBindings(text)) {
+    problems.push(`${file}:${n + 1} [settings:ai ${name}] ${lines[n].trim()}`);
+  }
 }
 
 if (problems.length === 0) {
-  console.log(`no-ml-libs OK — no ML/generative/inference dependency, import, model binding read or wrangler.toml model binding in ${roots.join(', ')} (${countScannedFiles(roots)} files, ${wranglers.length} wrangler.toml) (SE §5.3 deterministic only — no ML, no route-optimization/ETA model)`);
+  console.log(`no-ml-libs OK — no ML/generative/inference dependency, import, model binding read or Worker settings model binding in ${roots.join(', ')} (${countScannedFiles(roots)} files, ${wranglers.length} settings file(s)) (SE §5.3 deterministic only — no ML, no route-optimization/ETA model)`);
   process.exit(0);
 }
 console.error(`no-ml-libs FAILED (SE §5.3 deterministic only — no ML, no route-optimization/ETA model) — ${problems.length} problem(s):`);

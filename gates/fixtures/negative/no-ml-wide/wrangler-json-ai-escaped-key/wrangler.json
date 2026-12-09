@@ -1,0 +1,5 @@
+{
+  "name": "fixture",
+  "main": "worker.ts",
+  "\u0061i": { "binding": "MODEL" }
+}
