@@ -14,7 +14,9 @@ import { T, banc, courseAcceptee, coursier, intake, ops, prisEnCharge, type Banc
  * the ready parcels he closed (`alerte-ack:v1:`) — in the order they are
  * stored, at most 200 a page (the size the fleet desk reads by), with `suite`
  * naming where the next page starts, `null` on the last; `&apres=<suite>`
- * reads the next; a cursor that is not a kept alert's key is refused 400.
+ * reads the next. Only a cursor with neither alert prefix, or longer than
+ * the door reads, is refused 400; a well-formed one reads from after it,
+ * whether or not it names an alert still kept.
  * A closed alert carries who closed it and when.
  *
  * One alert is raised and closed through the real doors; the rest of the
@@ -117,7 +119,7 @@ describe("the founder's full alert history, paged — the real Worker", () => {
     expect(ouverte, 'an open one carries no closing').not.toHaveProperty('acknowledgedAt');
     expect(toutes.find((a) => a['id'] === prets[0]![1]['id'])).toMatchObject({ scenario: 'ready_package_no_task', acknowledgedBy: 'fondateur' });
 
-    // A page cursor that names no kept alert is refused by name, never read from the start.
+    // A page cursor with neither alert prefix is refused by name, never read from the start.
     expect(await tout(b, 'sos:v1:quelque-chose')).toEqual({ status: 400, json: { ok: false, reason: 'malformed', field: 'apres' } });
   }, 240_000);
 });

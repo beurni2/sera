@@ -5499,6 +5499,9 @@ export class LogisticsDO {
             termines.push({ orderId: id, fin: 'en_retour' });
           } else if (enColis && reponse?.['reason'] === 'order_already_delivered') {
             termines.push({ orderId: id, fin: 'livree' });
+          } else if (enColis && reponse?.['reason'] === 'colis_declare_perdu') {
+            // An article custody holds as lost has ended, as on the rescheduled road.
+            termines.push({ orderId: id, fin: 'perdue' });
           } else {
             return Response.json({ ok: false, reason: 'custody_refused', detail: typeof reponse?.['reason'] === 'string' ? reponse['reason'] : 'refused' }, { status: 409 });
           }
