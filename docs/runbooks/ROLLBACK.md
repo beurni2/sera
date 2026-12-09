@@ -39,6 +39,8 @@ Each service has a **floor**: the oldest release that reads everything the servi
 
 **Batch 24 ships custody first, then logistics**, as batch 23 did. Until logistics moves, custody's three lock alerts wait at custody and are sent again until logistics reads them, and custody refuses no hand-over, because the older logistics never says an order is cancelled. Custody batch 24 also reads a new kind of entry in a parcel's file — the founder sending home the parcel of a cancelled order — that nothing writes yet; batch 25 writes it, and its floor is decided with batch 25.
 
+**Batch 25 ships custody before logistics.** Logistics batch 25 sends the founder's « Renvoyer au vendeur » for a cancelled order to a custody door that release 45 does not have: the call finds no route, logistics turns it into a refusal (`custody_refused`), and nothing moves. With custody first, the door is there before logistics calls it.
+
 **The reader comes first.** A change to what a service stores always ships in two releases: first a release that can read the new record, then the release that writes it. So the release before a writer can always read what the writer stored. When a release starts saving something new, its floor goes up in that same release, to the first release that can read it; raising a floor is the founder's decision, and he makes it with that release.
 
 ### The road: the « rollback » workflow
