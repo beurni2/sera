@@ -3,6 +3,48 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-08 · Batch 24 on Séra — canon 3.39.0, the founder told of every locked code, room on the SOS desk for real riders, a false-alarm button, « Retirer » safe while the rider works, a cancelled sealed parcel kept from the door, lists that stay small · lane S47 + coordinator · on the branch, NOT merged, NOT deployed
+
+**Founder.** « in the meantime you can start the next batch » (2026-12-08 18:11 UTC) = build batch 24. His cards: « Yes, refuse the hand-over » (18:31 UTC): when Shop+ cancels an order whose parcel is sealed, the rider cannot hand it over and it goes back to the seller; « Yes, all of them » (19:12 UTC): the batch 24 words (the rider's line at the door for such an order, « Le téléphone n'a pas gardé l'étape de cette course… ») and his four choices, among them choice 4 (no door payment is asked for that order, and his « Renvoyer au vendeur » accepts it). His numbers of choice 9: twenty places for SOS alerts with no name, at most three open from one internet address (IPv6 counted by its /48). Build only: nothing merges or deploys before his word on the batch report.
+
+**What changed (lane S47: red tests `3d104dc`, build `6fc2bd0`, the verifier's fixes `e79b2ce`).**
+- *Locked codes reach the founder (custody + logistics).* When five wrong tries lock the check at the stall, the buyer's code or the two return keys, the founder gets one line on his alerts, at custody's instant, naming only the order. One row per lock instant: a lock that holds again after his cancel of a check gets its row; a lock over a step already done tells nothing. Rows go through custody's existing alert outbox and are kept until logistics reads them.
+- *The SOS desk (logistics).* Both SOS doors read at most 64 KiB. An SOS with no name counts against its caller's address: three open at most from one address (IPv6 by /48; with no address, every such request shares one count), inside the twenty places. « Fausse alerte » (founder key) closes an open incident as answered and frees its place. The SOS and alerts reads serve open rows by default and the whole SOS book on request; answered rows are kept.
+- *The buyer's voice note (logistics).* Its door waits at most 30 s on the voice store and answers 502 « indisponible » when the store fails or never answers.
+- *The board (logistics).* It lists a parcel a rider holds with no course, with its rider and package, until it is declared lost.
+- *« Retirer » (logistics).* It reads custody again under its own mark before acting, and answers « ask again » (503 `custody_unverifiable`) when another act marked the course while custody answered. A retired order's dedupe memory moves to the order's own stored record (this release reads that record and writes it beside the hot copy; the hot copy goes in batch 25). The stall and return code doors save only a first confirmation.
+- *A waiting bag whose first article is cancelled (logistics).* The rest of the bag comes back to « à préparer » under its next article; the bag's record keeps every task, so the 30-day rule reaches them.
+- *Custody.* Lock reads never report a lock over a step already done, also for files stored before this release. A stall code counts as used only after a check custody recorded. At the door, an order Shop+ cancelled after the seal refuses the hand-over and the inspection (no door payment is asked), and the rider is told to keep the parcel (his card and choice 4). Custody reads a new kind of entry, the founder sending home a cancelled order's parcel; nothing writes it yet (batch 25 does). Until then such a parcel goes home the existing way.
+- *Rider app.* The rider is told why a course left even when a new one replaced it in the same read, and « Fermer » keeps the new course's record. A stage the phone could not save is said, with « Réessayer », until a save lands.
+- *Rollback.* Floors unchanged: custody-deploy 42, logistics-deploy 58 (his card of batch 23, « No, keep rollback possible »). ROLLBACK.md lists, per service, what waits after a rollback below batch 24, and what to do meanwhile. Release order: custody first, then logistics.
+
+**What changed (coordinator).** Canon pin to 3.39.0, final commit `6088103` (rule-book lines for choices 9 and 12 and for a cancelled sealed parcel; the buyer site's first-visit count; recorded answers). Moved twice after the board below: `eeacec2` (at `c8266b8`: only recorded answers added, Séra's two answers for a course not yet accepted and Shop+'s founder doors) and `3f819c3` (at `6088103`: two rule-book lines, the canon verifier's fixes). Each time docs copied, frozen install clean, drift check OK, typecheck 11/11. Because the recorded answers changed after the board, the recorded-answers gate was run again at `eeacec2`: green, and its negative fixture failed as required; the last move changed only two documents. Séra's founder-desk doors are recorded in the canon from green runs of Séra's own workerd suite: 24 doors (`087203b`), then again from this branch's final code (`1ae9044`: 93 files, 717 tests), where the only change is the 409 `course_non_acceptee` of « Fixer le passage » and « Renvoyer au vendeur » on a course not yet accepted; no form was lost.
+
+**Evidence.**
+- *Lane S47.* Each rule red first, then green, on the real custody and logistics Workers under Miniflare with the ledger and the book asked; rider walks press the real screens. 39 load-bearing lines mutated one at a time: each anchor matched once, each run red, every file and bundle restored byte-identical; no mutant text is left in the branch.
+- *Board (coordinator, at `9cac65d`, nothing cached).* Every gate green, each negative fixture failing as required: custody 70 files / 658, logistics 114 / 989 plus the workerd suite 93 / 717 and 34, rider app 94 / 803, dispatch console 154, evidence 5, packages 13.
+- *Re-runs by the coordinator.* Custody 3/3 and logistics 14/14 on the verifier's fixes, rider walks 11/11.
+
+**Verifier.** One fresh-context pass on `6fc2bd0`: no blocker, one major, five minor, notes. Handled once, nothing re-inspected (the 2026-08-08 law): four minors and one note are `e79b2ce` (« Fermer » after a replaced course, « Retirer » against a concurrent mark, the lock alert after the founder's cancel of a check, a walk's title, the rollback wording). The major (a whole-history read for the founder's alerts) and the remaining minor and notes are left for later; the coordinator's private notes say why. One change the coordinator first asked for (refusing the rider's refusal and expiry acts on a cancelled order) was withdrawn before commit: it would have closed the only road home such a parcel has until batch 25. The canon's own verifier noted that Séra's code comments and the rule book give the SOS-per-address choice different days (2026-12-08 and 2026-12-07); left as is, to be made the same the next time those files change.
+
+**What did not change.** No money rule, waterfall, contract shape, secret or setting. No dependency added. Floors kept (custody-deploy 42, logistics-deploy 58).
+
+**Still open.** Follow-ons are held in the private batch record until their fixes deploy.
+
+---
+
+## 2026-12-08 · Batch 23 on Séra — DEPLOYED, MERGED, rider app published
+
+**Founder.** His card « Yes, release batch 23 » (2026-12-08 16:53 UTC): release batch 23 in the report's order, Séra first after the rule book (canon PR #17 merged as `5921c6f`). Each deploy waited for his approval in the `production` environment.
+
+**Deployed from the designated branch at `8873561`, before the merge.** custody-deploy 44 green at 17:18 UTC: « PROVENANCE OK — live custody Worker is 8873561… speaking canon 3.38.0 ». logistics-deploy 59 green at 17:21 UTC: « PROVENANCE OK — live logistics Worker is 8873561… speaking canon 3.38.0 ».
+
+**Merge.** PR #31 merged as `88f3686` (merge commit) at 17:21 UTC. On main: ci 288 green. expo-preview 199 green at 17:40 UTC: « publish allowed — 88f3686… is main's newest commit and ci is green on it », the rider app update was published. The dispatch console's changes arrived with the merge.
+
+**Live check.** live-watch, dispatched on main after the release, green: custody and logistics each « canon=3.38.0 live=8873561 main=88f3686 — OK: live runs main ». Batch 23 is fully released on Séra.
+
+---
+
 ## 2026-12-08 · Batch 23 on Séra — canon 3.38.0, the never-carries list, a seal needs a check first, two more founder alerts, a removed rider's number kept from a new person, the logistics floor raised · lane S46 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** « After the merge you can start the next batch, I will do the taps later » (2026-12-08 10:30 UTC) = build batch 23 once batch 22 was merged. His card « Yes, all of them » (11:13 UTC): the batch 23 words (the riders desk list, its refusal, the two alert lines, « 1 article »), and the rule-book sentence « When a release starts saving something new, its rollback floor goes up in that same release, to the first release that can read it. » His choice 10 of 2026-12-07: a short list on his riders desk, « this rider never carries for this supplier », that Séra refuses — never a phone-number match. Build only: nothing merges or deploys before his word on the batch report.

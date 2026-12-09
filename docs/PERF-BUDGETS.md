@@ -23,7 +23,7 @@ Every budget below is measured ON this profile. A screen that is beautiful on a 
 | Touch → feedback | **< 100 ms** |
 | Touch → result | **< 250 ms** |
 | Frozen scroll stretch | **never > 200 ms** |
-| Initial PWA payload (buyer surface) | **< 320 KB compressed** (300 KB 2026-07-10 → 320 KB founder-signed 2026-08-31, Amendment 1.1) |
+| Initial PWA payload (buyer surface) | **< 320 KB compressed** (300 KB 2026-07-10 → 320 KB founder-signed 2026-08-31, Amendment 1.1). It counts the site's own files a first visit downloads, the offline helper and what it saves at install included; the app icons are saved the first time a phone asks for them, not at install (founder, 2026-12-08). |
 | Offline queue durability | **every queued action survives app-kill AND device reboot** |
 | French long text | **never truncates meaning** (labels tested with real French strings) |
 

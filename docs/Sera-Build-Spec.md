@@ -119,6 +119,8 @@ Rider verifies **only objective, quickly observable** facts against the locked o
 
 **An order cancelled before the seal (founder, 2026-12-07):** when Shop+ tells Séra that an order no rider has sealed is cancelled, Séra refuses any pickup check typed for it afterwards. When that order is the only one its course carries, Séra also takes the course back, as « Reprendre » does, so the rider is free. Custody never began; the parcel stays with the supplier.
 
+**An order cancelled after the seal (founder, 2026-12-08):** when Shop+ tells Séra that an order is cancelled after a rider sealed its parcel, the rider may not hand that parcel over at the door: Séra refuses the hand-over for that order and asks no door payment for it, and the parcel goes back to the seller. The founder still gets the alarm. In this release it goes back the usual way: the rider records the buyer absent, then the founder's « Renvoyer au vendeur » sends it home. From the next release, « Renvoyer au vendeur » takes it directly.
+
 ### 6.3 Doorstep handoff — Option B (payment before custody)
 At delivery the rider displays identity, presents the sealed package; buyer inspects under the **category matrix** (Shop+ §6.2). For acceptance under Option B: buyer pays `amountDueAtDelivery` via **Mobile Money to the aggregator merchant collection (never a personal account)** → backend receives **authoritative provider confirmation** → **HandoffAuthorization** issued → rider hands over → **buyer enters `buyerDropCode` last** → evidence → **ValidationDecision**. **Break-glass (dead-zone) path:** an **authorized payment operator** verifies the transaction on an **authoritative provider interface**, records `providerTransactionReference`, backend validates order/amount/leg/status and issues a **signed, single-use `HandoffAuthorization`** bound to `{orderId, riderId, buyerRef, exactAmount, providerTransactionReference, expiresAt}`; `authorizationSource = break_glass` opens a **`breakGlassCaseId`** for **mandatory incident review**. **A rider handoff requires a validated, unconsumed authorization.** Screenshot/SMS/verbal/pending/unverified-reference can **never** set `provider_confirmed`.
 
@@ -156,13 +158,15 @@ A Shop+ Cercle campaign may fund part or all of a buyer's delivery fee. Rules: *
 - **SE5 Supplier pickup, verification & custody seal** — §6.1–6.2; two-party; single-use codes hashed; wrong package fails closed; **custody only after verification + seal**.
 - **SE6 Customer delivery, inspection & doorstep handoff** — §6.3–6.4; **Option-B payment-before-custody**; buyer inspects (category matrix); drop code last; **no self-declaration**; problem path equal.
 - **SE7 Failed delivery & return** — §6.5; structured reasons; two-key return; fault-attributed claims.
-- **SE8 Safety/SOS/incident** — SOS visible from every rider flow; ack within SLA; secure/quarantine custody; live drill before pilot.
+- **SE8 Safety/SOS/incident** — SOS visible from every rider flow; ack within SLA; secure/quarantine custody; live drill before pilot. **SOS places (founder, 2026-12-07):** an SOS sent without a rider's name takes one of 20 places, and at most 3 such alerts may be open at once from one internet address (an IPv6 address counts by its first 48 bits). The founder's « Fausse alerte » button on his SOS desk closes an open alert as a false alarm, which frees its place.
 - **SE9 Fleet/shift/payroll** — §7; **payroll separate from settlement**; delivery-fee and payroll ledgers separate; no rider-selling incentive; **fleet-release gates**.
 
 ---
 
 ## 9. Dispatch & ops information architecture
 **Prêt à assigner · Routes · Exceptions · Coursiers · Flotte · Sécurité · Paie**, plus **Vérification enlèvement** (pickup-verification exceptions), **Handoff break-glass** (operator verification + incident queue), **Fonds de protection** (solvency dashboard + claims by fault-class + custody-liability), **Éligibilité acheteur** (refusal ladder review).
+
+**The founder's rescue buttons (founder, 2026-12-07):** the four rescue buttons — unlock a locked code, fix a rider's next passage, send a parcel back to the seller, let a rider end his shift with a parcel — are on the founder's Boutik+ riders desk, which calls Séra's own doors with his key. Séra's three « locked » alarms (a pickup check, a buyer's code, a return to the seller) reach his Boutik+ alerts card. Nothing is removed from Séra's own dispatch console.
 
 ---
 

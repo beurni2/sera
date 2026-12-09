@@ -100,11 +100,13 @@ import {
   raiseUnnamed,
   opsView,
   sosKey,
+  SOS_ADRESSE_PREFIX,
   SOS_PREFIX,
   unnamedFromBody,
   type SosIncident,
   type SosStore,
 } from './sos-book.js';
+import { cleAppelant } from './limite.js';
 
 /**
  * LogisticsDO — SE-LIVE-1: THE one durable logistics authority.
@@ -243,6 +245,10 @@ const SNAP_FIN_DE_SERVICE = 'snap:fin-de-service:v1';
 /** How long a custody answer is trusted for the end-shift check without a
  *  fresh read: the check re-asks; this bounds the fallback only. */
 const CUSTODY_READ_TIMEOUT_MS = 4_000;
+/** The media door's time to start answering her voice note: Boutik+ gives the
+ *  same media read 30 s (supplier app `PHOTO_MS`). Until the first byte only,
+ *  so a long note is never cut. */
+const MEDIA_AUDIO_MS = 30_000;
 /**
  * Custody calls one board read may make, the wire revivals first, the
  * buyer's code-lock reads with what is left, then the fresh custodian reads
@@ -379,6 +385,18 @@ const RIDERCODE_PREFIX = 'ridercode:';
  * the mark; registration reads it.
  */
 const RETRAIT_PREFIX = 'rider-retire:v1:';
+/**
+ * An order the desk retired: one cold record per order, so the hot values
+ * every request loads and saves do not grow with every order ever retired.
+ * It holds the dedupe memory « Retirer » left behind (book, queue and lease
+ * entries naming the order's forgotten task and course — read by nothing once
+ * they are gone, so a re-sent command answers the same without them) and,
+ * for a whole order, the mark that it was retired. That mark is still written
+ * hot too, and read hot or cold; the next release stops the hot copy (§7.1).
+ * An older release never reads this prefix.
+ */
+const RETRAIT_COMMANDE_PREFIX = 'retrait:v1:';
+type RetraitCommande = { orderId: string; at: string; entier?: true } & Pick<CourseArchive, 'bookCommands' | 'queueCommandIds' | 'leases' | 'leaseVersions' | 'leaseCommands'>;
 /**
  * Founder choice 10 — « this rider never carries for this supplier »: one
  * record per rider, keyed by the supplier's bare reference (the readiness
@@ -562,7 +580,8 @@ interface AlerteVue {
   id: string;
   scenario:
     | 'ready_package_no_task' | 'impossible_custody' | 'evidence_not_validated_aging' | 'door_paid_then_refused' | 'door_paid_but_course_refused'
-    | 'message_not_delivered' | 'producer_actor_mismatch' | 'order_cancelled_after_seal';
+    | 'message_not_delivered' | 'producer_actor_mismatch' | 'order_cancelled_after_seal'
+    | 'pickup_check_locked' | 'drop_code_locked' | 'return_handover_locked';
   orderId: string;
   message?: string;
   packageId?: string;
@@ -633,6 +652,17 @@ function lireAlerte(raw: unknown): AlerteVue | null {
     if (p['fault_class'] !== 'unknown' && !FaultClassSchema.safeParse(p['fault_class']).success) return null;
     if (typeof p['fee_retained'] !== 'boolean' || !isIso(since)) return null;
     return { id: `door_paid_but_course_refused:${orderId}`, scenario: 'door_paid_but_course_refused', orderId, since };
+  }
+  // A lock custody set after five wrong tries (founder's card « Lock it, you
+  // unlock »): one row per lock, named by custody's instant, so a lock set
+  // again after his unlock is a new row and the one he closed stays closed.
+  // The count is checked to be whole, never kept: no code, no person.
+  const verrou = p['scenario'];
+  if (verrou === 'pickup_check_locked' || verrou === 'drop_code_locked' || verrou === 'return_handover_locked') {
+    const since = parsed.data.envelope.serverTime;
+    const refusals = p['refusals'];
+    if (!seules(['scenario', 'order_id', 'refusals']) || typeof refusals !== 'number' || !Number.isSafeInteger(refusals) || refusals < 1 || !isIso(since)) return null;
+    return { id: `${verrou}:${orderId}:${since}`, scenario: verrou, orderId, since };
   }
   // A door payment custody refused because it did not come from the payment
   // provider: the sender is read to check the alert is whole, never kept.
@@ -989,6 +1019,19 @@ export class LogisticsDO {
   private annulationsEnCours = new Set<string>();
   /** Records and pointers to store in the next persist batch (see COURSE_PREFIX). */
   private aEcrire: Record<string, unknown> = {};
+  /** The requests a door answered without changing any hot value (a stall or
+   *  return code that confirms nothing new): the save after the route skips
+   *  them as it skips SANS_SAUVEGARDE. Per request, never one flag on the
+   *  object, so a request answered meanwhile can never lend another its skip. */
+  private inchanges = new WeakSet<Request>();
+  /**
+   * The OPEN SOS incidents and the OPEN stored alerts, read once at load and
+   * kept by every write that changes one (the SOS store, the three alert
+   * writes). The founder's reads and the SOS limits then never rescan what
+   * was answered. Nothing new is stored: a reload rebuilds both from storage.
+   */
+  private sosOuverts = new Map<string, SosIncident>();
+  private alertesStockeesOuvertes = new Map<string, AlerteStockee>();
   /** The instant the 30-day sweep last set the alarm to (`CLE_REVEIL`, read at load). */
   private reveilBalayage: number | null = null;
   private queue!: ReadyQueue;
@@ -1171,9 +1214,7 @@ export class LogisticsDO {
   /** Every open alert: custody's stored ones not yet closed, and the ready
    *  parcels whose episode the founder has not closed — oldest first. */
   private async alertesOuvertes(): Promise<AlerteVue[]> {
-    const stored = [...(await this.state.storage.list<AlerteStockee>({ prefix: ALERTE_PREFIX })).values()]
-      .filter((a) => a.acknowledgedAt === undefined)
-      .map(vueAlerte);
+    const stored = [...this.alertesStockeesOuvertes.values()].map(vueAlerte);
     const pret = this.alertesPret(Date.now());
     const closes = new Set<string>();
     for (let k = 0; k < pret.length; k += 128) {
@@ -1330,6 +1371,12 @@ export class LogisticsDO {
       reschedules: this.reschedules,
     });
     this.reveilBalayage = (await this.state.storage.get<number>(CLE_REVEIL)) ?? null;
+    this.sosOuverts = new Map(
+      [...(await this.state.storage.list<SosIncident>({ prefix: SOS_PREFIX })).values()].filter((i) => i.state === 'open').map((i) => [i.commandId, i]),
+    );
+    this.alertesStockeesOuvertes = new Map(
+      [...(await this.state.storage.list<AlerteStockee>({ prefix: ALERTE_PREFIX })).entries()].filter(([, a]) => a.acknowledgedAt === undefined),
+    );
     this.loaded = true;
     // Records stored before the 30-day rule are reached without waiting for other alarm work.
     await this.armerBalayage();
@@ -1572,6 +1619,13 @@ export class LogisticsDO {
       // Nothing waits: a cancel with no task is rangerRefusee's to move.
       return tetes.size === 0 ? null : tetes;
     };
+    // A cancelled article's own waiting task while the rest of its bag still
+    // travels can never be given: it ends as « Reprendre » leaves a task, and
+    // the bag comes back to « à préparer » under its next article.
+    const surLaRoute = membres.some((id) => this.courseDe(id) !== undefined || (this.custodyFacts[id]?.custodian?.startsWith('courier:') ?? false));
+    if (annulee(orderId) && !membres.every(annulee) && !surLaRoute) {
+      for (const [taskId, q] of this.queue.snapshot().tasks) if (q.orderId === orderId && q.status === 'queued') this.queue.closeTakenBack(taskId);
+    }
     if (enAttente() === null) return;
     for (const id of membres) if ((await this.readCustodian(id, now)) === 'unknown') return;
     // A record already written answers 'known' without custody's word being kept.
@@ -1585,7 +1639,8 @@ export class LogisticsDO {
       enRoute.push([id, row]);
       delete this.custodyOutbox[id];
     }
-    for (const tete of tetes) this.archiverCourse({ orderId: tete }, now);
+    // One record for the bag, under its first article that holds a task: it takes every article's tasks.
+    this.archiverCourse({ orderId: membres.find((id) => tetes.has(id)) ?? [...tetes][0]! }, now);
     for (const [id, row] of enRoute) this.custodyOutbox[id] = { ...row, retire: true };
   }
 
@@ -1600,8 +1655,10 @@ export class LogisticsDO {
     const tete = closed.orderId;
     const colis = closed.assignmentId === undefined ? undefined : this.colisCourses[closed.assignmentId];
     const membres = [...new Set([tete, ...(colis?.orderIds ?? []), ...(this.colisDe[tete]?.orderIds ?? [])])];
-    const book = this.book.archiveOrder(tete);
-    const queue = this.queue.archiveOrder(tete);
+    // Every article's own tasks move with the bag — a cancelled article's ended task and its brief included — so the 30-day rule reaches them.
+    const parMembre = membres.map((id) => ({ book: this.book.archiveOrder(id), queue: this.queue.archiveOrder(id) }));
+    const book = { assignments: parMembre.flatMap((m) => m.book.assignments), commands: parMembre.flatMap((m) => m.book.commands) };
+    const queue = { tasks: parMembre.flatMap((m) => m.queue.tasks), commandIds: parMembre.flatMap((m) => m.queue.commandIds) };
     const taskIds = [...new Set([...queue.tasks.map(([taskId]) => taskId), ...book.assignments.flatMap((a) => [a.taskId, a.lease.taskId])])];
     const lease = archiveLeaseTasks(this.leaseState, taskIds);
     this.leaseState = lease.state;
@@ -1632,7 +1689,7 @@ export class LogisticsDO {
       colisCourses: prendre(this.colisCourses, assignmentIds),
       retours: prendre(this.retours, assignmentIds),
       retourDecide: prendre(this.retourDecide, assignmentIds),
-      reprogrammations: prendre(this.reprogrammations, Object.keys(this.reprogrammations).filter((id) => this.reprogrammations[id]!.orderId === tete)),
+      reprogrammations: prendre(this.reprogrammations, Object.keys(this.reprogrammations).filter((id) => membres.includes(this.reprogrammations[id]!.orderId))),
       ...this.prendreFaits(tete),
     };
     this.aEcrire[`${COURSE_PREFIX}${tete}`] = record;
@@ -1752,10 +1809,11 @@ export class LogisticsDO {
    * door may go on.
    *
    * `refuserSiCommencee` — the take-back's own question, asked after that
-   * one: has custody begun on any article? Then the parcel is the rider's and
-   * the course stays his (`custody_begun`, naming those articles).
+   * one: has custody begun on any article (or on those named, still on their
+   * road)? Then the parcel is the rider's and the course stays his
+   * (`custody_begun`, naming those articles).
    */
-  private async refusSiVerifieNonScelle(orderIds: readonly string[], refuserSiCommencee = false): Promise<Response | null> {
+  private async refusSiVerifieNonScelle(orderIds: readonly string[], refuserSiCommencee: boolean | readonly string[] = false): Promise<Response | null> {
     const muet = (): Response => Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
     if (this.env.CUSTODY === undefined || (this.env.SERA_PRODUCE_SECRET ?? '') === '') return muet();
     const verifies: string[] = [];
@@ -1764,7 +1822,7 @@ export class LogisticsDO {
       const lu = await this.controleDe(orderId);
       if (lu === 'muet') return muet();
       if (lu.verifie && !lu.commencee) verifies.push(orderId);
-      if (refuserSiCommencee && lu.commencee) commencees.push(orderId);
+      if (lu.commencee && (refuserSiCommencee === true || (Array.isArray(refuserSiCommencee) && refuserSiCommencee.includes(orderId)))) commencees.push(orderId);
     }
     if (verifies.length > 0) {
       return Response.json({ ok: false, reason: 'pickup_verified_not_sealed', orderIds: verifies }, { status: 409 });
@@ -1846,7 +1904,10 @@ export class LogisticsDO {
     const id = `order_cancelled_after_seal:${orderId}`;
     const key = `${ALERTE_PREFIX}${id}`;
     if ((this.aEcrire[key] ?? (await this.state.storage.get<AlerteStockee>(key))) !== undefined) return;
-    this.aEcrire[key] = { id, scenario: 'order_cancelled_after_seal', orderId, since: now, recuAt: now } satisfies AlerteStockee;
+    const ligne = { id, scenario: 'order_cancelled_after_seal', orderId, since: now, recuAt: now } satisfies AlerteStockee;
+    this.aEcrire[key] = ligne;
+    // A refused save reloads the book, and the list with it.
+    this.alertesStockeesOuvertes.set(key, ligne);
   }
 
   /**
@@ -2084,6 +2145,27 @@ export class LogisticsDO {
         .map((orderId) => this.readCustodian(orderId, now)),
     );
     return results.every((r) => r === 'known');
+  }
+
+  /** The parcels the ledger places with a rider that no course of his names —
+   *  the manifest's own course-less rows, read for every rider custody names.
+   *  The founder's desks list courses, so without this he never saw them.
+   *  Derived, nothing stored. */
+  private colisSansCourse(): { orderId: string; riderId: string; packageId: string | null; asOf: string }[] {
+    const prefixe = courierActor('');
+    const riders = new Set(
+      Object.values(this.custodyFacts)
+        .map((f) => f.custodian)
+        .filter((c): c is string => c?.startsWith(prefixe) === true)
+        .map((c) => c.slice(prefixe.length)),
+    );
+    return [...riders]
+      .flatMap((riderId) =>
+        this.manifestCourses(riderId)
+          .filter((r) => r.assignmentId === `sans-course-${r.orderId}`)
+          .map((r) => ({ orderId: r.orderId, riderId, packageId: this.custodyFacts[r.orderId]!.packageId, asOf: this.custodyFacts[r.orderId]!.asOf })),
+      )
+      .sort((a, b) => (a.orderId < b.orderId ? -1 : a.orderId > b.orderId ? 1 : 0));
   }
 
   private manifestFor(riderId: string): RiderManifestView {
@@ -2527,7 +2609,8 @@ export class LogisticsDO {
     // sweep moves nothing (the sweep door saves itself when it moves
     // something). Each skips the save while no record waits in the cold
     // writes; one that waits is stored by this request, as by any other.
-    const sansSauvegarde = SANS_SAUVEGARDE.has(new URL(request.url).pathname) && Object.keys(this.aEcrire).length === 0;
+    const sansSauvegarde =
+      (SANS_SAUVEGARDE.has(new URL(request.url).pathname) || this.inchanges.has(request)) && Object.keys(this.aEcrire).length === 0;
     if (request.method !== 'GET' && !sansSauvegarde) {
       try {
         await this.persist();
@@ -2689,6 +2772,23 @@ export class LogisticsDO {
        * its road moves here. Custody silent: nothing is written, Shop+ sends
        * the same fact again.
        */
+      /**
+       * A cancel for an order no live course carries, which custody has a
+       * file for (an older « Retirer » left sealed parcels in a rider's hands
+       * with no course naming them): custody's own word is read once, as the
+       * course branch reads it. Sealed → the founder's line; silent → nothing
+       * stored, Shop+ sends the same fact again. A course or a record that
+       * appeared while custody answered sends the retry down its own branch.
+       */
+      // A file exists once custody answered for the order, or once its open landed.
+      const dossierCustody = this.custodyFacts[orderId] !== undefined || (this.custodyOutbox[orderId]?.phase ?? 'open') !== 'open';
+      if (status === 'cancelled' && course === undefined && dossierCustody) {
+        const lu = await this.controleDe(orderId);
+        if (lu === 'muet' || this.courseDe(orderId) !== undefined) return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+        const fermeeEntreTemps = await this.archiveDe(orderId);
+        if (fermeeEntreTemps !== undefined) return dansLeDossier(fermeeEntreTemps);
+        if (lu.commencee) await this.annuleeApresScelle(orderId, now);
+      }
       if (course !== undefined && colisCourse === undefined) {
         if (this.reprisesEnCours.has(course.assignmentId)) return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
         this.reprisesEnCours.add(course.assignmentId);
@@ -2831,11 +2931,13 @@ export class LogisticsDO {
       // Additive, and only when there is something to say: a board with no
       // locked code and every word fresh keeps the exact form other apps'
       // walks already copy. Never kept by the browser: it carries her place.
+      const sansCourse = this.colisSansCourse();
       return Response.json(
         {
           ok: true,
           board: {
             ...this.board(),
+            ...(sansCourse.length > 0 ? { colisSansCourse: sansCourse } : {}),
             ...(codesBloques.length > 0 ? { codesBloques } : {}),
             ...(verrousBloques.length > 0 ? { verrousBloques } : {}),
             ...(codesBloquesPartiel ? { codesBloquesPartiel } : {}),
@@ -3296,14 +3398,22 @@ export class LogisticsDO {
      * that answers for a human who has not looked.
      */
     if (request.method === 'GET' && pathname === '/ops/sos') {
-      const incidents = await sosBoard(this.sosStore);
+      // The open incidents by default — what the founder's console shows; the
+      // whole book behind `?tout=1`, for the drill's answer times.
+      const incidents = await sosBoard(this.sosStore, new URL(request.url).searchParams.get('tout') === '1');
       return Response.json({
         ok: true,
         // Open first and never aged out — SE7.1, « persistent signal until ack ».
         incidents: incidents.map((i) => ({ ...opsView(i), ackSeconds: ackSeconds(i) })),
       });
     }
-    if (request.method === 'POST' && pathname === '/ops/sos/ack') {
+    /**
+     * « Fausse alerte » — the founder closes an open alert as a false alarm.
+     * It is his ack (same key, body and answers as `/ops/sos/ack`), marked
+     * `fausseAlerte`; a no-name alert's place at its address is freed, as an
+     * ack frees it. Any open incident may be marked.
+     */
+    if (request.method === 'POST' && (pathname === '/ops/sos/ack' || pathname === '/ops/sos/fausse-alerte')) {
       const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
       if (body === null || !isStr(body['command_id']) || !isStr(body['by'])) return malformed();
       const outcome = await sosAcknowledge(
@@ -3311,6 +3421,7 @@ export class LogisticsDO {
         (body['command_id'] as string).trim(),
         (body['by'] as string).trim(),
         now,
+        pathname === '/ops/sos/fausse-alerte',
       );
       // An ack for an incident nobody raised is refused, never invented: the
       // ack asserts that a human is responding to a REAL alert.
@@ -3911,11 +4022,26 @@ export class LogisticsDO {
         }
         aRetirer = [demande];
       }
-      // The take-back's rule, on its scope: an order on an accepted course is not cleared while its goods sit checked and unsealed.
-      for (const orderId of aRetirer) {
-        const course = this.courseDe(orderId);
-        if (course === undefined || course.status !== 'acknowledged') continue;
-        const refus = await this.refusSiVerifieNonScelle(this.ordresDeCourse(course));
+      /**
+       * The take-back's rules on its scope, custody's word read fresh, never
+       * this book's guess: an accepted course is not cleared while its goods
+       * sit checked and unsealed, and a parcel a courier took stays on its
+       * course, with its road home. Each article is read once; then a paid
+       * order is refused; then the course is marked as « Reprendre » marks it
+       * — custody hears it is not accepted, so no check or seal lands — and
+       * each article is read once more under the mark, which is the word the
+       * act follows. Unmarked once it is done.
+       */
+      const courses = [...new Map(aRetirer
+        .map((orderId) => this.courseDe(orderId))
+        .filter((course): course is AssignmentRecord => course?.status === 'acknowledged')
+        .map((course) => [course.assignmentId, course] as const)).values()];
+      if (courses.some((course) => this.reprisesEnCours.has(course.assignmentId))) {
+        return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+      }
+      const lus = courses.flatMap((course) => this.ordresDeCourse(course));
+      if (lus.length > 0) {
+        const refus = await this.refusSiVerifieNonScelle(lus);
         if (refus !== null) return refus;
       }
       // A paid order leaves only once its road has ended; nothing is written before this answer.
@@ -3927,91 +4053,116 @@ export class LogisticsDO {
       if (payees.length > 0) {
         return Response.json({ ok: false, reason: 'commande_payee_en_cours', orderIds: payees }, { status: 409 });
       }
-      // The take-back's rule on its scope: a parcel custody says a courier took stays on its course,
-      // with its road home — custody's word read fresh, never this book's guess; nothing is written before.
       const surLaRoute = aRetirer.filter((orderId) => this.courseDe(orderId)?.status === 'acknowledged' && routeOuverte(orderId));
-      if (surLaRoute.length > 0) {
-        const refus = await this.refusSiVerifieNonScelle(surLaRoute, true);
-        if (refus !== null) return refus;
+      // Another act marked one of these courses while custody answered: its mark is its own, ask again.
+      if (courses.some((course) => this.reprisesEnCours.has(course.assignmentId))) {
+        return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
       }
-      const removed = { tasks: 0, assignments: 0, leases: 0, briefs: 0, ramassage: 0, codesVerification: 0, custodyOutbox: 0, funding: 0, readiness: 0 };
-      let quelqueChose = false;
-      for (const orderId of aRetirer) {
-        const hasTask = this.queue.snapshot().tasks.some(([, queued]) => queued.orderId === orderId);
-        const hasAssignment = this.book.snapshot().assignments.some(([, record]) => record.orderId === orderId);
-        const hasFunding = this.fundingFacts[orderId] !== undefined;
-        const hasReadiness = this.readinessFacts[orderId] !== undefined;
-        // A row kept only to carry a fresh code to custody is not on the board.
-        const hasOutbox = this.custodyOutbox[orderId] !== undefined && this.custodyOutbox[orderId]!.retire !== true;
-        if (!hasTask && !hasAssignment && !hasFunding && !hasReadiness && !hasOutbox) continue;
-        quelqueChose = true;
-        // Book + queue + lease + witness move together — the orchestrator owns
-        // that trio, never this route reaching behind a core's back.
-        const swept = await this.dispatch.forgetOrder(orderId);
-        // MANIFESTE-1 — the same law as the take-back: the ledger's fresh word
-        // keeps a carried package on its rider's manifest after the board forgot
-        // the course (« BOARD YES, CUSTODY NO »).
-        await this.readCustodian(orderId, now);
-        // One current custodian: a courier's word stays with the forgotten order; any other word would only keep it hot.
-        if (this.custodyFacts[orderId]?.custodian?.startsWith('courier:') !== true) delete this.custodyFacts[orderId];
-        for (const taskId of swept.taskIds) {
-          if (this.briefs[taskId] === undefined) continue;
-          delete this.briefs[taskId];
-          removed.briefs += 1;
+      for (const course of courses) this.reprisesEnCours.add(course.assignmentId);
+      try {
+        if (lus.length > 0) {
+          const refus = await this.refusSiVerifieNonScelle(lus, surLaRoute);
+          if (refus !== null) return refus;
         }
-        for (const assignment of swept.assignments) {
-          if (this.ramassage[assignment.assignmentId] !== undefined) {
-            delete this.ramassage[assignment.assignmentId];
-            removed.ramassage += 1;
-          }
-          if (this.codesVerification[assignment.assignmentId] !== undefined) {
-            delete this.codesVerification[assignment.assignmentId];
-            removed.codesVerification += 1;
-          }
-          // Before its articles are forgotten: the replacement covers every
-          // order the course carried. A course that had already ended was
-          // replaced by its own ending, under that ending's command id; a
-          // second fresh code under the same id is refused by custody for ever.
-          if (ACTIVE_ASSIGNMENT_STATUSES.includes(assignment.status)) this.desarmer(assignment);
-          delete this.colisCourses[assignment.assignmentId];
-        }
-        if (hasFunding) delete this.fundingFacts[orderId];
-        if (hasReadiness) delete this.readinessFacts[orderId];
-        removed.tasks += swept.taskIds.length;
-        removed.assignments += swept.assignments.length;
-        removed.leases += swept.leasesReleased;
-        removed.custodyOutbox += hasOutbox ? 1 : 0;
-        removed.funding += hasFunding ? 1 : 0;
-        removed.readiness += hasReadiness ? 1 : 0;
-      }
-      // Only once every course is swept and its code replaced: a row custody
-      // never opened, or one already at rest, leaves now; a row whose fresh
-      // code is still on its way stays, marked, until custody holds it.
-      let enRoute = false;
-      for (const orderId of aRetirer) {
-        const row = this.custodyOutbox[orderId];
-        if (row === undefined || row.retire === true) continue;
-        if (row.phase === 'arm') {
-          this.custodyOutbox[orderId] = { ...row, retire: true };
-          enRoute = true;
-        } else {
-          delete this.custodyOutbox[orderId];
-        }
-      }
-      if (enRoute) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
-      if (articleSeul) {
-        // Its package-mates still name it: the membership stays, and the
-        // marker says it no longer travels.
-        if (quelqueChose) this.retires[demande] = true;
-      } else {
+        const removed = { tasks: 0, assignments: 0, leases: 0, briefs: 0, ramassage: 0, codesVerification: 0, custodyOutbox: 0, funding: 0, readiness: 0 };
+        let quelqueChose = false;
         for (const orderId of aRetirer) {
-          delete this.colisDe[orderId];
-          delete this.retires[orderId];
-          if (quelqueChose) this.retiresEntiers[orderId] = true;
+          const hasTask = this.queue.snapshot().tasks.some(([, queued]) => queued.orderId === orderId);
+          const hasAssignment = this.book.snapshot().assignments.some(([, record]) => record.orderId === orderId);
+          const hasFunding = this.fundingFacts[orderId] !== undefined;
+          const hasReadiness = this.readinessFacts[orderId] !== undefined;
+          // A row kept only to carry a fresh code to custody is not on the board.
+          const hasOutbox = this.custodyOutbox[orderId] !== undefined && this.custodyOutbox[orderId]!.retire !== true;
+          if (!hasTask && !hasAssignment && !hasFunding && !hasReadiness && !hasOutbox) continue;
+          quelqueChose = true;
+          // Read before the purge forgets the tasks: the ids that admitted them.
+          const admis = this.queue.snapshot().tasks.filter(([, q]) => q.orderId === orderId).map(([, q]) => q.admittedByCommandId);
+          // Book + queue + lease + witness move together — the orchestrator owns
+          // that trio, never this route reaching behind a core's back.
+          const swept = await this.dispatch.forgetOrder(orderId);
+          // What the purge left in the hot dedupe memory moves to the order's
+          // cold record (a second « Retirer » of a re-posted order adds to it).
+          const bail = archiveLeaseTasks(this.leaseState, swept.taskIds);
+          this.leaseState = bail.state;
+          const cleRetrait = `${RETRAIT_COMMANDE_PREFIX}${orderId}`;
+          const dejaRetire = (this.aEcrire[cleRetrait] as RetraitCommande | undefined) ?? (await this.state.storage.get<RetraitCommande>(cleRetrait));
+          this.aEcrire[cleRetrait] = {
+            orderId,
+            at: now,
+            ...(!articleSeul || dejaRetire?.entier === true ? { entier: true as const } : {}),
+            bookCommands: [...(dejaRetire?.bookCommands ?? []), ...this.book.prendreCommandes(swept.assignments.map((a) => a.assignmentId))],
+            queueCommandIds: [...(dejaRetire?.queueCommandIds ?? []), ...this.queue.prendreCommandes(admis)],
+            leases: [...(dejaRetire?.leases ?? []), ...bail.leases],
+            leaseVersions: { ...(dejaRetire?.leaseVersions ?? {}), ...bail.versions },
+            leaseCommands: [...(dejaRetire?.leaseCommands ?? []), ...bail.commands],
+          } satisfies RetraitCommande;
+          // MANIFESTE-1 — the same law as the take-back: the ledger's fresh word
+          // keeps a carried package on its rider's manifest after the board forgot
+          // the course (« BOARD YES, CUSTODY NO »).
+          await this.readCustodian(orderId, now);
+          // One current custodian: a courier's word stays with the forgotten order; any other word would only keep it hot.
+          if (this.custodyFacts[orderId]?.custodian?.startsWith('courier:') !== true) delete this.custodyFacts[orderId];
+          for (const taskId of swept.taskIds) {
+            if (this.briefs[taskId] === undefined) continue;
+            delete this.briefs[taskId];
+            removed.briefs += 1;
+          }
+          for (const assignment of swept.assignments) {
+            if (this.ramassage[assignment.assignmentId] !== undefined) {
+              delete this.ramassage[assignment.assignmentId];
+              removed.ramassage += 1;
+            }
+            if (this.codesVerification[assignment.assignmentId] !== undefined) {
+              delete this.codesVerification[assignment.assignmentId];
+              removed.codesVerification += 1;
+            }
+            // Before its articles are forgotten: the replacement covers every
+            // order the course carried. A course that had already ended was
+            // replaced by its own ending, under that ending's command id; a
+            // second fresh code under the same id is refused by custody for ever.
+            if (ACTIVE_ASSIGNMENT_STATUSES.includes(assignment.status)) this.desarmer(assignment);
+            delete this.colisCourses[assignment.assignmentId];
+          }
+          if (hasFunding) delete this.fundingFacts[orderId];
+          if (hasReadiness) delete this.readinessFacts[orderId];
+          removed.tasks += swept.taskIds.length;
+          removed.assignments += swept.assignments.length;
+          removed.leases += swept.leasesReleased;
+          removed.custodyOutbox += hasOutbox ? 1 : 0;
+          removed.funding += hasFunding ? 1 : 0;
+          removed.readiness += hasReadiness ? 1 : 0;
         }
+        // Only once every course is swept and its code replaced: a row custody
+        // never opened, or one already at rest, leaves now; a row whose fresh
+        // code is still on its way stays, marked, until custody holds it.
+        let enRoute = false;
+        for (const orderId of aRetirer) {
+          const row = this.custodyOutbox[orderId];
+          if (row === undefined || row.retire === true) continue;
+          if (row.phase === 'arm') {
+            this.custodyOutbox[orderId] = { ...row, retire: true };
+            enRoute = true;
+          } else {
+            delete this.custodyOutbox[orderId];
+          }
+        }
+        if (enRoute) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+        if (articleSeul) {
+          // Its package-mates still name it: the membership stays, and the
+          // marker says it no longer travels.
+          if (quelqueChose) this.retires[demande] = true;
+        } else {
+          for (const orderId of aRetirer) {
+            delete this.colisDe[orderId];
+            delete this.retires[orderId];
+            if (quelqueChose) this.retiresEntiers[orderId] = true;
+          }
+        }
+        if (!quelqueChose) return Response.json({ ok: true, status: 'inconnu' });
+        return Response.json({ ok: true, status: 'retire', removed });
+      } finally {
+        for (const course of courses) this.reprisesEnCours.delete(course.assignmentId);
       }
-      if (!quelqueChose) return Response.json({ ok: true, status: 'inconnu' });
-      return Response.json({ ok: true, status: 'retire', removed });
     }
     /**
      * ═══ SE-LIVE-2c — THE FOUNDER COMPOSES THE DELIVERY TASK ═══
@@ -4331,11 +4482,12 @@ export class LogisticsDO {
        * code — the founder's sequence). First-wins: a supplier re-typing the
        * same code re-hears « confirmé » but the instant never moves.
        */
-      if (verdict === 'confirme' && active !== undefined) {
-        const rec = this.ramassage[active.assignmentId];
-        if (rec !== undefined && rec.confirmeAt === undefined) {
-          this.ramassage[active.assignmentId] = { ...rec, confirmeAt: now };
-        }
+      const rec = active === undefined ? undefined : this.ramassage[active.assignmentId];
+      if (verdict === 'confirme' && active !== undefined && rec !== undefined && rec.confirmeAt === undefined) {
+        this.ramassage[active.assignmentId] = { ...rec, confirmeAt: now };
+      } else {
+        // A wrong code, no course, or a code typed again: nothing to save.
+        this.inchanges.add(request);
       }
       return Response.json(reponse);
     }
@@ -4369,6 +4521,7 @@ export class LogisticsDO {
           if (tour === undefined || !(await timingSafeEqual(donne, normaliseCodeRamassage(row.codeRetour)))) continue;
           const rejeu = { ok: true as const, verdict: 'confirme' as const, orderIds: tour.orderIds };
           if (!ReturnCheckAnswerV1Schema.safeParse(rejeu).success) throw formeRefusee();
+          this.inchanges.add(request);
           return Response.json(rejeu);
         }
       }
@@ -4390,6 +4543,8 @@ export class LogisticsDO {
         const tour = { commandId: (body['command_id'] as string).trim(), orderIds: retour.orderIds ?? [retour.orderId] };
         this.retours[active.assignmentId] = { ...retour, confirmeAt: now, confirmations: [...(retour.confirmations ?? []), tour] };
         await this.state.storage.put(SNAP_RETOURS, this.retours);
+      } else {
+        this.inchanges.add(request);
       }
       return Response.json(reponse);
     }
@@ -4428,6 +4583,7 @@ export class LogisticsDO {
         return Response.json({ ok: true, duplicate: true, alerte: { ...vueAlerte(stored), acknowledgedAt: stored.acknowledgedAt, acknowledgedBy: stored.acknowledgedBy } });
       }
       await this.state.storage.put(`${ALERTE_PREFIX}${id}`, { ...stored, acknowledgedAt: now, acknowledgedBy: by } satisfies AlerteStockee);
+      this.alertesStockeesOuvertes.delete(`${ALERTE_PREFIX}${id}`);
       return Response.json({ ok: true, duplicate: false, alerte: { ...vueAlerte(stored), acknowledgedAt: now, acknowledgedBy: by } });
     }
 
@@ -4487,6 +4643,11 @@ export class LogisticsDO {
       const course = this.courseDe(orderId.trim());
       const fournisseur = this.readinessFacts[orderId.trim()]?.supplierRef;
       const exclu = fournisseur !== undefined && Object.hasOwn(await this.exclusionsDe(record.riderId), fournisseur);
+      // Founder choice 4: an order Shop+ cancelled after the seal is never
+      // handed over and no door payment is asked; custody refuses both by
+      // this name. Only on a live course: a closed one's drop is answered from
+      // custody's record (his re-typed code after a lost answer), never refused.
+      const annulee = course !== undefined && this.fundingFacts[orderId.trim()]?.status === 'cancelled';
       return Response.json({
         ok: true,
         riderId: record.riderId,
@@ -4498,6 +4659,8 @@ export class LogisticsDO {
         // name. Said only when true: absent is « not on the list », as an
         // older logistics answers and as custody's stand-ins answer.
         ...(exclu ? { fournisseurExclu: true } : {}),
+        // Said only when true, as above: an older logistics sends nothing.
+        ...(annulee ? { commandeAnnulee: true } : {}),
       });
     }
 
@@ -4547,7 +4710,9 @@ export class LogisticsDO {
       const key = `${ALERTE_PREFIX}${alerte.id}`;
       const deja = await this.state.storage.get<AlerteStockee>(key);
       if (deja !== undefined && deja.detail === alerte.detail) return Response.json({ ok: true, duplicate: true });
-      await this.state.storage.put(key, { ...alerte, recuAt: now } satisfies AlerteStockee);
+      const ligne = { ...alerte, recuAt: now } satisfies AlerteStockee;
+      await this.state.storage.put(key, ligne);
+      this.alertesStockeesOuvertes.set(key, ligne);
       return Response.json({ ok: true, duplicate: false });
     }
 
@@ -4608,6 +4773,8 @@ export class LogisticsDO {
       if (active === undefined) {
         if ((await this.archiveDe(orderId)) !== undefined) return Response.json({ ok: true, status: 'aucune_course' });
         if (this.retiresEntiers[orderId] === true || this.retires[orderId] === true) return Response.json({ ok: true, status: 'aucune_course' });
+        const retrait = (this.aEcrire[`${RETRAIT_COMMANDE_PREFIX}${orderId}`] as RetraitCommande | undefined) ?? (await this.state.storage.get<RetraitCommande>(`${RETRAIT_COMMANDE_PREFIX}${orderId}`));
+        if (retrait?.entier === true) return Response.json({ ok: true, status: 'aucune_course' });
         return Response.json({ ok: false, reason: 'aucune_course' }, { status: 409 });
       }
       const ouvert = this.retours[active.assignmentId];
@@ -5073,13 +5240,21 @@ export class LogisticsDO {
        * article of the course, once; every article still held needs one.
        * An article already declared lost on this course is not asked again,
        * and a retry that still names it is not refused and not relayed twice.
+       * An article this course already settled (delivered, back home, never
+       * taken) is not open: naming it is refused by its name here, before
+       * custody is asked anything — custody's word for it could be older
+       * than the book's (a restored file), and must never turn it lost.
        */
       const articles = this.ordresDeCourse(active);
       const reglement = this.colisCourses[active.assignmentId]?.reglement ?? {};
-      const ouverts = articles.filter((id) => reglement[id] !== 'perdue');
+      const ouverts = articles.filter((id) => reglement[id] === undefined);
       const nommes = [...montantDe.keys()];
-      if (montantDe.size !== montants.length || nommes.length === 0 || !nommes.every((id) => ouverts.includes(id) || reglement[id] === 'perdue')) {
+      if (montantDe.size !== montants.length || nommes.length === 0 || !nommes.every((id) => articles.includes(id))) {
         return Response.json({ ok: false, reason: 'montants_incomplets' }, { status: 400 });
+      }
+      const regles = nommes.filter((id) => reglement[id] !== undefined && reglement[id] !== 'perdue');
+      if (regles.length > 0) {
+        return Response.json({ ok: false, reason: 'pas_chez_le_livreur', ...(articles.length > 1 ? { orderIds: regles } : {}) }, { status: 409 });
       }
       if (custody === undefined || key === '') return Response.json({ ok: false, reason: 'custody_non_relie' }, { status: 503 });
       const tenus: string[] = [];
@@ -5331,7 +5506,8 @@ export class LogisticsDO {
     if (request.method === 'POST' && pathname === '/sos/inconnu') {
       const incident = unnamedFromBody(await request.json().catch(() => null), now);
       if (incident === null) return malformed();
-      const outcome = await raiseUnnamed(this.sosStore, incident);
+      // The caller as Cloudflare names it, IPv6 by its /48 (`limite.ts`).
+      const outcome = await raiseUnnamed(this.sosStore, incident, cleAppelant(request, 3));
       if (!outcome.ok) return Response.json(outcome, { status: 429 });
       return Response.json({ ok: true, duplicate: outcome.duplicate });
     }
@@ -5371,8 +5547,11 @@ export class LogisticsDO {
        * expiring). Nothing in the request names the note: it is the brief of
        * HIS course while that course is accepted. Every other case — no
        * course, offered or pending offline, no note, the course ended, the
-       * media door refusing — is the one uniform 404, so his code learns
-       * nothing about any other course. Never cached: it is her voice.
+       * media door not holding it — is the one uniform 404, so his code learns
+       * nothing about any other course. A media door that cannot be reached,
+       * fails, or has not started answering within 30 s is 502
+       * media_indisponible: it says nothing about any course either.
+       * Never cached: it is her voice.
        */
       if (request.method === 'GET' && pathname === '/rider/repere-audio') {
         const absent = Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
@@ -5383,15 +5562,29 @@ export class LogisticsDO {
         const ref = course?.status === 'acknowledged' ? this.briefs[course.taskId]?.repereAudioRef : undefined;
         const media = this.env.MEDIA_AUDIO;
         if (ref === undefined || !isMediaRef(ref) || media === undefined) return absent;
+        // A media door that is down, silent or failing is not « no note »: the
+        // phone says « écoute impossible » either way, but the ops log and the
+        // status tell the two apart.
+        const indisponible = Response.json({ ok: false, reason: 'media_indisponible' }, { status: 502 });
         const range = request.headers.get('Range');
+        // Aborted past the bound, and the bound cleared at the answer's first
+        // byte, so a long note is never cut (AbortSignal.timeout would cut it).
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), MEDIA_AUDIO_MS);
         let answer: Response;
         try {
-          answer = await media.fetch(new Request(`https://media/${ref}`, { method: 'GET', headers: range === null ? {} : { Range: range } }));
+          answer = await media.fetch(new Request(`https://media/${ref}`, { method: 'GET', headers: range === null ? {} : { Range: range }, signal: ctl.signal }));
         } catch (e) {
           journalService().warn('media_read_failed', { error: nomErreur(e) });
-          return absent;
+          return indisponible;
+        } finally {
+          clearTimeout(timer);
         }
-        if (answer.status !== 200 && answer.status !== 206 && answer.status !== 416) return absent;
+        if (answer.status === 404) return absent;
+        if (answer.status !== 200 && answer.status !== 206 && answer.status !== 416) {
+          journalService().warn('media_read_failed', { status: answer.status });
+          return indisponible;
+        }
         const headers = new Headers({ 'Cache-Control': 'private, no-store' });
         for (const name of ['Content-Type', 'Content-Range', 'Accept-Ranges']) {
           const value = answer.headers.get(name);
@@ -5577,10 +5770,23 @@ export class LogisticsDO {
       get: (key) => this.state.storage.get<SosIncident>(key),
       put: async (key, value) => {
         await this.state.storage.put(key, value);
+        if (value.state === 'open') this.sosOuverts.set(value.commandId, value);
+        else this.sosOuverts.delete(value.commandId);
       },
       list: async () => {
         const rows = await this.state.storage.list<SosIncident>({ prefix: SOS_PREFIX });
         return [...rows.values()];
+      },
+      listOpen: async () => [...this.sosOuverts.values()],
+      adresses: {
+        get: (key) => this.state.storage.get<readonly string[]>(key),
+        put: async (key, ids) => {
+          await this.state.storage.put(key, ids);
+        },
+        delete: async (key) => {
+          await this.state.storage.delete(key);
+        },
+        list: async () => new Map((await this.state.storage.list<readonly string[]>({ prefix: SOS_ADRESSE_PREFIX })).entries()),
       },
     };
   }

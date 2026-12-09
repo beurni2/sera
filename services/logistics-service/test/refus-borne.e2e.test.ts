@@ -485,7 +485,7 @@ describe('a refused order leaves the hot facts, on the real Worker', () => {
     await jusqua(() => sortie(dir, O) === undefined, 'the fresh code never reached custody');
   }, 60_000);
 
-  it('R6 — « Retirer » on an order a courier took while it was asking keeps that courier\'s word, from custody itself', async () => {
+  it('R6 — « Retirer » on an order whose rider reaches the stall while it is asking: his check and his seal are refused under its mark, it ends, and custody never places the parcel with him', async () => {
     // The rider on shift, the order funded and ready as of t1, composed,
     // assigned and accepted, the supplier confirmed the code the rider said,
     // custody's chain open, his session carrying the pickup and seal codes,
@@ -494,30 +494,38 @@ describe('a refused order leaves the hot facts, on the real Worker', () => {
     const { vraie, mf, dir, f } = await reveille('refus-r6-course');
     expect(empreinte(f), 'the rows as the base release wrote them').toBe('ff7ffd7b2eab91204410cfef8ee2768cc3407db9a87f31dd8f795e2fd0d01c87');
     const d = portes(mf);
-    const { code, t2 } = f.answers as { code: string; t2: string };
+    const { code } = f.answers as { code: string };
     const RIDER = 'rider-retire-course';
     const O = 'ord-retire-course';
     expect(f.answers['ramassage'], 'the supplier confirmed the code the rider said').toEqual({ ok: true, verdict: 'confirme' });
     const a = f.answers['course'] as Json;
     expect(f.answers['annulation'], 'the cancel that release stored').toEqual({ ok: true, orderId: O, applied: true });
 
-    // « Retirer » asks custody twice before it forgets the course; the second answer, given before the stall, arrives late.
+    // « Retirer » asks custody twice before it forgets the course; the second answer, read under its mark, arrives late.
     let lus = 0;
     const tenue = vraie.retenirReponse((path, search) => path === '/produce/custodian' && search.includes(O) && (lus += 1) === 2);
     const retrait = d.ops('/ops/order/retirer', { command_id: 'r-course', orderId: O });
-    await tenue.arrivee();
-    // Meanwhile the rider checks the goods at the stall and seals them: custody now places the parcel with him.
-    expect((await custodyRider(vraie.custody, '/rider/verification', code, { orderId: O, command_id: 'rc-v', presentedPickupCode: a['codeVerification'], checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-rc' })).status).toBe(200);
-    expect((await custodyRider(vraie.custody, '/rider/custody/begin', code, { orderId: O, command_id: 'rc-b', custodySealId: a['codeScelle'], sealPhotoRefs: [] })).status).toBe(200);
-    tenue.lacher();
-    expect((await retrait).json).toMatchObject({ ok: true, status: 'retire' });
-    expect(lu<Record<string, Json>>(dir, 'snap:custody-facts:v1')?.[O], 'custody\'s word: the courier holds it').toMatchObject({ custodian: `courier:${RIDER}` });
+    let fini: Awaited<typeof retrait> | undefined;
+    try {
+      await tenue.arrivee();
+      // Meanwhile the rider checks the goods at the stall and tries to seal them: under the mark the course is not his.
+      const controle = await custodyRider(vraie.custody, '/rider/verification', code, { orderId: O, command_id: 'rc-v', presentedPickupCode: a['codeVerification'], checkResults: ALL_PASS, dwellSec: 150, evidenceBundleId: 'ev-rc' });
+      expect(controle, 'the stall check under the mark').toEqual({ status: 403, json: { ok: false, reason: 'rider_not_assigned' } });
+      const scelle = await custodyRider(vraie.custody, '/rider/custody/begin', code, { orderId: O, command_id: 'rc-b', custodySealId: a['codeScelle'], sealPhotoRefs: [] });
+      expect(scelle, 'the seal under the mark').toEqual({ status: 403, json: { ok: false, reason: 'rider_not_assigned' } });
+    } finally {
+      // The held answer is let go and « Retirer » awaited whatever happened above: nothing is left in flight when the Workers go.
+      tenue.lacher();
+      fini = await retrait;
+    }
+    expect(fini.json).toMatchObject({ ok: true, status: 'retire' });
 
-    // Shop+ sends its cancel again once nothing else is on its way: the courier's word keeps the order hot, with no record.
+    // Custody's own ledger, asked: no check accepted, no seal, never with him.
+    const registre = await vraie.custody.dispatchFetch(`http://custody/ops/custodian?orderId=${O}`, { headers: { Authorization: `Bearer ${CUSTODY_OPS}` } });
+    const mot = (await registre.json()) as Json;
+    expect(mot, 'custody\'s word: nobody checked it and no courier took it').toMatchObject({ ok: true, pickupVerifiedBy: null, custodyBegun: false });
+    expect(mot['currentCustodian'], 'custody never places the parcel with him').not.toBe(`courier:${RIDER}`);
+    expect(lu<Record<string, Json>>(dir, 'snap:custody-facts:v1')?.[O]?.['custodian'], 'nor does logistics').not.toBe(`courier:${RIDER}`);
     await jusqua(() => sortie(dir, O) === undefined, 'the row carrying the fresh code never left');
-    expect(await d.intake('/intake/funding', finance(O, 'cancelled', t2))).toEqual({ status: 200, json: { ok: true, orderId: O, applied: true } });
-    expect.soft(chaudes(dir).funding[O], 'the cancel stays hot').toMatchObject({ status: 'cancelled', asOf: t2 });
-    expect.soft(lu(dir, `course:v1:${O}`), 'no record while a courier holds it').toBeUndefined();
-    expect(lu<Record<string, Json>>(dir, 'snap:custody-facts:v1')?.[O]).toMatchObject({ custodian: `courier:${RIDER}` });
   }, 60_000);
 });

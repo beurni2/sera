@@ -13,6 +13,14 @@ const appDir = join(import.meta.dirname, '..');
 const app = readFileSync(join(appDir, 'App.tsx'), 'utf8');
 const kit = readFileSync(join(appDir, 'src/ui/faso-act-code.tsx'), 'utf8');
 
+/** Where an anchor stands in the text it slices — asserted present, so no slice
+ *  can go empty or run to the end of the file when the app's text moves. */
+function ancre(dans: string, texte: string, depuis?: number): number {
+  const i = depuis === undefined ? dans.indexOf(texte) : dans.indexOf(texte, depuis);
+  expect(i, `anchor missing: ${texte}`).toBeGreaterThan(-1);
+  return i;
+}
+
 describe('the sign-in gate', () => {
   it('shows the door only on a WIRED build, and only until a session exists', () => {
     expect(app).toMatch(/WIRED && signInState\.kind !== 'signed_in' \?/);
@@ -45,9 +53,9 @@ describe('the sign-in gate', () => {
     //
     // The SOS is mounted after the scroll surface closes, so it is outside the
     // gate entirely: the sign-in branch cannot remove it.
-    const gateAt = app.indexOf("WIRED && signInState.kind !== 'signed_in'");
-    const sosAt = app.indexOf('<SosButton');
-    const scrollClosesAt = app.indexOf('</ScrollView>');
+    const gateAt = ancre(app, "WIRED && signInState.kind !== 'signed_in'");
+    const sosAt = ancre(app, '<SosButton');
+    const scrollClosesAt = ancre(app, '</ScrollView>');
     expect(gateAt).toBeGreaterThan(-1);
     expect(sosAt).toBeGreaterThan(scrollClosesAt);
     expect(sosAt).toBeGreaterThan(gateAt);
@@ -56,8 +64,8 @@ describe('the sign-in gate', () => {
   it('the door gets the honest offline banner, not a bespoke error', () => {
     // Offline is a designed state everywhere in this app, including here —
     // the banner is mounted above the content area, so the gate inherits it.
-    const bannerAt = app.indexOf('<FasoOfflineBanner');
-    const gateAt = app.indexOf("WIRED && signInState.kind !== 'signed_in'");
+    const bannerAt = ancre(app, '<FasoOfflineBanner');
+    const gateAt = ancre(app, "WIRED && signInState.kind !== 'signed_in'");
     expect(bannerAt).toBeGreaterThan(-1);
     expect(bannerAt).toBeLessThan(gateAt);
   });
@@ -67,7 +75,7 @@ describe('the rider code stays in memory', () => {
   it('App.tsx never persists the session or the code', () => {
     // The code lives in `signInState` (React state) for the session. The
     // outbox and the document store are for evidence, never for a credential.
-    const signInBlock = app.slice(app.indexOf('const [signInState'), app.indexOf('const sessionPort') + 400);
+    const signInBlock = app.slice(ancre(app, 'const [signInState'), ancre(app, 'const sessionPort') + 400);
     expect(signInBlock).not.toMatch(/appendEvidence|appendSosRaise|outboxStore/);
     // And nothing anywhere in the app writes a session/code to the outbox.
     expect(app).not.toMatch(/append\w*\([^)]*signInState/);
@@ -94,7 +102,7 @@ describe('⚠ a WIRED build shows only what a server said (blocker A3)', () => {
     // The wired arm renders the session's OWN assignment…
     expect(app).toMatch(/signInState\.session\.assignment/);
     // …and the demo tree is now the third arm, reachable only when !WIRED.
-    const wiredArm = app.slice(app.indexOf(') : WIRED ? ('), app.indexOf(') : (\n          <>'));
+    const wiredArm = app.slice(ancre(app, ') : WIRED ? ('), ancre(app, ') : (\n          <>'));
     expect(wiredArm).not.toMatch(/world\.courses/);
     expect(wiredArm).not.toMatch(/SEAL_ID/);
     expect(wiredArm).not.toMatch(/DROP_CODE_LEN/);
@@ -147,8 +155,8 @@ describe('⚠ a WIRED build shows only what a server said (blocker A3)', () => {
     // COLIS-FOURNISSEUR-1: the call site now ends where the one-gesture
     // fan-out names its held predicate — every article gets this same payload
     // (PICKUP-REFUS: `tenuVerification`, which reads the answers too).
-    const verifyStart = app.indexOf('custodyActs.verifyPickup');
-    const verifyEnd = app.indexOf('tenuVerification(', verifyStart);
+    const verifyStart = ancre(app, 'custodyActs.verifyPickup');
+    const verifyEnd = ancre(app, 'tenuVerification(', verifyStart);
     expect(verifyEnd, 'the verify call site ends at its held predicate').toBeGreaterThan(verifyStart);
     const verifySite = app.slice(verifyStart, verifyEnd);
     const keyExpr = (/attemptFor\(\s*`verify\|([^`]*)`/.exec(app) ?? [])[1];
@@ -176,7 +184,7 @@ describe('⚠ a WIRED build shows only what a server said (blocker A3)', () => {
     // Measured in exactly ONE place — `attemptFor`, where the attempt is
     // created — and read from the frozen attempt everywhere else.
     expect(app.match(/Date\.now\(\) - dwellStart\.current/g)).toHaveLength(1);
-    const sendSite = app.slice(app.indexOf('custodyActs.verifyPickup'), app.indexOf('const sendSeal'));
+    const sendSite = app.slice(ancre(app, 'custodyActs.verifyPickup'), ancre(app, 'const sendSeal'));
     expect(sendSite, 'dwell recomputed at send time').not.toMatch(/Date\.now\(\)/);
   });
 
@@ -258,7 +266,8 @@ describe('⚠ the SOS does not promise what no server receives (blocker A2)', ()
      * The invariant under both: **the words follow the DELIVERY FACT, never
      * the build flag and never the gesture.**
      */
-    const sheet = app.slice(app.indexOf('<SosSheet'), app.indexOf('escalated: t('));
+    // The raised arm ends where the escalated one begins (`escalated: WIRED`, gated like `raised`).
+    const sheet = app.slice(ancre(app, '<SosSheet'), ancre(app, 'escalated: WIRED'));
     // Three distinct states, and « reçu » is reachable only from 'reached'.
     expect(sheet).toMatch(/sosDelivered === 'reached'\s*\?\s*t\('sos\.reached'\)/);
     expect(sheet).toMatch(/sosDelivered === 'owed'/);
@@ -276,8 +285,8 @@ describe('⚠ the SOS does not promise what no server receives (blocker A2)', ()
     // constant flip and a wired build would say « on alerte le responsable »
     // while ESCALATION_TRANSPORT has no channel — blocker A2's false safety
     // promise, re-armed. It follows the same delivery fact as `raised`.
-    const sheet = app.slice(app.indexOf('<SosSheet'), app.indexOf('previewAck:'));
-    const escalated = sheet.slice(sheet.indexOf('escalated: WIRED'), sheet.indexOf('transportPending'));
+    const sheet = app.slice(ancre(app, '<SosSheet'), ancre(app, 'previewAck:'));
+    const escalated = sheet.slice(ancre(sheet, 'escalated: WIRED'), ancre(sheet, 'transportPending'));
     expect(escalated.length, 'the escalated arm was found').toBeGreaterThan(50);
     expect(escalated).toMatch(/sosDelivered === 'reached'/);
     expect(escalated, 'a flat wired promise').not.toMatch(/^\s*escalated: t\('sos\.escalated'\)/m);
@@ -287,7 +296,7 @@ describe('⚠ the SOS does not promise what no server receives (blocker A2)', ()
     // While `capturing` is true BOTH the photo button and the send are
     // disabled. An unsettled launchCameraAsync left the rider with a screen
     // they could not use and no way out.
-    const body = app.slice(app.indexOf('const takePhoto = useCallback'), app.indexOf('const attempts = useRef'));
+    const body = app.slice(ancre(app, 'const takePhoto = useCallback'), ancre(app, 'const attempts = useRef'));
     expect(body).toMatch(/CAPTURE_DEADLINE_MS/);
     expect(body).toMatch(/setCapturing\(false\)/);
     expect(app).toMatch(/const CAPTURE_DEADLINE_MS = \d[\d_]*;/);
@@ -304,7 +313,7 @@ describe('⚠ the SOS does not promise what no server receives (blocker A2)', ()
     // was a reconnect effect whose deps `fireSos` changes NONE of. A rider in
     // danger, online and signed in, held the disc — and the raise sat on the
     // handset until the device happened to bounce offline→online.
-    const fire = app.slice(app.indexOf('const fireSos = useCallback'), app.indexOf('const sosHoldStart'));
+    const fire = app.slice(ancre(app, 'const fireSos = useCallback'), ancre(app, 'const sosHoldStart'));
     expect(fire).toMatch(/appendSosRaise/);
     expect(fire, 'the raise must leave the phone now').toMatch(/drainOnReconnect\(outboxStore, reconnectSender\)/);
     expect(fire).toMatch(/setSosDelivered/);
@@ -313,7 +322,7 @@ describe('⚠ the SOS does not promise what no server receives (blocker A2)', ()
   it('but the gesture itself is untouched — SOS still reaches every screen', () => {
     // Building Plan l.88. Changing the WORDS must never remove the disc.
     expect(app.match(/<SosButton /g)).toHaveLength(1);
-    expect(app.indexOf('<SosButton')).toBeGreaterThan(app.indexOf('</ScrollView>'));
+    expect(ancre(app, '<SosButton')).toBeGreaterThan(ancre(app, '</ScrollView>'));
   });
 });
 
@@ -359,7 +368,7 @@ describe('⚠ a rider reads places and words, never enums or UUIDs (A10)', () =>
     // whole-file scan here would fail on correct code and teach us to weaken
     // the rule. The ban is on RENDERING an id or an enum, so the slice is the
     // wired render arm alone.
-    const wiredArm = app.slice(app.indexOf(') : WIRED ? ('), app.indexOf('R1 « Service »'));
+    const wiredArm = app.slice(ancre(app, ') : WIRED ? ('), ancre(app, 'R1 « Service »'));
     expect(wiredArm.length).toBeGreaterThan(500); // the slice anchors still exist
     expect(wiredArm, 'a raw id printed on screen').not.toMatch(
       /\{liveAssignment\.(orderId|taskId)\}/,
@@ -431,7 +440,7 @@ describe('⚠ the ports are CALLED, not merely present (blockers A1 + A2, round 
      * So the deps are pinned to the values the effect READS. Add a value and
      * forget the array, or trim the array, and this fails.
      */
-    const sealEffect = app.slice(app.indexOf('const scelleAuto ='), app.indexOf('const sealPourRemise'));
+    const sealEffect = app.slice(ancre(app, 'const scelleAuto ='), ancre(app, 'const sealPourRemise'));
     expect(sealEffect, 'the auto-seal effect block').toContain('sendSeal(scelle);');
     expect(sealEffect, 'every value the effect reads must be a dependency')
       .toContain('}, [WIRED, scelleAuto, liveAssignment, sendSeal]);');
@@ -457,7 +466,7 @@ describe('⚠ the ports are CALLED, not merely present (blockers A1 + A2, round 
     // keep(outcome.ref)` — camera opens, bytes upload, bucket returns a ref,
     // and the send stays disabled for ever. The keep() call is the whole
     // bridge between the port and the payload.
-    const takePhotoBody = app.slice(app.indexOf('const takePhoto = useCallback'), app.indexOf('const attempts = useRef'));
+    const takePhotoBody = app.slice(ancre(app, 'const takePhoto = useCallback'), ancre(app, 'const attempts = useRef'));
     // RIDER-DELIVERY-SCREEN evolved the keep to the FULL artifact — ref plus
     // the measured hash and the bucket's own mimeType — same bridge, richer.
     expect(takePhotoBody).toMatch(/if \(outcome\.ok\) keep\(\{ ref: outcome\.ref, sha256: outcome\.sha256, mimeType: outcome\.mimeType \}\)/);
@@ -528,7 +537,7 @@ describe('⚠ the ports are CALLED, not merely present (blockers A1 + A2, round 
     expect(app, '…and is fired by the arrival, not a tap').toMatch(/sendDeliveryEvidence\(\);/);
     expect(app, '…once, and never over a held bundle').toMatch(/!evidenceIsHeld\(evidencePhase\)\s*$/m);
     // Same dep-array law as the seal: a stale array is a dead primary action.
-    const preuveEffect = app.slice(app.indexOf('const preuveAuto ='), app.indexOf('const sendDrop'));
+    const preuveEffect = app.slice(ancre(app, 'const preuveAuto ='), ancre(app, 'const sendDrop'));
     expect(preuveEffect, 'every value the effect reads must be a dependency')
       .toContain('}, [WIRED, preuveAuto, sendDeliveryEvidence]);');
     expect(app, 'a retry the rider can tap at the door').toMatch(/label=\{t\('delivery\.preuve_reessayer'\)\}/);
@@ -553,7 +562,7 @@ describe('⚠ the ports are CALLED, not merely present (blockers A1 + A2, round 
   it('⚠ the phone remembers only what the LEDGER said', () => {
     // Writing a stage the server never confirmed would put a rider on a seal
     // screen for goods nobody accepted.
-    const remember = app.slice(app.indexOf('const stage: ActStage | null'), app.indexOf('}).catch(() => setPersistFailed(true));'));
+    const remember = app.slice(ancre(app, 'const stage: ActStage | null'), ancre(app, "garderEtape('etape', () => rememberAct(actMemoryStore, { orderId, assignmentId, stage }));"));
     expect(remember).toMatch(/holdsPackage\(sealPhase\)/);
     expect(remember).toMatch(/maySeal\(verifyPhase\)/);
     expect(remember, 'a stage written from a mere send').not.toMatch(
@@ -562,9 +571,16 @@ describe('⚠ the ports are CALLED, not merely present (blockers A1 + A2, round 
   });
 
   it('⚠ and it never writes a secret to the phone', () => {
-    const remember = app.slice(app.indexOf('void rememberAct('), app.indexOf('}).catch(() => setPersistFailed(true));'));
-    for (const secret of ['pickupCode', 'sealId', 'riderCode', 'signInState.code']) {
-      expect(remember, `${secret} must never be persisted`).not.toContain(secret);
+    // Every save of the course's stage on the phone goes through `garderEtape(`,
+    // one call per line: each one is scanned, and none is left outside it.
+    const appels = app.split('garderEtape(').slice(1).map((reste) => reste.slice(0, reste.indexOf('\n')));
+    const sauvegardes = appels.filter((appel) => /remember(Act|DerniereCourse)\(/.test(appel));
+    expect(sauvegardes.length, 'the stage saves were found').toBeGreaterThan(0);
+    expect(sauvegardes.length, 'no save of the stage outside garderEtape').toBe((app.match(/remember(Act|DerniereCourse)\(/g) ?? []).length);
+    for (const appel of appels) {
+      for (const secret of ['pickupCode', 'sealId', 'riderCode', 'signInState.code']) {
+        expect(appel, `${secret} must never be persisted`).not.toContain(secret);
+      }
     }
   });
 });

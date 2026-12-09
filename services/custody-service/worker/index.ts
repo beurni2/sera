@@ -219,6 +219,15 @@ const PICKUP_ACTS: ReadonlySet<string> = new Set(['POST /verification', 'POST /c
  * with that act; anyone else gets the same 403 there, with nothing written.
  */
 const CLOSING_ACTS: ReadonlySet<string> = new Set(['POST /delivery/drop', 'POST /return/handover']);
+/**
+ * Founder choice 4: an order Shop+ cancelled after the seal is never handed
+ * to the buyer and no door payment is asked for it. Logistics says so on its
+ * course answer (`commandeAnnulee`, only when true, only on a live course);
+ * these two acts are refused by that name here, before the object, so
+ * nothing is written. A logistics one release behind does not say: today's
+ * behaviour stays. The return acts stay open: the parcel goes home.
+ */
+const REFUSES_SI_ANNULEE: ReadonlySet<string> = new Set(['POST /delivery/drop', 'POST /door/inspection']);
 /** Set by this router alone, on a request it builds with fresh headers, so
  *  no caller can send it or strip it. */
 const COURSE_NOT_ACCEPTED = 'X-Rider-Course-Not-Accepted';
@@ -653,6 +662,9 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
         if (!acceptee) {
           if (!CLOSING_ACTS.has(acte)) return Response.json({ ok: false, reason: 'rider_not_assigned' }, { status: 403 });
           horsCourse = true;
+        }
+        if (acceptee && answer['commandeAnnulee'] === true && REFUSES_SI_ANNULEE.has(acte)) {
+          return Response.json({ ok: false, reason: 'order_cancelled' }, { status: 409 });
         }
       }
     } else if (produceShopPath || producePath) {

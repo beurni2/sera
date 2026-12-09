@@ -94,6 +94,25 @@ describe('the proposal shows the area; her place and voice come with « Accepter
     s.unmount();
   });
 
+  it('the Android player drops to its idle end on a failed load: the same honest line, the retry, and the course goes on', async () => {
+    // The native player loads the note itself, so no walk can see the door's answer: the 502 when the
+    // voice store is slow or down is proven on the real Worker (logistics-service/test/repere-audio-delai.e2e.test.ts).
+    // What the phone sees is the player's own end, and on Android a failed load ends idle.
+    __modeChargement('idle');
+    const s = await signedIn([avecPin(freshCourse())]);
+    await s.press('Accepter la course');
+    await s.press('Écouter le repère');
+    expect(s.texts().length, 'the tree survived the failed load').toBeGreaterThan(0);
+    expect(s.shows('La note ne se lit pas. Vérifiez le réseau et réessayez.'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.canPress('Écouter le repère'), 'the retry is offered').toBe(true);
+    expect(s.canPress('Oui'), 'the pickup check-up is still his next step').toBe(true);
+
+    __modeChargement(null);
+    await s.press('Écouter le repère');
+    expect(s.shows('Pause'), 'once the store answers, the retry plays').toBe(true);
+    s.unmount();
+  });
+
   it('a note playing on course A stops when the next poll brings course B offered — no voice over a proposal', async () => {
     const state = freshCourse();
     let course = 'as-A';

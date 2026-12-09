@@ -387,6 +387,34 @@ export default function App() {
   const [connectivity, setConnectivity] = useState<Connectivity>('online');
   const [backlog, setBacklog] = useState(0);
   const [persistFailed, setPersistFailed] = useState(false);
+  /**
+   * The course's stage on this phone's own disk, kept apart from the outbox's
+   * notice: only a save of that stage that lands takes the warning away —
+   * never the network coming back, the outbox emptying or a session read.
+   * A failed save waits here, per store, for « Réessayer »; only the latest
+   * save of a store speaks for it, so an older one never overwrites a newer.
+   */
+  const [etapeNonGardee, setEtapeNonGardee] = useState(false);
+  const etapesARefaire = useRef(new Map<'etape' | 'course', () => Promise<void>>());
+  const essaisEtape = useRef({ etape: 0, course: 0 });
+  const garderEtape = useCallback((quoi: 'etape' | 'course', sauver: () => Promise<void>) => {
+    const n = (essaisEtape.current[quoi] += 1);
+    void sauver().then(
+      () => {
+        if (essaisEtape.current[quoi] !== n) return;
+        etapesARefaire.current.delete(quoi);
+        setEtapeNonGardee(etapesARefaire.current.size > 0);
+      },
+      () => {
+        if (essaisEtape.current[quoi] !== n) return;
+        etapesARefaire.current.set(quoi, sauver);
+        setEtapeNonGardee(true);
+      },
+    );
+  }, []);
+  const refaireEtapes = useCallback(() => {
+    for (const [quoi, sauver] of [...etapesARefaire.current]) garderEtape(quoi, sauver);
+  }, [garderEtape]);
   const offline = connectivity === 'offline';
   const [stack, setStack] = useState<Screen[]>([START]);
   const [shift, setShift] = useState<ShiftView>('off');
@@ -1174,15 +1202,16 @@ export default function App() {
       };
       derniereCourse.current = course;
       if (riderIdSession !== null) {
-        void rememberDerniereCourse(derniereCourseStore, { orderId: course.orderId, riderId: riderIdSession, tenue: course.tenue, finie: course.finie })
-          .catch(() => setPersistFailed(true));
+        const riderId = riderIdSession;
+        garderEtape('course', () => rememberDerniereCourse(derniereCourseStore, { orderId: course.orderId, riderId, tenue: course.tenue, finie: course.finie }));
       }
-      if (!meme) setCourseQuittee(null);
+      // Another course in the same read: the one that left unfinished is still said, above the new one.
+      if (!meme) setCourseQuittee(avant !== null && avant.code === riderCode && !avant.finie ? (avant.tenue ? 'fermee' : 'reprise') : null);
       return;
     }
     derniereCourse.current = null;
     if (avant !== null && avant.code === riderCode && !avant.finie) setCourseQuittee(avant.tenue ? 'fermee' : 'reprise');
-  }, [riderCode, connecte, dwellOrderId, courseTenue, courseFinie, riderIdSession, derniereCourseStore]);
+  }, [riderCode, connecte, dwellOrderId, courseTenue, courseFinie, riderIdSession, derniereCourseStore, garderEtape]);
   const colisGardes = liveSession?.manifest.custodyCount ?? 0;
   const finDeServiceAutorisee = liveSession?.manifest.finDeServiceAutorisee === true;
   // After the reset above, so a course that arrives already confirmed keeps its flag.
@@ -1255,15 +1284,12 @@ export default function App() {
                     : null;
     if (stage === null) return;
     setRemembered(stage);
-    void rememberAct(actMemoryStore, {
-      // ORDER, COURSE AND STAGE ONLY. The pickup code, the seal id and the
-      // rider's own code are deliberately not here — a test scans the
-      // persisted bytes.
-      orderId: dwellOrderId,
-      assignmentId: dwellAssignmentId,
-      stage,
-    }).catch(() => setPersistFailed(true));
-  }, [dwellOrderId, dwellAssignmentId, phasesDeCetteCourse, verifyPhase, sealPhase, departPhase, arrivePhase, inspectionPhase, expirePhase, returnOpenPhase, actMemoryStore]);
+    const [orderId, assignmentId] = [dwellOrderId, dwellAssignmentId];
+    // ORDER, COURSE AND STAGE ONLY. The pickup code, the seal id and the
+    // rider's own code are deliberately not here — a test scans the
+    // persisted bytes.
+    garderEtape('etape', () => rememberAct(actMemoryStore, { orderId, assignmentId, stage }));
+  }, [dwellOrderId, dwellAssignmentId, phasesDeCetteCourse, verifyPhase, sealPhase, departPhase, arrivePhase, inspectionPhase, expirePhase, returnOpenPhase, actMemoryStore, garderEtape]);
 
   /**
    * « Préparer le retour » answered « she already paid »: custody heard her
@@ -1279,8 +1305,9 @@ export default function App() {
     setExpirePhase(returnOpenPhase);
     setReturnOpenPhase(ACT_IDLE);
     setRemembered('arrived');
-    void rememberAct(actMemoryStore, { orderId: dwellOrderId, assignmentId: dwellAssignmentId, stage: 'arrived' }).catch(() => setPersistFailed(true));
-  }, [returnOpenPhase, dwellOrderId, dwellAssignmentId, phasesDeCetteCourse, actMemoryStore]);
+    const [orderId, assignmentId] = [dwellOrderId, dwellAssignmentId];
+    garderEtape('etape', () => rememberAct(actMemoryStore, { orderId, assignmentId, stage: 'arrived' }));
+  }, [returnOpenPhase, dwellOrderId, dwellAssignmentId, phasesDeCetteCourse, actMemoryStore, garderEtape]);
 
   const runAct = useCallback(
     (set: (p: ActPhase) => void, act: () => Promise<CustodyAnswer>) => {
@@ -2483,6 +2510,22 @@ export default function App() {
    * nothing back to the queue — so the queue sentence goes.
    */
   const carteReprise = colisGardes === 0 && courseQuittee !== null;
+  // Said with no course on screen, and above a new course that took its place, until he closes it.
+  const carteQuittee =
+    courseQuittee === null ? null : (
+      <FasoCard>
+        <FasoBody>{t(courseQuittee === 'fermee' ? 'service.course_fermee' : 'service.course_reprise')}</FasoBody>
+        <FasoBody>{t('service.course_aide')}</FasoBody>
+        <FasoGhostButton
+          label={t('sos.close')}
+          onPress={() => {
+            setCourseQuittee(null);
+            // The phone keeps one course: with a new course live, that record is the new course's, and it stays.
+            if (dwellOrderId === null) void forgetDerniereCourse(derniereCourseStore).catch(() => setPersistFailed(true));
+          }}
+        />
+      </FasoCard>
+    );
   useEffect(() => {
     if (carteReprise && serviceAvis === 'course.repartie') setServiceAvis(null);
   }, [carteReprise, serviceAvis]);
@@ -3111,6 +3154,12 @@ export default function App() {
       {/* SERA-S4: a background-persist failure surfaces HERE (the CTO's banner
           surface) — honest « à réessayer », never a lost-in-silence write. */}
       {persistFailed && <FasoPendingNotice lines={[t('offline.persist_failed')]} />}
+      {etapeNonGardee && (
+        <>
+          <FasoPendingNotice lines={[t('offline.etape_non_gardee')]} />
+          <FasoSecondaryButton label={t('retry.retry_action')} onPress={refaireEtapes} />
+        </>
+      )}
       {IS_PREVIEW && (
         <View style={styles.previewBanner}>
           <Text style={styles.previewBannerText}>{t('preview.banner')}</Text>
@@ -3210,6 +3259,7 @@ export default function App() {
                   <FasoBody>{t(serviceAvis)}</FasoBody>
                 </FasoCard>
               ) : null}
+              {liveAssignment !== null ? carteQuittee : null}
               {liveSession !== null && !liveSession.certified ? (
                 /* Only Séra can certify — honest, with the person to ask. */
                 <FasoCard>
@@ -4172,19 +4222,9 @@ export default function App() {
                       <FasoBody>{t('service.colis_garde')}</FasoBody>
                       <FasoBody>{t('service.colis_garde_aide')}</FasoBody>
                     </FasoCard>
-                  ) : courseQuittee !== null ? (
-                    <FasoCard>
-                      <FasoBody>{t(courseQuittee === 'fermee' ? 'service.course_fermee' : 'service.course_reprise')}</FasoBody>
-                      <FasoBody>{t('service.course_aide')}</FasoBody>
-                      <FasoGhostButton
-                        label={t('sos.close')}
-                        onPress={() => {
-                          setCourseQuittee(null);
-                          void forgetDerniereCourse(derniereCourseStore).catch(() => setPersistFailed(true));
-                        }}
-                      />
-                    </FasoCard>
-                  ) : null}
+                  ) : (
+                    carteQuittee
+                  )}
                   {/* Honest empty state — encouraging, truthful, never a fake count. */}
                   <FasoEmptyState
                     Icon={IconColis}

@@ -221,7 +221,8 @@ describe('the ack is a human act, and only the founder’s', () => {
     await call(mf, 'POST', '/ops/sos/ack', opsAuth, { command_id: 'cmd-old', by: 'founder' });
     await raise(mf, code, { command_id: 'cmd-new', riderId: 'rider-issa' });
 
-    const board = (await call(mf, 'GET', '/ops/sos', opsAuth)).json['incidents'] as Json[];
+    // The whole book: an answered alert leaves the default read (sos-historique).
+    const board = (await call(mf, 'GET', '/ops/sos?tout=1', opsAuth)).json['incidents'] as Json[];
     expect(board).toHaveLength(2);
     // SE7.1 — persistent signal until ack: the unanswered one is first.
     expect(board[0]?.['commandId']).toBe('cmd-new');

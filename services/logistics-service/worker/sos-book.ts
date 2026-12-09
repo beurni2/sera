@@ -51,6 +51,16 @@
  *    refused by name (`complet`) and nothing is written. An acknowledged one
  *    counts toward neither. The phone id is kept for those two rules only and
  *    never leaves through the ops door (`opsView`).
+ * 7. **THREE PER ADDRESS, AND A FALSE ALARM FREES ITS PLACE.** Founder choice
+ *    (2026-12-08): the door needs no key, so one caller inventing phone ids
+ *    could fill the twenty places alone. One caller address (the one
+ *    Cloudflare names; IPv6 by its /48; every request with no address shares
+ *    one count) holds at most three OPEN alerts with no name. Its count lives
+ *    under its own key (`sos-adresse:v1:`), never `sos:`, so a release that
+ *    does not know it never lists it; it is removed once nothing is open
+ *    there. The founder may mark an open alert as a false alarm: it is closed
+ *    as answered, by him, marked `fausseAlerte`, and its place is freed, as
+ *    an answer frees it.
  *
  * ⚠ WHAT THIS STILL DOES NOT DO, stated so nobody reads it as more than it is:
  * it RECEIVES and it RECORDS. It does not ring a phone. Out-of-hours
@@ -95,6 +105,8 @@ export interface SosIncident {
   /** Set only by a human through the ops door. */
   readonly acknowledgedAt: string | null;
   readonly acknowledgedBy: string | null;
+  /** Present, and true, only on an alert the founder closed as a false alarm. */
+  readonly fausseAlerte?: true;
 }
 
 export type RaiseOutcome =
@@ -142,6 +154,8 @@ export function raiseFromBody(body: unknown, receivedAt: string): SosIncident | 
 
 /** Founder ruling (2026-11-30): at most twenty alerts with no name OPEN at once. */
 export const UNNAMED_OPEN_CEILING = 20;
+/** Founder choice (2026-12-08): at most three of them from one caller address. */
+export const UNNAMED_OPEN_PER_ADDRESS = 3;
 
 /** What a phone with no code sends. Parsed field by field with the rider
  *  door's bounds; the rider, shift and course it might claim are not read —
@@ -174,11 +188,24 @@ export function unnamedFromBody(body: unknown, receivedAt: string): SosIncident 
 export interface SosStore {
   get(key: string): Promise<SosIncident | undefined>;
   put(key: string, value: SosIncident): Promise<void>;
+  /** The whole book, answered or not. */
   list(): Promise<SosIncident[]>;
+  /** The OPEN incidents only. */
+  listOpen(): Promise<SosIncident[]>;
+  /** The open alerts with no name, counted per caller address. */
+  readonly adresses: {
+    get(key: string): Promise<readonly string[] | undefined>;
+    put(key: string, commandIds: readonly string[]): Promise<void>;
+    delete(key: string): Promise<void>;
+    list(): Promise<Map<string, readonly string[]>>;
+  };
 }
 
 export const SOS_PREFIX = 'sos:';
 export const sosKey = (commandId: string): string => `${SOS_PREFIX}${commandId}`;
+/** Not under `SOS_PREFIX`: a release that does not know it never lists it as an incident. */
+export const SOS_ADRESSE_PREFIX = 'sos-adresse:v1:';
+export const sosAdresseKey = (adresse: string): string => `${SOS_ADRESSE_PREFIX}${adresse}`;
 
 /**
  * Record a raise. FIRST-WINS on `command_id`: a repeat returns the incident
@@ -194,17 +221,34 @@ export async function raise(store: SosStore, incident: SosIncident): Promise<Rai
 }
 
 /**
- * Record a raise from a phone with no code, under the founder's two limits.
+ * Record a raise from a phone with no code, under the founder's three limits.
  * The order matters: a phone whose alert is already open is told it arrived
- * even when the board is full, because it has.
+ * even when the board is full, because it has; then three per address; then
+ * twenty in all. `adresse` is the caller's key (`limite.ts`). An id kept at
+ * the address whose alert is no longer open never counts.
  */
-export async function raiseUnnamed(store: SosStore, incident: SosIncident): Promise<UnnamedRaiseOutcome> {
+export async function raiseUnnamed(store: SosStore, incident: SosIncident, adresse: string): Promise<UnnamedRaiseOutcome> {
   if ((await store.get(sosKey(incident.commandId))) !== undefined) return { ok: true, duplicate: true };
-  const open = (await store.list()).filter((i) => i.unnamed === true && i.state === 'open');
+  const open = (await store.listOpen()).filter((i) => i.unnamed === true);
   if (open.some((i) => i.phoneId === incident.phoneId)) return { ok: true, duplicate: true };
+  const cle = sosAdresseKey(adresse);
+  const ici = ((await store.adresses.get(cle)) ?? []).filter((id) => open.some((i) => i.commandId === id));
+  if (ici.length >= UNNAMED_OPEN_PER_ADDRESS) return { ok: false, reason: 'complet' };
   if (open.length >= UNNAMED_OPEN_CEILING) return { ok: false, reason: 'complet' };
   await store.put(sosKey(incident.commandId), incident);
+  await store.adresses.put(cle, [...ici, incident.commandId]);
   return { ok: true, duplicate: false };
+}
+
+/** The alert is no longer open: its place at its address is free, and an
+ *  address with nothing open keeps no count. */
+async function liberer(store: SosStore, commandId: string): Promise<void> {
+  for (const [cle, ids] of await store.adresses.list()) {
+    if (!ids.includes(commandId)) continue;
+    const reste = ids.filter((id) => id !== commandId);
+    if (reste.length === 0) await store.adresses.delete(cle);
+    else await store.adresses.put(cle, reste);
+  }
 }
 
 /** An incident as the ops door shows it: everything but the phone's own id. */
@@ -224,6 +268,8 @@ export async function acknowledge(
   commandId: string,
   by: string,
   at: string,
+  /** The founder's « Fausse alerte »: the same close, marked. */
+  fausseAlerte = false,
 ): Promise<AckOutcome> {
   const existing = await store.get(sosKey(commandId));
   if (existing === undefined) return { ok: false, reason: 'unknown_incident' };
@@ -232,8 +278,15 @@ export async function acknowledge(
   // reads open alerts alone: an answered alert keeps who answered and when,
   // never the phone. Alerts answered before this rule lose it here too.
   const { phoneId: _oublie, ...sansTelephone } = existing;
-  const acked: SosIncident = { ...sansTelephone, state: 'acknowledged', acknowledgedAt: at, acknowledgedBy: by };
+  const acked: SosIncident = {
+    ...sansTelephone,
+    state: 'acknowledged',
+    acknowledgedAt: at,
+    acknowledgedBy: by,
+    ...(fausseAlerte ? { fausseAlerte: true as const } : {}),
+  };
   await store.put(sosKey(commandId), acked);
+  if (existing.unnamed === true) await liberer(store, commandId);
   for (const ancien of await store.list()) {
     if (ancien.state !== 'acknowledged' || ancien.phoneId === undefined) continue;
     const { phoneId: _aussi, ...reste } = ancien;
@@ -244,14 +297,16 @@ export async function acknowledge(
 
 /**
  * The board: OPEN incidents first (SE7.1 — persistent until ack), each list
- * ordered by the SERVER's clock, newest first. Acknowledged ones stay readable
- * below rather than vanishing: the drill has to be able to measure how long an
- * ack took.
+ * ordered by the SERVER's clock, newest first. By default it is the open ones
+ * alone — what the founder's console shows — so a read does not grow with
+ * every alert ever answered. On asking (`tout`), the acknowledged ones follow
+ * below: the drill has to be able to measure how long an ack took.
  */
-export async function board(store: SosStore): Promise<SosIncident[]> {
-  const all = await store.list();
+export async function board(store: SosStore, tout = false): Promise<SosIncident[]> {
   const byReceivedDesc = (a: SosIncident, b: SosIncident): number =>
     a.receivedAt < b.receivedAt ? 1 : a.receivedAt > b.receivedAt ? -1 : 0;
+  if (!tout) return [...(await store.listOpen())].sort(byReceivedDesc);
+  const all = await store.list();
   return [
     ...all.filter((i) => i.state === 'open').sort(byReceivedDesc),
     ...all.filter((i) => i.state === 'acknowledged').sort(byReceivedDesc),

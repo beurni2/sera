@@ -340,6 +340,24 @@ const ALERTES_PORTE_PAYEE: readonly (readonly [key: string, scenario: string])[]
 ];
 
 /**
+ * A lock custody set after five wrong tries (founder's card « Lock it, you
+ * unlock »): the founder is told on his alerts, as of a door payment refused.
+ * One row per kind of lock, armed in the commit's one put whenever the act
+ * leaves that lock holding and no row was armed yet for the lock's instant:
+ * the act that set it, or a later one that made it hold again (the founder's
+ * cancel of a check that had passed, over five refusals). The row carries the
+ * lock event of that instant. A lock over a step already done does not hold,
+ * so a stray check after it tells nothing. A row already sent is armed again
+ * by the next lock (after his unlock), as the impossible-custody row is; a
+ * row still waiting keeps the lock it carries.
+ */
+const ALERTES_VERROU: readonly (readonly [key: string, scenario: string, verrou: (spine: CustodySpine) => { locked: boolean; since: string | null }])[] = [
+  ['custody:alerte-verrou-controle-outbox:v1', 'pickup_check_locked', (spine) => spine.pickupCheckLock()],
+  ['custody:alerte-verrou-code-outbox:v1', 'drop_code_locked', (spine) => spine.dropCodeLock()],
+  ['custody:alerte-verrou-retour-outbox:v1', 'return_handover_locked', (spine) => spine.returnHandoverLock()],
+];
+
+/**
  * The proof's watch, written in the SAME put as an accepted evidence act and
  * closed in the same put as the validated decision. If no decision lands, the
  * alarm finds it open at `due` and raises the evidence alert.
@@ -786,6 +804,19 @@ export type CustodyCommand =
    */
   | {
       kind: 'void_pickup_verification';
+      command_id: string;
+      attribution: 'founder_attested';
+      at: string;
+    }
+  /**
+   * The founder sends home a parcel whose order Shop+ cancelled after the
+   * seal (founder choice 4, « Renvoyer au vendeur »). It opens the return
+   * with no refusal outcome and no fee: Séra decides no money here, Shop+'s
+   * cancel already did. READ by this release, written by none yet (§7.1:
+   * the reader ships one release before the writer).
+   */
+  | {
+      kind: 'cancelled_order_return';
       command_id: string;
       attribution: 'founder_attested';
       at: string;
@@ -1416,6 +1447,8 @@ export class CustodyDO {
         return spine.declareLost(cmd.amount, cmd.at);
       case 'void_pickup_verification':
         return spine.voidPickupVerification(cmd.at);
+      case 'cancelled_order_return':
+        return spine.openCancelledOrderReturn(cmd.at);
     }
   }
 
@@ -1519,6 +1552,7 @@ export class CustodyDO {
       ALERTE_GARDE_KEY,
       ALERTE_PREUVE_KEY,
       ...ALERTES_PORTE_PAYEE.map(([key]) => key),
+      ...ALERTES_VERROU.map(([key]) => key),
       ...LIVRES_SHOP.map(([message]) => alerteMessageKey(message)),
     ];
     const auRepos: string[] = [];
@@ -1648,6 +1682,7 @@ export class CustodyDO {
       await this.flushLogisticsWire(ALERTE_PREUVE_KEY, '/produce/alerte'),
     );
     for (const [key] of ALERTES_PORTE_PAYEE) alertes = Math.max(alertes, await this.flushLogisticsWire(key, '/produce/alerte'));
+    for (const [key] of ALERTES_VERROU) alertes = Math.max(alertes, await this.flushLogisticsWire(key, '/produce/alerte'));
     for (const [message] of LIVRES_SHOP) alertes = Math.max(alertes, await this.flushLogisticsWire(alerteMessageKey(message), '/produce/alerte'));
     const veille = await this.state.storage.get<VeillePreuve>(VEILLE_PREUVE_KEY);
     const detecteur = Math.min(
@@ -2455,6 +2490,16 @@ export class CustodyDO {
         armAlerte = true;
       }
     }
+    for (const [key, scenario, lu] of ALERTES_VERROU) {
+      const lock = this.spine === null ? null : lu(this.spine);
+      if (lock === null || !lock.locked) continue;
+      const verrou = this.spine!.allEvents().find((e) => e.name === 'reconciliation.alert.v1' && e.payload['scenario'] === scenario && e.envelope.serverTime === lock.since);
+      if (verrou === undefined) continue;
+      const stored = await this.state.storage.get<AlerteOutbox>(key);
+      if (stored !== undefined && (stored.status !== 'delivered' || stored.body.envelope.serverTime === lock.since)) continue;
+      puts[key] = { status: 'pending', attempts: 0, body: verrou } satisfies AlerteOutbox;
+      armAlerte = true;
+    }
     let armDrop = false;
     if (cmd.kind === 'confirm_drop') {
       const dropRows = await this.absentDropRows(next);
@@ -2546,21 +2591,18 @@ export class CustodyDO {
        * still replayed a bare « armed » — the exact false comfort `superseded`
        * was added to prevent, in the more common case.
        *
-       * Derived from the log, not guessed: `verifyPickup` consumes the pickup
-       * code BEFORE it judges anything, so any logged verification that did not
-       * come back `pickup_code_refused` — or `pickup_code_not_yet`, a check
-       * before the code was armed — consumed it.
+       * Derived from the log, not guessed: the pickup code is consumed only
+       * by a check that came back `accepted` or `refused` — the recorded
+       * custody facts, logged 200. Every other logged check (a wrong code, a
+       * code not armed yet, a check list out of policy, the strike that locks)
+       * is a 409 that consumed nothing.
        */
       if (cmd.secretKind === 'pickup_verification_code') {
         // Only a check AFTER this arm can have spent its code: once the
         // founder cancels a check, a new code is armed, and the old check
         // says nothing about it.
         const propre = this.log.findIndex((row) => row.cmd.kind === 'arm_secret' && row.cmd.command_id === cmd.command_id);
-        const consumed = this.log.slice(propre + 1).some(
-          (row) => row.cmd.kind === 'verify_pickup'
-            && row.outcome.body['reason'] !== 'pickup_code_refused'
-            && row.outcome.body['reason'] !== 'pickup_code_not_yet',
-        );
+        const consumed = this.log.slice(propre + 1).some((row) => row.cmd.kind === 'verify_pickup' && row.outcome.httpStatus === 200);
         if (consumed) body['spent'] = true;
       }
     }

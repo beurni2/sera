@@ -754,11 +754,13 @@ describe('an article the rider refused at the stall ends « never picked up », 
     const B = 'ord-cfin-cb';
     const { code, assignmentId, colis } = await confie(logistics, [A, B], 'rider-cfin-c', 'cc');
     const { drop } = await alEtal(custody, logistics, [A, B], [], code, 'cc');
-    await annule(logistics, A, colis);
-    expect(((await colisDuTableau(logistics, assignmentId))!['reglement'] as Json)[A], 'A is in the rider\'s hands').toBeUndefined();
-    await remise(hold, custody, code, B, drop, 'cc');
-    expect(await moi(logistics, code), 'A is still with him: the course stays').not.toBeNull();
+    // She takes A before Shop+'s cancellation of it reaches Séra (a cancel that
+    // lands first is refused at her door: commande-annulee-porte).
     await remise(hold, custody, code, A, drop, 'cc');
+    await annule(logistics, A, colis);
+    expect(((await colisDuTableau(logistics, assignmentId))!['reglement'] as Json)[A], 'A was handed over: never « never picked up »').toBe('livree');
+    expect(await moi(logistics, code), 'B is still with him: the course stays').not.toBeNull();
+    await remise(hold, custody, code, B, drop, 'cc');
     await attendre(() => moi(logistics, code), (a) => a === null, 'the package course never closed');
     expect((await ops(logistics, '/ops/flotte')).json['coursesCount']).toBe(2);
   }, LONG);
@@ -847,7 +849,7 @@ describe('an article the rider refused at the stall ends « never picked up », 
     expect(await moi(logistics, code), 'no rider holds a course named by it').toBeNull();
   }, LONG);
 
-  it('the way out of that: pay at the door, the first article cancelled before any rider took the package; « Retirer » on it from the console, and the other two come back as one bag to « à préparer », are composed again and go to a rider', async () => {
+  it('the way out of that: pay at the door, the first article cancelled before any rider took the package; the other two come back as one bag to « à préparer » by themselves, « Retirer » on it from the console changes nothing for them, and they are composed again and go to a rider', async () => {
     const { logistics } = both();
     const A = 'ord-cfin-ta';
     const B = 'ord-cfin-tb';
@@ -871,15 +873,16 @@ describe('an article the rider refused at the stall ends « never picked up », 
     expect((await acts.startShift(code)).ok).toBe(true);
     await annule(logistics, A, colis, DOOR);
 
-    // Stuck as the control above: the waiting course is not given, and the other two are not offered apart from it.
+    // As the control above, the waiting course is not given; its task ended with the cancel.
     expect(await ops(logistics, '/ops/assign', { command_id: 'ct-a0', taskId: composed.json['taskId'], riderId: RIDER }))
       .toEqual({ status: 409, json: { ok: false, stage: 'lease', reason: 'eligibility_not_attested' } });
-    const avant = ((await ops(logistics, '/ops/a-preparer')).json['attente'] as Json[]).map((l) => l['orderId']);
-    expect(avant.filter((o) => o === B || o === C), 'the other two wait under the cancelled first article').toEqual([]);
+    // The other two come back as one bag under B, before any « Retirer ».
+    const avant = (await ops(logistics, '/ops/a-preparer')).json['attente'] as Json[];
+    expect(avant.map((l) => [l['orderId'], l['colis']]), 'the other two come back as one line').toEqual([[B, { packageId: 'col-ct', orderIds: [B, C] }]]);
 
     expect(await desk(logistics).retirer(A)).toEqual({ kind: 'ok', value: 'retire' });
     const attente = (await ops(logistics, '/ops/a-preparer')).json['attente'] as Json[];
-    expect(attente.map((l) => [l['orderId'], l['colis']])).toEqual([[B, { packageId: 'col-ct', orderIds: [B, C] }]]);
+    expect(attente.map((l) => [l['orderId'], l['colis']]), '« Retirer » on A changes nothing for them').toEqual([[B, { packageId: 'col-ct', orderIds: [B, C] }]]);
 
     const recompose = await ops(logistics, '/ops/task', {
       command_id: 'ct-t2', orderId: B, location: LOC, window: WIN,

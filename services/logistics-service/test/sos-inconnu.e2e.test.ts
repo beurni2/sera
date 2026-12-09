@@ -81,9 +81,25 @@ interface Phone {
   readonly idFile: OutboxStore;
   readonly refus: Map<string, SosRefus>;
   readonly signedOut: string[];
+  /** The address Cloudflare names this phone by, when the case gives it one. */
+  readonly adresse?: string;
 }
-function phone(): Phone {
-  return { outbox: memStore(), idFile: memStore(), refus: new Map(), signedOut: [] };
+function phone(adresseIp?: string): Phone {
+  return { outbox: memStore(), idFile: memStore(), refus: new Map(), signedOut: [], ...(adresseIp === undefined ? {} : { adresse: adresseIp }) };
+}
+let adresses = 0;
+/** A phone's own address: the door counts three open alerts with no name per
+ *  address (sos-adresse.e2e.test.ts), so twenty phones are twenty addresses. */
+function adresse(): string {
+  adresses += 1;
+  return `10.0.${Math.floor(adresses / 250)}.${(adresses % 250) + 1}`;
+}
+/** The request as the edge hands it on, with the caller's address when it has one. */
+function avecAdresse(init: RequestInit | undefined, ip: string | undefined): RequestInit | undefined {
+  if (ip === undefined) return init;
+  const headers = new Headers(init?.headers);
+  headers.set('CF-Connecting-IP', ip);
+  return { ...init, headers: Object.fromEntries(headers.entries()) };
 }
 function senderOf(mf: Miniflare, p: Phone, code: string | null, riderId: string | null) {
   return resolveSosSender({
@@ -93,7 +109,7 @@ function senderOf(mf: Miniflare, p: Phone, code: string | null, riderId: string 
     phoneId: () => phoneIdOf(p.idFile),
     onUnauthorized: (c) => p.signedOut.push(c),
     onRefus: (commandId, why) => p.refus.set(commandId, why),
-    fetchFn: ((url: string, init?: RequestInit) => mf.dispatchFetch(url, init as never)) as never,
+    fetchFn: ((url: string, init?: RequestInit) => mf.dispatchFetch(url, avecAdresse(init, p.adresse) as never)) as never,
   });
 }
 let seq = 0;
@@ -172,10 +188,10 @@ describe('the app’s own sender, signed out, against the real board', () => {
 
   it('twenty phones: twenty open; the twenty-first is refused by name and NOTHING is written; it stays owed on that phone', async () => {
     const mf = spawn();
-    for (let i = 0; i < 20; i += 1) await holdSos(mf, phone());
+    for (let i = 0; i < 20; i += 1) await holdSos(mf, phone(adresse()));
     expect(open(await board(mf))).toHaveLength(20);
 
-    const late = phone();
+    const late = phone(adresse());
     const id = await holdSos(mf, late);
     expect(late.refus.get(id), 'the sheet must be able to say « call Séra now »').toBe('plein');
     expect(await owed(late), 'a refused alert is never dropped from the phone').toBe(1);
@@ -186,9 +202,9 @@ describe('the app’s own sender, signed out, against the real board', () => {
 
   it('the founder answers one: it counts no more — a new phone is heard, and so is the answered phone’s next alert', async () => {
     const mf = spawn();
-    const first = phone();
+    const first = phone(adresse());
     const answered = await holdSos(mf, first);
-    for (let i = 0; i < 19; i += 1) await holdSos(mf, phone());
+    for (let i = 0; i < 19; i += 1) await holdSos(mf, phone(adresse()));
 
     const ack = await mf.dispatchFetch('http://logistics/ops/sos/ack', {
       method: 'POST',
@@ -200,7 +216,7 @@ describe('the app’s own sender, signed out, against the real board', () => {
     expect(acked.incident).toMatchObject({ commandId: answered, unnamed: true, state: 'acknowledged' });
     expect(Object.keys(acked.incident), 'the ack answer shows the phone id').not.toContain('phoneId');
 
-    const fresh = phone();
+    const fresh = phone(adresse());
     await holdSos(mf, fresh);
     expect(await owed(fresh), 'a new phone was refused while only nineteen were open').toBe(0);
     expect(open(await board(mf))).toHaveLength(20);
@@ -240,7 +256,7 @@ describe('a signed-in rider’s SOS is unchanged beside the alerts with no name'
     expect(Object.keys(named).sort(), 'a named alert gained or lost a field').toEqual(NAMED_KEYS);
     const before = JSON.stringify(named);
 
-    for (let i = 0; i < 21; i += 1) await holdSos(mf, phone());
+    for (let i = 0; i < 21; i += 1) await holdSos(mf, phone(adresse()));
     const rows = await board(mf);
     expect(open(rows).filter((r) => r['unnamed'] === true)).toHaveLength(20);
     expect(JSON.stringify(rows.find((r) => r['commandId'] === id))).toBe(before);
@@ -259,10 +275,10 @@ describe('a signed-in rider’s SOS is unchanged beside the alerts with no name'
 });
 
 describe('the door with no key opens nothing else and holds its bounds', () => {
-  const post = (mf: Miniflare, body: unknown) =>
+  const post = (mf: Miniflare, body: unknown, ip?: string) =>
     mf.dispatchFetch('http://logistics/sos/inconnu', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(ip === undefined ? {} : { 'CF-Connecting-IP': ip }) },
       body: JSON.stringify(body),
     });
 
@@ -287,16 +303,17 @@ describe('the door with no key opens nothing else and holds its bounds', () => {
 
   it('the answer says only that it arrived: never another alert, never the record', async () => {
     const mf = spawn();
-    expect(await (await post(mf, { command_id: 'cmd-a', phoneId: 'phone-a' })).json()).toEqual({ ok: true, duplicate: false });
-    expect(await (await post(mf, { command_id: 'cmd-a', phoneId: 'phone-a' })).json()).toEqual({ ok: true, duplicate: true });
-    expect(await (await post(mf, { command_id: 'cmd-b', phoneId: 'phone-a' })).json()).toEqual({ ok: true, duplicate: true });
-    for (let i = 0; i < 19; i += 1) await post(mf, { command_id: `cmd-f${i}`, phoneId: `phone-f${i}` });
-    const full = await post(mf, { command_id: 'cmd-z', phoneId: 'phone-z' });
+    const a = adresse();
+    expect(await (await post(mf, { command_id: 'cmd-a', phoneId: 'phone-a' }, a)).json()).toEqual({ ok: true, duplicate: false });
+    expect(await (await post(mf, { command_id: 'cmd-a', phoneId: 'phone-a' }, a)).json()).toEqual({ ok: true, duplicate: true });
+    expect(await (await post(mf, { command_id: 'cmd-b', phoneId: 'phone-a' }, a)).json()).toEqual({ ok: true, duplicate: true });
+    for (let i = 0; i < 19; i += 1) await post(mf, { command_id: `cmd-f${i}`, phoneId: `phone-f${i}` }, adresse());
+    const full = await post(mf, { command_id: 'cmd-z', phoneId: 'phone-z' }, adresse());
     expect(full.status).toBe(429);
     expect(await full.json()).toEqual({ ok: false, reason: 'complet' });
     // A phone whose alert is open is told it arrived even when the board is
     // full — because it has.
-    expect(await (await post(mf, { command_id: 'cmd-c', phoneId: 'phone-a' })).json()).toEqual({ ok: true, duplicate: true });
+    expect(await (await post(mf, { command_id: 'cmd-c', phoneId: 'phone-a' }, a)).json()).toEqual({ ok: true, duplicate: true });
     expect(open(await board(mf))).toHaveLength(20);
   }, 30_000);
 
