@@ -1047,6 +1047,27 @@ describe('the rider door has a ceiling per address, asked before logistics', () 
     }
   }, TIMEOUT);
 
+  it('an IPv6 caller counts by his first 48 bits: every /64 of one /48 shares one budget, another /48 has its own; an IPv4 address is still itself', async () => {
+    const reste = 60_000 - (Date.now() % 60_000);
+    if (reste < 20_000) await new Promise((r) => setTimeout(r, reste + 50));
+    const w = monde({ ceiling: 3 });
+    const code = await riderAvecCode(w.logistics, 'rider-fichier-plafond-48', 'p48');
+    const knock = (ip: string, n: string) => custodyCall(w.custody, 'POST', '/rider/door/refusal', code, { orderId: 'ord-fichier-plafond-48', command_id: `p48-${n}`, reasonCode: 'insufficient_balance' }, ip);
+    // Three /64s of 2001:db8:bb::/48, one written the long way.
+    const ips = ['2001:db8:bb:1::1', '2001:0DB8:00BB:0002:0:0:0:1', '2001:db8:bb:ff::7'];
+    for (const [i, ip] of ips.entries()) expect((await knock(ip, `v6-${i}`)).status, `${ip} within the /48's budget`).not.toBe(429);
+    const asked = questionsDepuis(w, 0).length;
+    const trop = await knock('2001:db8:bb:4::1', 'v6-trop');
+    expect(trop.status, 'a fourth /64 of the same /48 is past its budget').toBe(429);
+    expect(trop.json).toEqual({ ok: false, reason: 'too_many_requests' });
+    expect(questionsDepuis(w, 0).length, 'logistics was never asked past the ceiling').toBe(asked);
+    expect((await knock('2001:db8:bc:1::1', 'v6-autre')).status, 'another /48 has its own budget').not.toBe(429);
+
+    for (let i = 1; i <= 3; i += 1) expect((await knock('203.0.113.46', `v4-${i}`)).status, `IPv4 knock ${i}`).not.toBe(429);
+    expect((await knock('203.0.113.46', 'v4-trop')).status, 'one IPv4 address past its budget').toBe(429);
+    expect((await knock('203.0.113.47', 'v4-autre')).status, 'the next IPv4 address is its own').not.toBe(429);
+  }, TIMEOUT);
+
   it('with no ceiling bound, the door stays open', async () => {
     const w = monde();
     const code = await riderAvecCode(w.logistics, 'rider-fichier-ouvert', 'ou');

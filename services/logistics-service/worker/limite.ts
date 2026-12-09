@@ -25,28 +25,29 @@ export interface Limiteur {
 
 /** The caller as Cloudflare names it — set by the edge, never by the client. */
 export const CLE_SANS_ADRESSE = 'sans-adresse';
-export function cleAppelant(request: Request, groupes = 4): string {
+export function cleAppelant(request: Request): string {
   const adresse = request.headers.get('CF-Connecting-IP');
-  return adresse === null ? CLE_SANS_ADRESSE : cleAdresse(adresse, groupes);
+  return adresse === null ? CLE_SANS_ADRESSE : cleAdresse(adresse);
 }
 
 /**
- * An IPv6 client owns a whole /64, so keyed on the full address a deliberate
- * caller would never meet the ceiling; keyed on the /64 it is one caller.
- * IPv4 — every Burkina mobile network today, behind carrier NAT — is the
- * address itself. The SOS count per address keys IPv6 on its /48 (3 groups,
- * founder choice 2026-12-08); the rider door's ceiling stays on the /64.
+ * An IPv6 client can take a new address inside his network's block at will,
+ * so keyed on the full address a deliberate caller would never meet the
+ * ceiling; keyed on its first 48 bits it is one caller — for the SOS count
+ * (founder choice 2026-12-07) and the rider door's ceiling (founder's card
+ * 2026-12-09) alike. IPv4 — every Burkina mobile network today, behind
+ * carrier NAT — is the address itself.
  */
-export function cleAdresse(adresse: string, groupes = 4): string {
+export function cleAdresse(adresse: string): string {
   if (!adresse.includes(':') || adresse.includes('.')) return adresse;
   const [tete = '', queue = ''] = adresse.split('::');
   const gauche = tete === '' ? [] : tete.split(':');
   const droite = queue === '' ? [] : queue.split(':');
   const zeros = Array.from({ length: Math.max(8 - gauche.length - droite.length, 0) }, () => '0');
   return [...gauche, ...zeros, ...droite]
-    .slice(0, groupes)
+    .slice(0, 3)
     .map((g) => g.toLowerCase().replace(/^0+(?=.)/, ''))
-    .join(':') + `::/${groupes * 16}`;
+    .join(':') + '::/48';
 }
 
 /** Is this request within the ceiling? Open when no ceiling exists or it cannot be asked. */

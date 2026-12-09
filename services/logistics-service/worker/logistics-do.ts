@@ -5649,7 +5649,7 @@ export class LogisticsDO {
       const incident = unnamedFromBody(await request.json().catch(() => null), now);
       if (incident === null) return malformed();
       // The caller as Cloudflare names it, IPv6 by its /48 (`limite.ts`).
-      const outcome = await raiseUnnamed(this.sosStore, incident, cleAppelant(request, 3));
+      const outcome = await raiseUnnamed(this.sosStore, incident, cleAppelant(request));
       if (!outcome.ok) return Response.json(outcome, { status: 429 });
       return Response.json({ ok: true, duplicate: outcome.duplicate });
     }

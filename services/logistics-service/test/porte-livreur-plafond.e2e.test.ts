@@ -171,6 +171,24 @@ describe('the rider door has a ceiling per address, asked before the book', () =
     for (let i = 1; i <= 10; i += 1) expect((await appel(mf, 'GET', '/rider/moi', code, A)).status, `knock ${i}`).toBe(200);
   }, TIMEOUT);
 
+  it('an IPv6 caller counts by his first 48 bits: every /64 of one /48 shares one budget, another /48 has its own; an IPv4 address is still itself', async () => {
+    const { mf } = spawn({ plafond: 4 });
+    const code = await rider(mf, 'rider-plafond-48');
+    await fenetreSure();
+    // Four /64s of 2001:db8:aa::/48, one written the long way.
+    for (const ip of ['2001:db8:aa:1::1', '2001:db8:aa:2::1', '2001:0DB8:00AA:00FF:1:2:3:4', '2001:db8:aa:3::9']) {
+      expect((await appel(mf, 'GET', '/rider/moi', code, ip)).status, `${ip} within the /48's budget`).toBe(200);
+    }
+    const trop = await appel(mf, 'GET', '/rider/moi', code, '2001:db8:aa:4::1');
+    expect(trop.status, 'a fifth /64 of the same /48 is past its budget').toBe(429);
+    expect(trop.json).toEqual({ ok: false, reason: 'too_many_requests' });
+    expect((await appel(mf, 'GET', '/rider/moi', code, '2001:db8:ab:1::1')).status, 'another /48 is served').toBe(200);
+
+    for (let i = 1; i <= 4; i += 1) expect((await appel(mf, 'GET', '/rider/moi', code, '203.0.113.61')).status, `IPv4 knock ${i}`).toBe(200);
+    expect((await appel(mf, 'GET', '/rider/moi', code, '203.0.113.61')).status, 'one IPv4 address past its budget').toBe(429);
+    expect((await appel(mf, 'GET', '/rider/moi', code, '203.0.113.62')).status, 'the next IPv4 address is its own').toBe(200);
+  }, TIMEOUT);
+
   it('from an address past the ceiling, a rider in danger is still heard, and custody\'s, the producers\', the founder\'s and the health doors still answer; every other rider door stays shut', async () => {
     const { mf } = spawn({ plafond: 1 });
     const code = await rider(mf, 'rider-plafond-sos');
