@@ -505,13 +505,14 @@ describe('a new code from the founder mid-course can be typed, and the course go
     s.unmount();
   }, 20_000);
 
-  it('Séra down or the network gone never sends him back to the code field; a 401 on his session read does, and an alert still owed then goes out under code B', async () => {
+  it('Séra down or the network gone never sends him back to the code field; a 401 on his session read does, and an alert still owed — the door for alerts with no name full while he types code B — then goes out under code B', async () => {
     const gate: Gate = { live: CODE_A, sent: [] };
     const state = confirmee();
     let sealDown = true;
     let moiMode: 'ok' | '503' | 'throw' = 'ok';
     let sosDown = true;
     const sos: string[] = [];
+    let sansNom = 0;
     const logistique = logistiqueCourse(state, 'ord-down');
     wire([
       (p, b) => {
@@ -526,6 +527,15 @@ describe('a new code from the founder mid-course can be typed, and the course go
         return alerte({ commandId: String(b?.['command_id']), duplicate: false });
       },
       custody(new Set(), { seal503: () => sealDown }),
+      // Signed out, the app sends the owed alert to the door for alerts with
+      // no name (founder ruling 2026-11-30). That door is full here — its
+      // real « complet », the no-name count reached — so the alert stays on
+      // the phone until code B signs in.
+      (p) => {
+        if (p !== '/sos/inconnu') return null;
+        sansNom += 1;
+        return { status: 429, json: { ok: false, reason: 'complet' } };
+      },
     ]);
     gated(gate);
     const throwing = globalThis.fetch;
@@ -564,6 +574,7 @@ describe('a new code from the founder mid-course can be typed, and the course go
     expect(fields(s), `a 401 on the session read returns him to the code field. On screen: ${JSON.stringify(s.texts())}`).toBe(1);
     expect(s.shows('Ce code ne marche pas.')).toBe(true);
     expect(sos, 'nothing goes out under a dead code').toHaveLength(0);
+    expect(sansNom, 'signed out, the owed alert knocked at the door for alerts with no name and found it full').toBeGreaterThan(0);
 
     await signIn(s, CODE_B);
     for (let i = 0; i < 4; i += 1) await s.settle();

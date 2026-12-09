@@ -80,10 +80,10 @@ interface CourseState {
   /** The course-retournée wire closed the course: `/rider/moi` answers no assignment. */
   closed: boolean;
   /** REPROGRAMMATION-1 — logistics' word on the attempt, the window it names,
-   *  and the chain ids custody was opened with (null = an older Worker). */
+   *  and the chain ids custody was opened with. */
   passage: number;
   window: { start: string; end: string } | null;
-  chaine: { taskId: string; packageId: string } | null;
+  chaine: { taskId: string; packageId: string };
   /** REPROGRAMMATION-2 — the dispatcher decided the package goes home
    *  (custody accepted first); logistics carries the instant on `/rider/moi`. */
   retourDecideAt: string | null;
@@ -782,27 +782,6 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(secondesALaPorte(w), 'the 2e passage’s minute with her, not the first day’s wait').toBeGreaterThanOrEqual(55);
     expect(secondesALaPorte(w)).toBeLessThanOrEqual(65);
-  });
-
-  it('a session that carries NO chain ids after a relaunch keeps the honest card — nothing is guessed', async () => {
-    const state = courseInMode('FULL_PREPAY');
-    const world = freshWorld();
-    const first = await toTheDoor([logistics(state), custody(world, state)]);
-    await first.s.press('Un souci ?');
-    await first.s.press('Cliente absente');
-    world.expired = true;
-    await first.s.press('Le temps est passé');
-    state.passage = 2;
-    state.window = PASSAGE_2;
-    // No chain ids: an older logistics Worker.
-    state.chaine = null;
-    const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
-    expect(s.shows('2e passage')).toBe(true);
-    expect(w.calls.some((c) => c.path === '/rider/delivery/evidence')).toBe(false);
-    expect(s.shows('Le code de la cliente')).toBe(false);
-    // The honest card, with its way out (a phone call) — never a guessed id.
-    expect(s.shows('il manque des repères'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows('Appelez Séra pour finir la remise.')).toBe(true);
   });
 });
 

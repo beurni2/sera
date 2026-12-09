@@ -62,11 +62,14 @@ interface Monde {
   codeRetour: string | null;
   /** The supplier typed the rider's key: his own key reaches the session. */
   codeRetourFournisseur: string | null;
+  /** Custody rolled back to release 45: it reads the founder's opening but
+   *  does not take the rider's seal act as meeting it. */
+  custody45: boolean;
   readonly vus: Map<string, Answer>;
 }
 const monde = (): Monde => ({
   verifiee: false, gardien: null, partie: false, arrivee: false, preuve: false, annulee: false,
-  retourDecideAt: null, codeRetour: null, codeRetourFournisseur: null, vus: new Map(),
+  retourDecideAt: null, codeRetour: null, codeRetourFournisseur: null, custody45: false, vus: new Map(),
 });
 
 function logistics(m: Monde): Route {
@@ -164,6 +167,8 @@ function custody(m: Monde): Route {
     }
     if (path === '/rider/return/open') {
       // The founder's word opened the return on the file with no seal: the rider's seal act meets that opening, answered as opened (custody writes no row).
+      // Release 45's spine: a return already on the file and another seal → refused, nothing written.
+      if (m.retourDecideAt !== null && m.custody45) return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
       if (m.retourDecideAt !== null) return commit({ status: 200, json: { ok: true, kind: 'return_opened', duplicate: true } });
       return commit({ status: 409, json: { ok: false, reason: 'no_valid_rejection' } });
     }
@@ -258,6 +263,22 @@ describe('the founder sends a cancelled order\'s parcel home — the rider reach
     m.codeRetour = CLE_LIVREUR;
     await s.poll();
     await jusquAuVendeur(m, s, w);
+    s.unmount();
+  });
+
+  it('custody back on release 45 after the founder sent it home: « Préparer le retour » is refused, the tree survives, and the way out is said and pressable', async () => {
+    const m = monde();
+    m.custody45 = true;
+    const { s, w } = await annuleeALaPorte(m);
+    m.retourDecideAt = '2026-12-03T10:00:00.000Z';
+    await s.poll();
+    expect(s.canPress('Préparer le retour'), ecran(s)).toBe(true);
+    await s.press('Préparer le retour');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(w.calls.filter((c) => c.path === '/rider/return/open'), 'the act reached custody once').toHaveLength(1);
+    expect(s.shows(REFUSE), ecran(s)).toBe(true);
+    expect(s.shows('Appelez Séra pour savoir quoi faire.'), `the way out, said: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Préparer le retour'), `the way out, pressable: ${ecran(s)}`).toBe(true);
     s.unmount();
   });
 });

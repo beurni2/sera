@@ -219,7 +219,7 @@ function custody(world: World): Route {
     }
     if (path === '/rider/custody/begin') {
       if (!l.verified) return commit({ status: 409, json: { ok: false, reason: 'verification_not_accepted' } });
-      if (body?.['custodySealId'] !== SEAL) return commit({ status: 409, json: { ok: false, reason: 'seal_refused' } });
+      if (body?.['custodySealId'] !== SEAL) return commit({ status: 409, json: { ok: false, reason: 'seal_missing_or_mismatched' } });
       l.sealed = true;
       return commit(scelle({ taskId: TASK, packageId: `pkg-${orderId}` }));
     }

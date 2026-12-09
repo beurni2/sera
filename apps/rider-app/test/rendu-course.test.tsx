@@ -9,7 +9,7 @@ import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { Linking } from './doubles/react-native';
 import { freshCourse, logistiqueCourse, type CourseState } from './doubles/logistique-course';
-import { scelle, trajet } from './doubles/reponses-sera';
+import { moi, scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RÉEL — the rider's course, DRIVEN, not read ═══
@@ -526,37 +526,46 @@ describe('⚠ REPÈRE-ROUTE — the repère is written once and can be heard all
    * ⚠ THE OTHER HALF OF THE SAME CHANGE, and the half that can hurt someone.
    * The voice row is governed by `repereVisible`, whose only job is to stop the
    * note when the row leaves the screen. Widening it to « there is a course »
-   * would have left three arms — not certified, privacy not acknowledged, OFF
-   * SHIFT — that render no row while a course exists: the buyer's voice would
-   * keep playing out of the phone with nothing on screen to stop it, which is
-   * verbatim the failure the effect was written for. This drives the rung a
-   * rider can actually cross mid-course.
+   * would have left arms that render no row while the phone still holds a
+   * course: the buyer's voice would keep playing out of the phone with nothing
+   * on screen to stop it, which is verbatim the failure the effect was written
+   * for. This drives the road a rider really meets mid-course with the note
+   * playing: the order is cancelled before he reaches the stall, logistics
+   * ends the course, and his next read carries none (the read
+   * `rendu-annulation-course` walks). Going off shift is not that road: the
+   * real door refuses to end a shift while a course custody never began on is
+   * his.
    */
-  it('the voice STOPS when the row leaves the screen — going off shift mid-course', async () => {
+  it('the voice STOPS when the row leaves the screen — the course taken back before the stall', async () => {
     const state = freshCourse();
     state.status = 'acknowledged';
-    const { s } = await signedIn([logistiqueCourse(state, ORDER), custody()]);
+    let lecture: Route = logistiqueCourse(state, ORDER);
+    const { s } = await signedIn([(path, body) => lecture(path, body), custody()]);
 
     await s.press('Écouter le repère');
     expect(s.shows('Pause'), 'the note is playing').toBe(true);
 
-    // He ends his shift at the console; the 20 s poll brings it to the phone.
-    state.shift = 'off_shift';
+    // Shop+ cancels the order; the 20 s poll brings the read with no course to the phone.
+    lecture = (path) => (path === '/rider/moi' ? moi({ shift: state.shift, assignment: null }) : null);
     await s.poll();
 
     expect(s.texts().length, 'the tree must survive the row leaving').toBeGreaterThan(0);
-    expect(s.shows('Hors ligne.'), 'he is on the off-shift screen').toBe(true);
+    expect(s.shows('Séra a repris cette course.'), 'he is told the course was taken back').toBe(true);
     expect(s.shows('Pause'), 'no control to stop it, and it is still playing').toBe(false);
 
     /**
      * ⚠ AND IT IS THE PLAYER THAT STOPPED, not merely the row that vanished.
-     * The row's face comes from the player's own subscription, so a note still
-     * running would come back reading « Pause ». It reads « Écouter ».
+     * The row's face comes from the player's own subscription (one player per
+     * app), so a note still running would come back reading « Pause » on the
+     * next course that carries her voice. It reads « Écouter ».
      */
-    state.shift = 'on_shift';
+    await s.press('Fermer');
+    const suivante = freshCourse();
+    lecture = logistiqueCourse(suivante, `${ORDER}-suivante`);
     await s.poll();
+    await s.press('Accepter la course');
     expect(s.canPress('Écouter le repère'), 'the row is back').toBe(true);
-    expect(s.shows('Pause'), 'the note was left running under the off-shift screen').toBe(false);
+    expect(s.shows('Pause'), 'the note was left running under the card that took the course back').toBe(false);
     s.unmount();
   });
 
