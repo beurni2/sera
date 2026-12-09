@@ -4,6 +4,7 @@ import { mountRider, wire, wiredEnv, type Route, type Screen, type Wire } from '
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
+import { fenetreExpiree, fenetreOuverte, issue, scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — « ELLE A DÉJÀ PAYÉ » AFTER HER WINDOW SENT THE PARCEL HOME ═══
@@ -73,7 +74,7 @@ function course(): Route {
       const a = (r.json['rider'] as { assignment: Record<string, unknown> | null }).assignment;
       if (a !== null) {
         Object.assign(a, {
-          paymentMode: PORTE, chaine: { taskId: `task-${ORDER}`, packageId: `pkg-${ORDER}` }, passage: 1, window: null,
+          paymentMode: PORTE, chaine: { taskId: `task-${ORDER}`, packageId: `pkg-${ORDER}` }, passage: 1,
           codeScelleRetour: a['status'] === 'acknowledged' ? RETSEAL : null, retourDecideAt: null,
         });
       }
@@ -115,9 +116,9 @@ function custody(m: Monde): Route {
       return a;
     };
     if (path === '/rider/verification') return garde(r(200, { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true }));
-    if (path === '/rider/custody/begin') return garde(r(200, { ok: true, status: 'custody_with_courier', chain: { task_id: `task-${o}`, package_id: `pkg-${o}` } }));
-    if (path === '/rider/transit/depart') return garde(r(200, { ok: true, status: 'departed' }));
-    if (path === '/rider/transit/arrive') return garde(r(200, { ok: true, status: 'arrived' }));
+    if (path === '/rider/custody/begin') return garde(scelle({ taskId: `task-${o}`, packageId: `pkg-${o}` }));
+    if (path === '/rider/transit/depart') return garde(trajet('departed'));
+    if (path === '/rider/transit/arrive') return garde(trajet('arrived'));
     if (path === '/rider/delivery/evidence') return garde(r(200, { ok: true, status: 'evidence_recorded' }));
     if (path === '/rider/door/inspection') {
       if (body?.['buyerAccepts'] === true) {
@@ -131,22 +132,19 @@ function custody(m: Monde): Route {
       m.fenetre = 'change_of_mind';
       return garde(r(200, {
         ok: true, kind: 'invalid_rejection',
-        ladder: { ok: true, outcome: { family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: WINDOW_END } } },
+        ladder: { ok: true, outcome: issue({ taskId: `task-${o}`, orderId: o, family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', number: 1, windowExpiresAt: WINDOW_END }) },
       }));
     }
     if (path === '/rider/door/refusal') {
       const reason = String(body?.['reasonCode']);
       m.fenetre = reason;
-      return garde(r(200, {
-        ok: true, kind: 'window_opened',
-        outcome: { family: 'retry', reasonCode: reason, faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: WINDOW_END } },
-      }));
+      return garde(fenetreOuverte({ taskId: `task-${o}`, orderId: o, family: 'retry', reasonCode: reason, faultClass: 'buyer', number: 1, windowExpiresAt: WINDOW_END }));
     }
     if (path === '/rider/door/expire') {
       if (m.payee) return garde(r(409, { ok: false, reason: 'door_already_paid' }));
       const family = m.fenetre === 'honest_absence' ? 'reschedule' : 'return';
       m.retourDecide = family === 'return';
-      return garde(r(200, { ok: true, kind: 'window_expired', outcome: { family, reasonCode: m.fenetre, faultClass: 'buyer', attempt: { number: 2, at: '2026-12-06T09:16:00.000Z' } } }));
+      return garde(fenetreExpiree({ taskId: `task-${o}`, orderId: o, family, reasonCode: m.fenetre ?? '', faultClass: 'buyer', number: 2, at: '2026-12-06T09:16:00.000Z' }));
     }
     if (path === '/rider/return/open') {
       if (m.refusRetour !== null) return garde(r(409, { ok: false, reason: m.refusRetour }));
@@ -292,7 +290,7 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     await aLaPorte(s);
     await retourDecide(s);
 
-    m.refusRetour = 'return_seal_refused';
+    m.refusRetour = 'not_the_custodian';
     await s.press(PREPARER);
     expect(ouvertures(w)).toHaveLength(1);
     expect(s.shows('Séra a refusé.'), ecran(s)).toBe(true);

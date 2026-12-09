@@ -3,6 +3,7 @@ import { mountRider, wire, wiredEnv, type Route } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
+import { moi, scelle } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RÉEL — the rider's two new refusals, driven ═══
@@ -42,7 +43,7 @@ async function signedIn(routes: readonly Route[]) {
 /** The custody door answers as the real Worker does — and is never reached here. */
 const custody: Route = (path) => {
   if (path === '/rider/verification') return { status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } };
-  if (path === '/rider/custody/begin') return { status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-1', package_id: 'pkg-1' } } };
+  if (path === '/rider/custody/begin') return scelle({ taskId: 'task-1', packageId: 'pkg-1' });
   return null;
 };
 
@@ -88,10 +89,11 @@ describe('a shift does not end on a course still in hand', () => {
         return { status: 200, json: { ok: true, state: { status: 'off_shift' }, pending: false } };
       }
       if (path === '/rider/moi' && !etat.course) {
-        return {
-          status: 200,
-          json: { ok: true, rider: { riderId: 'rider-rendu', displayName: 'Boss', certified: true, privacyAckOk: true, shift: { status: etat.shift }, assignment: null } },
-        };
+        return moi({
+          riderId: 'rider-rendu',
+          shift: etat.shift,
+          assignment: null,
+        });
       }
       return avecCourse(path, body);
     };

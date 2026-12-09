@@ -1,4 +1,5 @@
 import type { Route } from '../rendu';
+import { accepte, affectation, moi } from './reponses-sera';
 
 /**
  * RENDU-RÉEL — the logistics side of one course: `/rider/moi` and the ack door,
@@ -41,36 +42,25 @@ export function logistiqueCourse(state: CourseState, order: string): Route {
     if (path === '/rider/moi') {
       const acceptee = state.status === 'acknowledged';
       const remis = acceptee && state.ramassageConfirmeAt !== null;
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: 'rider-rendu', displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: state.shift },
-            assignment: {
-              assignmentId: 'as-1', taskId: 'task-1', orderId: order, status: state.status,
-              ackDeadline: null,
-              // Her place and her voice only on an accepted course: before,
-              // the area alone (the Worker's `riderView`, same bound).
-              location: acceptee
-                ? { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' }
-                : { zone: 'Gounghin, Ouagadougou' },
-              preuvePhotoRefs: [], repereAudioRef: acceptee ? 'media/11111111-2222-4333-8444-555555555555' : null,
-              codeRamassage: acceptee ? CODE_RAMASSAGE : null,
-              ramassageConfirmeAt: state.ramassageConfirmeAt,
-              codeVerification: remis ? state.codeVerification : null,
-              codeScelle: remis ? state.codeScelle : null,
-            },
-          },
-        },
-      };
+      return moi({
+        shift: state.shift,
+        assignment: affectation({
+          assignmentId: 'as-1', taskId: 'task-1', orderId: order, status: state.status,
+          // Her place and her voice only on an accepted course: before,
+          // the area alone (the Worker's `riderView`, same bound).
+          repereAudioRef: acceptee ? 'media/11111111-2222-4333-8444-555555555555' : null,
+          codeRamassage: acceptee ? CODE_RAMASSAGE : null,
+          ramassageConfirmeAt: state.ramassageConfirmeAt,
+          codeVerification: remis ? state.codeVerification : null,
+          codeScelle: remis ? state.codeScelle : null,
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') {
       // The Worker answers a repeated accept as the acceptance it repeats.
       const duplicate = state.status === 'acknowledged';
       state.status = 'acknowledged';
-      return { status: 200, json: { ok: true, status: 'acknowledged', pending: false, anchored: true, ...(duplicate ? { duplicate: true } : {}) } };
+      return accepte({ duplicate });
     }
     return null;
   };

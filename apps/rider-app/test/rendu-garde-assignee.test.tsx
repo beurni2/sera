@@ -3,6 +3,7 @@ import { mountRider, wire, wiredEnv, type Route } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse, type CourseState } from './doubles/logistique-course';
+import { moi } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RÉEL — the course is taken back while the rider stands at the stall ═══
@@ -36,10 +37,10 @@ function logistics(course: CourseState, etat: Etat): Route {
   const avecCourse = logistiqueCourse(course, ORDER);
   return (path, body) => {
     if (path === '/rider/moi' && etat.retire) {
-      return {
-        status: 200,
-        json: { ok: true, rider: { riderId: 'rider-rendu', displayName: 'Boss', certified: true, privacyAckOk: true, shift: { status: 'on_shift' }, assignment: null } },
-      };
+      return moi({
+        riderId: 'rider-rendu',
+        assignment: null,
+      });
     }
     return avecCourse(path, body);
   };

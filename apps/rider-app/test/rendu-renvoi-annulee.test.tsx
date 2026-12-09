@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
+import { affectation, moi } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — THE FOUNDER SENDS A CANCELLED ORDER'S PARCEL HOME: THE RIDER REACHES THE TWO KEYS ═══
@@ -76,19 +77,17 @@ function logistics(m: Monde): Route {
       const stops = !ouverte
         ? []
         : tenu
-          ? [{ stopId: `livraison-${A}`, kind: 'livraison', assignmentId: A, taskId: TASK, orderId: O }]
+          ? // logistics' `deriveManifest`: a held parcel whose return is decided rides the road home.
+            [m.retourDecideAt === null
+              ? { stopId: `livraison-${A}`, kind: 'livraison', assignmentId: A, taskId: TASK, orderId: O }
+              : { stopId: `retour-${A}`, kind: 'retour', assignmentId: A, taskId: TASK, orderId: O }]
           : [
               { stopId: `ramassage-${A}`, kind: 'ramassage', assignmentId: A, taskId: TASK, orderId: O },
               { stopId: `livraison-${A}`, kind: 'livraison', assignmentId: A, taskId: TASK, orderId: O },
             ];
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: RIDER, displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: 'on_shift' },
-            manifest: {
+      return moi({
+        riderId: RIDER,
+        manifest: {
               id: `man-${RIDER}`, riderId: RIDER, version: tenu ? 2 : 1,
               status: stops.length === 0 ? 'closed' : 'active',
               orderedStops: stops.map((s) => s.stopId),
@@ -97,30 +96,25 @@ function logistics(m: Monde): Route {
               currentStop: stops[0] ?? null,
               custodyReadings: [{ orderId: O, reading: m.gardien === null ? 'inconnue' : tenu ? 'coursier' : 'ailleurs', asOf: '2026-12-03T09:00:00.000Z' }],
             },
-            finDeServiceAutorisee: false,
-            assignment: !ouverte
-              ? null
-              : {
-                  assignmentId: A, taskId: TASK, orderId: O, status: 'acknowledged',
-                  ackDeadline: null,
-                  location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-                  preuvePhotoRefs: [], repereAudioRef: null,
-                  codeRamassage: 'ABC-DEF',
-                  ramassageConfirmeAt: '2026-12-03T08:00:00.000Z',
-                  codeVerification: PICKUP,
-                  codeScelle: SEAL,
-                  codeScelleRetour: RETSEAL,
-                  paymentMode: 'FULL_PREPAY',
-                  codeRetour: m.codeRetour,
-                  retourConfirmeAt: m.codeRetourFournisseur === null ? null : '2026-12-03T10:05:00.000Z',
-                  codeRetourFournisseur: m.codeRetourFournisseur,
-                  passage: 1, window: null,
-                  chaine: { taskId: TASK, packageId: PKG },
-                  retourDecideAt: m.retourDecideAt,
-                },
-          },
-        },
-      };
+        finDeServiceAutorisee: false,
+        assignment: !ouverte ? null : affectation({
+          assignmentId: A,
+          taskId: TASK,
+          orderId: O,
+          status: 'acknowledged',
+          codeRamassage: 'ABC-DEF',
+          ramassageConfirmeAt: '2026-12-03T08:00:00.000Z',
+          codeVerification: PICKUP,
+          codeScelle: SEAL,
+          codeScelleRetour: RETSEAL,
+          paymentMode: 'FULL_PREPAY',
+          codeRetour: m.codeRetour,
+          retourConfirmeAt: m.codeRetourFournisseur === null ? null : '2026-12-03T10:05:00.000Z',
+          codeRetourFournisseur: m.codeRetourFournisseur,
+          chaine: { taskId: TASK, packageId: PKG },
+          retourDecideAt: m.retourDecideAt,
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') return { status: 200, json: { ok: true, status: 'acknowledged', pending: false, anchored: true, duplicate: true } };
     if (path === '/rider/shift/end') return { status: 200, json: { ok: true, state: { status: 'off_shift' }, pending: false } };

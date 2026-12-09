@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
+import { accepte, affectation, etapeDuSac, fenetreOuverte, issue, moi, scelle } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-COLIS — ONE COURSE, ONE BAG, SEVERAL ARTICLES, DRIVEN ═══
@@ -97,50 +98,40 @@ interface CourseState {
 function logistics(state: CourseState): Route {
   return (path) => {
     if (path === '/rider/moi') {
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: 'rider-colis', displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: 'on_shift' },
-            assignment: state.closed
-              ? null
-              : {
-                  assignmentId: 'as-colis-1', taskId: TASK, orderId: A, status: state.status,
-                  ackDeadline: null,
-                  location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-                  preuvePhotoRefs: [], repereAudioRef: null,
-                  // The Worker's rule (certified in logistics' prise-en-charge test): nothing
-                  // to say or present at the stall before he accepts the course.
-                  codeRamassage: state.status === 'acknowledged' ? 'ABC-DEF' : null,
-                  ramassageConfirmeAt: '2026-09-23T08:00:00.000Z',
-                  codeVerification: state.status === 'acknowledged' ? PICKUP : null,
-                  codeScelle: state.status === 'acknowledged' ? SEAL : null,
-                  codeScelleRetour: state.status === 'acknowledged' ? RETSEAL : null,
-                  paymentMode: state.paymentMode,
-                  codeRetour: state.codeRetour,
-                  retourConfirmeAt: state.codeRetourFournisseur === null ? null : '2026-09-23T10:00:00.000Z',
-                  codeRetourFournisseur: state.codeRetourFournisseur,
-                  passage: 1,
-                  window: null,
-                  chaine: { taskId: TASK, packageId: `pkg-${A}` },
-                  retourDecideAt: null,
-                  colis: {
-                    packageId: 'col-rendu-1',
-                    articles: [
-                      { orderId: A, libelle: 'Le pagne wax', chaine: { taskId: TASK, packageId: `pkg-${A}` }, etat: state.etats[A] },
-                      { orderId: B, libelle: 'Les sandales', chaine: { taskId: TASK, packageId: `pkg-${B}` }, etat: state.etats[B] },
-                    ],
-                  },
-                },
+      return moi({
+        riderId: 'rider-colis',
+        ...(state.codeRetour !== null ? { manifeste: etapeDuSac(Object.values(state.etats)) } : {}),
+        assignment: state.closed ? null : affectation({
+          assignmentId: 'as-colis-1',
+          taskId: TASK,
+          orderId: A,
+          status: state.status,
+          // The Worker's rule (certified in logistics' prise-en-charge test): nothing
+          // to say or present at the stall before he accepts the course.
+          codeRamassage: state.status === 'acknowledged' ? 'ABC-DEF' : null,
+          // The supplier confirms the stall code he is given once he accepted (logistics' rule).
+          ramassageConfirmeAt: state.status === 'acknowledged' ? '2026-09-23T08:00:00.000Z' : null,
+          codeVerification: state.status === 'acknowledged' ? PICKUP : null,
+          codeScelle: state.status === 'acknowledged' ? SEAL : null,
+          codeScelleRetour: state.status === 'acknowledged' ? RETSEAL : null,
+          paymentMode: state.paymentMode,
+          codeRetour: state.codeRetour,
+          retourConfirmeAt: state.codeRetourFournisseur === null ? null : '2026-09-23T10:00:00.000Z',
+          codeRetourFournisseur: state.codeRetourFournisseur,
+          chaine: { taskId: TASK, packageId: `pkg-${A}` },
+          colis: {
+            packageId: 'col-rendu-1',
+            articles: [
+              { orderId: A, libelle: 'Le pagne wax', chaine: { taskId: TASK, packageId: `pkg-${A}` }, etat: state.etats[A] },
+              { orderId: B, libelle: 'Les sandales', chaine: { taskId: TASK, packageId: `pkg-${B}` }, etat: state.etats[B] },
+            ],
           },
-        },
-      };
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') {
       state.status = 'acknowledged';
-      return { status: 200, json: { ok: true } };
+      return accepte();
     }
     return null;
   };
@@ -196,7 +187,7 @@ function custody(world: World, paymentMode: string): Route {
     // A dead link on THIS order's next act — nothing reached its ledger.
     if (l.panne === path) {
       l.panne = null;
-      return { status: 503, json: { ok: false, reason: 'unavailable' } };
+      return { status: 503, json: { ok: false, reason: 'rider_directory_unavailable' } };
     }
     // Each order is its own object: the same id on two orders is two commands.
     const key = `${orderId}|${String(body?.['command_id'])}`;
@@ -223,7 +214,7 @@ function custody(world: World, paymentMode: string): Route {
       if (!l.verified) return commit({ status: 409, json: { ok: false, reason: 'verification_not_accepted' } });
       if (body?.['custodySealId'] !== SEAL) return commit({ status: 409, json: { ok: false, reason: 'seal_refused' } });
       l.sealed = true;
-      return commit({ status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: TASK, package_id: `pkg-${orderId}` } } });
+      return commit(scelle({ taskId: TASK, packageId: `pkg-${orderId}` }));
     }
     // custody-do `/transit/depart|arrive`: first-wins facts, no command-id replay; a fact
     // already held answers `deja` under any id, before the seal `custody_not_with_courier`,
@@ -275,7 +266,7 @@ function custody(world: World, paymentMode: string): Route {
       }
       if (l.inspection === 'buyer_risk') {
         return commit(choix === 'buyer_risk'
-          ? { status: 200, json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: { family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: '2026-09-23T12:00:00.000Z' } } }, duplicate: true } }
+          ? { status: 200, json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: issue({ taskId: TASK, orderId, family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', number: 1, windowExpiresAt: '2026-09-23T12:00:00.000Z' }) }, duplicate: true } }
           : { status: 409, json: { ok: false, reason: 'inspection_already_refused_buyer_risk' } });
       }
       if (l.returnOpen) return commit({ status: 409, json: { ok: false, reason: 'return_in_progress' } });
@@ -293,7 +284,7 @@ function custody(world: World, paymentMode: string): Route {
         l.ladder = 'change_of_mind';
         return commit({
           status: 200,
-          json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: { family: 'return', reasonCode: 'change_of_mind', faultClass: 'buyer', attempt: { number: 1, at: '2026-09-23T11:00:00.000Z' } } } },
+          json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: issue({ taskId: TASK, orderId, family: 'return', reasonCode: 'change_of_mind', faultClass: 'buyer', number: 1, at: '2026-09-23T11:00:00.000Z' }) } },
         });
       }
       if (body?.['refusalColumn'] === 'buyer_risk') {
@@ -306,7 +297,7 @@ function custody(world: World, paymentMode: string): Route {
         l.inspection = 'buyer_risk';
         return commit({
           status: 200,
-          json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: { family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: '2026-09-23T12:00:00.000Z' } } } },
+          json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: issue({ taskId: TASK, orderId, family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', number: 1, windowExpiresAt: '2026-09-23T12:00:00.000Z' }) } },
         });
       }
       if (body?.['refusalColumn'] !== 'valid') return commit({ status: 409, json: { ok: false, reason: 'refusal_column_missing' } });
@@ -354,10 +345,7 @@ function custody(world: World, paymentMode: string): Route {
       }
       if (l.ladder !== null) return commit({ status: 409, json: { ok: false, reason: 'ladder_already_open' } });
       l.ladder = reason;
-      return commit({
-        status: 200,
-        json: { ok: true, kind: 'window_opened', outcome: { family: 'retry', reasonCode: l.ladder, faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: '2026-09-23T12:00:00.000Z' } } },
-      });
+      return commit(fenetreOuverte({ taskId: TASK, orderId, family: 'retry', reasonCode: l.ladder, faultClass: 'buyer', number: 1, windowExpiresAt: '2026-09-23T12:00:00.000Z' }));
     }
     if (path === '/rider/return/handover') {
       // The same two keys after the return closed: the handover on record, nothing logged.

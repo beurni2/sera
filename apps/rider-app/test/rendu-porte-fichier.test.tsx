@@ -3,6 +3,7 @@ import { mountRider, wire, wiredEnv, type Route } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
+import { accepte, affectation, moi, scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-PORTE-FICHIER — the rider meets the two new locks and the door's
@@ -77,13 +78,13 @@ function route(acc: { verified: boolean; arrived: boolean }): Route {
   return (path) => {
     if (path === '/rider/custody/begin') {
       return acc.verified
-        ? { status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-1', package_id: 'pkg-1' } } }
+        ? scelle({ taskId: 'task-1', packageId: 'pkg-1' })
         : { status: 409, json: { ok: false, reason: 'verification_not_accepted' } };
     }
-    if (path === '/rider/transit/depart') return { status: 200, json: { ok: true, status: 'departed' } };
+    if (path === '/rider/transit/depart') return trajet('departed');
     if (path === '/rider/transit/arrive') {
       acc.arrived = true;
-      return { status: 200, json: { ok: true, status: 'arrived' } };
+      return trajet('arrived');
     }
     if (path === '/rider/delivery/evidence') {
       return acc.arrived ? { status: 200, json: { ok: true, status: 'evidence_recorded' } } : { status: 409, json: { ok: false, reason: 'not_arrived' } };
@@ -193,41 +194,28 @@ function logistiqueRetour(state: RetourCourse): Route {
   return (path) => {
     if (path === '/rider/moi') {
       const acceptee = state.status === 'acknowledged';
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: 'rider-fichier', displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: 'on_shift' },
-            assignment: state.closed
-              ? null
-              : {
-                  assignmentId: 'as-fichier-1', taskId: 'task-1', orderId: ORDER, status: state.status,
-                  ackDeadline: null,
-                  location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-                  preuvePhotoRefs: [], repereAudioRef: null,
-                  codeRamassage: acceptee ? 'ABC-DEF' : null,
-                  ramassageConfirmeAt: '2026-12-02T08:00:00.000Z',
-                  codeVerification: acceptee ? PICKUP : null,
-                  codeScelle: acceptee ? SEAL : null,
-                  codeScelleRetour: acceptee ? RETSEAL : null,
-                  paymentMode: 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR',
-                  codeRetour: state.codeRetour,
-                  retourConfirmeAt: state.retourConfirmeAt,
-                  codeRetourFournisseur: state.codeRetourFournisseur,
-                  passage: 1,
-                  window: null,
-                  chaine: null,
-                  retourDecideAt: null,
-                },
-          },
-        },
-      };
+      return moi({
+        riderId: 'rider-fichier',
+        assignment: state.closed ? null : affectation({
+          assignmentId: 'as-fichier-1',
+          taskId: 'task-1',
+          orderId: ORDER,
+          status: state.status,
+          codeRamassage: acceptee ? 'ABC-DEF' : null,
+          ramassageConfirmeAt: '2026-12-02T08:00:00.000Z',
+          codeVerification: acceptee ? PICKUP : null,
+          codeScelle: acceptee ? SEAL : null,
+          codeScelleRetour: acceptee ? RETSEAL : null,
+          paymentMode: 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR',
+          codeRetour: state.codeRetour,
+          retourConfirmeAt: state.retourConfirmeAt,
+          codeRetourFournisseur: state.codeRetourFournisseur,
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') {
       state.status = 'acknowledged';
-      return { status: 200, json: { ok: true } };
+      return accepte();
     }
     return null;
   };

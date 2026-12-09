@@ -3,6 +3,7 @@ import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
+import { trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RÉEL — the answer at the stall is lost, the phone dies, the rider sends again ═══
@@ -86,7 +87,7 @@ function custody(g: Grand): Route {
       g.scellee = true;
       return commit({ status: 200, json: scelle });
     }
-    if (path === '/rider/transit/depart') return commit({ status: 200, json: { ok: true, status: g.scellee ? 'departed' : 'refused' } });
+    if (path === '/rider/transit/depart') return commit(g.scellee ? trajet('departed') : { status: 409, json: { ok: false, reason: 'custody_not_with_courier' } });
     return null;
   };
 }

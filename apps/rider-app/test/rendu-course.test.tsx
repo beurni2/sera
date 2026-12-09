@@ -9,6 +9,7 @@ import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { Linking } from './doubles/react-native';
 import { freshCourse, logistiqueCourse, type CourseState } from './doubles/logistique-course';
+import { scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RÉEL — the rider's course, DRIVEN, not read ═══
@@ -52,13 +53,10 @@ function custody(opts: {
       return opts.onVerify?.() ?? { status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } };
     }
     if (path === '/rider/custody/begin') {
-      return opts.onBegin?.() ?? {
-        status: 200,
-        json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-1', package_id: 'pkg-1' } },
-      };
+      return opts.onBegin?.() ?? scelle({ taskId: 'task-1', packageId: 'pkg-1' });
     }
-    if (path === '/rider/transit/depart') return { status: 200, json: { ok: true, status: 'departed' } };
-    if (path === '/rider/transit/arrive') return { status: 200, json: { ok: true, status: 'arrived' } };
+    if (path === '/rider/transit/depart') return trajet('departed');
+    if (path === '/rider/transit/arrive') return trajet('arrived');
     if (path === '/rider/delivery/evidence') {
       return opts.onEvidence?.() ?? { status: 200, json: { ok: true, status: 'evidence_recorded' } };
     }
@@ -206,7 +204,7 @@ describe('⚠ ROUTE-DIRECTE — the seal fires itself, and the road opens', () =
           // The first attempt dies on the road; the second lands.
           return begins === 1
             ? { status: 503, json: { ok: false } }
-            : { status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-1', package_id: 'pkg-1' } } };
+            : scelle({ taskId: 'task-1', packageId: 'pkg-1' });
         },
       }),
     ]);

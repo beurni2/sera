@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
+import { accepte, affectation, fenetreExpiree, fenetreOuverte, moi, scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RETOUR — the §6.4 ladder and the §6.5 road home on the WIRED
@@ -91,43 +92,35 @@ interface CourseState {
 function logistics(state: CourseState): Route {
   return (path) => {
     if (path === '/rider/moi') {
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: 'rider-retour', displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: 'on_shift' },
-            assignment: state.closed
-              ? null
-              : {
-                  assignmentId: 'as-retour-1', taskId: 'task-retour-1', orderId: ORDER, status: state.status,
-                  ackDeadline: null,
-                  location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-                  preuvePhotoRefs: [], repereAudioRef: null,
-                  // The Worker's rule (certified in logistics' prise-en-charge test): nothing
-                  // to say or present at the stall before he accepts the course.
-                  codeRamassage: state.status === 'acknowledged' ? 'ABC-DEF' : null,
-                  ramassageConfirmeAt: '2026-09-17T08:00:00.000Z',
-                  codeVerification: state.status === 'acknowledged' ? PICKUP : null,
-                  codeScelle: state.status === 'acknowledged' ? SEAL : null,
-                  codeScelleRetour: state.status === 'acknowledged' ? RETSEAL : null,
-                  paymentMode: state.paymentMode,
-                  codeRetour: state.codeRetour,
-                  retourConfirmeAt: state.retourConfirmeAt,
-                  codeRetourFournisseur: state.codeRetourFournisseur,
-                  passage: state.passage,
-                  window: state.window,
-                  chaine: state.chaine,
-                  retourDecideAt: state.retourDecideAt,
-                },
-          },
-        },
-      };
+      return moi({
+        riderId: 'rider-retour',
+        // logistics' `deriveManifest`: a held parcel whose return is decided or open rides the road home.
+        ...(state.retourDecideAt !== null || state.codeRetour !== null ? { manifeste: { etape: 'retour' as const } } : {}),
+        assignment: state.closed
+          ? null
+          : affectation({
+              assignmentId: 'as-retour-1', taskId: 'task-retour-1', orderId: ORDER, status: state.status,
+              // The Worker's rule (certified in logistics' prise-en-charge test): nothing
+              // to say or present at the stall before he accepts the course.
+              codeRamassage: state.status === 'acknowledged' ? 'ABC-DEF' : null,
+              ramassageConfirmeAt: '2026-09-17T08:00:00.000Z',
+              codeVerification: state.status === 'acknowledged' ? PICKUP : null,
+              codeScelle: state.status === 'acknowledged' ? SEAL : null,
+              codeScelleRetour: state.status === 'acknowledged' ? RETSEAL : null,
+              paymentMode: state.paymentMode,
+              codeRetour: state.codeRetour,
+              retourConfirmeAt: state.retourConfirmeAt,
+              codeRetourFournisseur: state.codeRetourFournisseur,
+              passage: state.passage,
+              ...(state.window === null ? {} : { window: state.window }),
+              chaine: state.chaine,
+              retourDecideAt: state.retourDecideAt,
+            }),
+      });
     }
     if (path === '/rider/assignment/ack') {
       state.status = 'acknowledged';
-      return { status: 200, json: { ok: true } };
+      return accepte();
     }
     return null;
   };
@@ -177,12 +170,12 @@ function custody(world: RetourWorld, course: CourseState): Route {
   return (path, body) => {
     if (path === '/rider/verification') return { status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } };
     if (path === '/rider/custody/begin') {
-      return { status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-retour-1', package_id: 'pkg-retour-1' } } };
+      return scelle({ taskId: 'task-retour-1', packageId: 'pkg-retour-1' });
     }
-    if (path === '/rider/transit/depart') return { status: 200, json: { ok: true, status: 'departed' } };
+    if (path === '/rider/transit/depart') return trajet('departed');
     if (path === '/rider/transit/arrive') {
       world.arrivee = true;
-      return { status: 200, json: { ok: true, status: 'arrived' } };
+      return trajet('arrived');
     }
     // custody-do: a door act through the rider's door before custody holds
     // his arrival is refused at the route, and nothing is logged.
@@ -252,10 +245,7 @@ function custody(world: RetourWorld, course: CourseState): Route {
       }
       if (world.ladder !== null) return commit(id, { status: 409, json: { ok: false, reason: 'ladder_already_open' } });
       world.ladder = { reason };
-      return commit(id, {
-        status: 200,
-        json: { ok: true, kind: 'window_opened', outcome: { family: 'retry', reasonCode: reason, faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: WINDOW_END } } },
-      });
+      return commit(id, fenetreOuverte({ taskId: 'task-retour-1', orderId: ORDER, family: 'retry', reasonCode: reason, faultClass: 'buyer', number: 1, windowExpiresAt: WINDOW_END }));
     }
     if (path === '/rider/door/expire') {
       if (prior !== null) return prior;
@@ -274,10 +264,7 @@ function custody(world: RetourWorld, course: CourseState): Route {
       world.expiredInto = family;
       // A reschedule ends the attempt: the next passage gets its own one inspection.
       if (family === 'reschedule') world.inspectionRecorded = false;
-      world.finEnregistree = {
-        status: 200,
-        json: { ok: true, kind: 'window_expired', outcome: { family, reasonCode: world.ladder.reason, faultClass: 'buyer', attempt: { number: 2 } } },
-      };
+      world.finEnregistree = fenetreExpiree({ taskId: 'task-retour-1', orderId: ORDER, family, reasonCode: world.ladder.reason, faultClass: 'buyer', number: 2 });
       return commit(id, world.finEnregistree);
     }
     if (path === '/rider/return/open') {
@@ -330,7 +317,7 @@ const freshWorld = (): RetourWorld => ({
 });
 const courseInMode = (paymentMode: string): CourseState => ({
   status: 'active_unacknowledged', paymentMode, codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null, closed: false,
-  passage: 1, window: null, chaine: null, retourDecideAt: null,
+  passage: 1, window: null, chaine: { taskId: 'task-retour-1', packageId: `pkg-${ORDER}` }, retourDecideAt: null,
 });
 
 beforeEach(() => {
@@ -807,7 +794,8 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     await first.s.press('Le temps est passé');
     state.passage = 2;
     state.window = PASSAGE_2;
-    // chaine stays null: an older logistics Worker.
+    // No chain ids: an older logistics Worker.
+    state.chaine = null;
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('2e passage')).toBe(true);
     expect(w.calls.some((c) => c.path === '/rider/delivery/evidence')).toBe(false);

@@ -1,6 +1,7 @@
 import { act, type ReactTestInstance } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
+import { alerte } from './doubles/reponses-sera';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
 
@@ -92,7 +93,7 @@ function porteCoursier(incidents: Set<string>, codeMort = false): Route {
     if (!isId(id)) return { status: 400, json: { ok: false, reason: 'malformed' } };
     const duplicate = incidents.has(id);
     incidents.add(id);
-    return { status: 200, json: { ok: true, duplicate, incident: { commandId: id, state: 'open' }, event: 'safety.sos_created.v1' } };
+    return alerte({ commandId: id, duplicate });
   };
 }
 
@@ -329,7 +330,9 @@ describe('signed out: the alert leaves under the phone’s own id', () => {
   }, 20_000);
 
   it('Séra answers but does not take it: « not yet received, call Séra » — never the network sentence', async () => {
-    const w = wire([(path) => (path === '/sos/inconnu' ? { status: 503, json: { ok: false, reason: 'internal_error' } } : null)]);
+    // The door's own failure is a 500 it was never recorded giving; what reaches
+    // the phone here is a 5xx with no reason of the door's, the platform's.
+    const w = wire([(path) => (path === '/sos/inconnu' ? { status: 503, json: { ok: false } } : null)]);
     const s = await mountRider();
     await s.press('SOS');
     await holdSos(s);

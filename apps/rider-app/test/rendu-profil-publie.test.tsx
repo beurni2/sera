@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
+import { accepte, affectation, moi } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RÉEL — PROFIL-PUBLIÉ (founder ruling 2026-09-30, Boutik+
@@ -45,28 +46,20 @@ const logistics = (): Route => {
   let status = 'active_unacknowledged';
   return (path) => {
     if (path === '/rider/moi') {
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: 'rider-profil', displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: 'on_shift' },
-            assignment: {
-              assignmentId: 'as-1', taskId: 'task-1', orderId: 'ord-profil-1', status,
-              ackDeadline: null,
-              location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-              preuvePhotoRefs: [], repereAudioRef: null,
-              codeRamassage: 'ABC-DEF',
-              ramassageConfirmeAt: null, codeVerification: null, codeScelle: null,
-            },
-          },
-        },
-      };
+      return moi({
+        riderId: 'rider-profil',
+        assignment: affectation({
+          assignmentId: 'as-1',
+          taskId: 'task-1',
+          orderId: 'ord-profil-1',
+          status,
+          codeRamassage: 'ABC-DEF',
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') {
       status = 'acknowledged';
-      return { status: 200, json: { ok: true } };
+      return accepte();
     }
     return null;
   };

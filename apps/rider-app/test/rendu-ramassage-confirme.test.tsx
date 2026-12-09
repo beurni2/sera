@@ -3,6 +3,7 @@ import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
+import { scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — THE STALL WAITS FOR THE SUPPLIER'S WORD, ON ANY LOGISTICS ═══
@@ -75,8 +76,8 @@ function logistiqueAncienne(state: Ancienne): Route {
 
 const custody: Route = (path) => {
   if (path === '/rider/verification') return { status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } };
-  if (path === '/rider/custody/begin') return { status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-1', package_id: 'pkg-1' } } };
-  if (path === '/rider/transit/depart') return { status: 200, json: { ok: true, status: 'departed' } };
+  if (path === '/rider/custody/begin') return scelle({ taskId: 'task-1', packageId: 'pkg-1' });
+  if (path === '/rider/transit/depart') return trajet('departed');
   return null;
 };
 

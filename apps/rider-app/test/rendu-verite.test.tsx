@@ -4,6 +4,7 @@ import { mountRider, wire, wiredEnv, type Route, type Screen, type Wire } from '
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse, type CourseState } from './doubles/logistique-course';
+import { alerte, scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RÉEL — the rider's screen tells the truth ═══
@@ -95,10 +96,10 @@ function acte(held: Set<string>, hooks: { onVerify?: () => void; seal503?: () =>
     if (path === '/rider/custody/begin') {
       if (hooks.seal503?.() === true) return { status: 503, json: { ok: false, reason: 'rider_directory_unavailable' } };
       held.add(order);
-      return { status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-1', package_id: 'pkg-1' } } };
+      return scelle({ taskId: 'task-1', packageId: 'pkg-1' });
     }
-    if (path === '/rider/transit/depart') return { status: 200, json: { ok: true, status: 'departed' } };
-    if (path === '/rider/transit/arrive') return { status: 200, json: { ok: true, status: 'arrived' } };
+    if (path === '/rider/transit/depart') return trajet('departed');
+    if (path === '/rider/transit/arrive') return trajet('arrived');
     if (path === '/rider/delivery/evidence') {
       return held.has(order)
         ? { status: 200, json: { ok: true, status: 'evidence_recorded' } }
@@ -519,9 +520,10 @@ describe('a new code from the founder mid-course can be typed, and the course go
       },
       (p, b) => {
         if (p !== '/rider/sos') return null;
-        if (sosDown) return { status: 503, json: { ok: false, error: 'unavailable' } };
+        // A 5xx with no reason of the door's: the platform's, the door's own 500 was never recorded.
+        if (sosDown) return { status: 503, json: { ok: false } };
         sos.push(String(b?.['command_id']));
-        return { status: 200, json: { ok: true, duplicate: false, incident: { commandId: b?.['command_id'], state: 'open' }, event: 'safety.sos_created.v1' } };
+        return alerte({ commandId: String(b?.['command_id']), duplicate: false });
       },
       custody(new Set(), { seal503: () => sealDown }),
     ]);

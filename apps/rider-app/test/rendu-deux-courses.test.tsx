@@ -3,6 +3,7 @@ import { mountRider, wire, wiredEnv, type Route, type Screen, type Wire } from '
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse, type CourseState } from './doubles/logistique-course';
+import { moi, scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — TWO COURSES IN A ROW ON ONE PHONE: THE SECOND STARTS EMPTY ═══
@@ -88,7 +89,7 @@ function course(state: CourseState, order: string, extra: Record<string, unknown
 /** No course for him: the book no longer gives him one. */
 const aucune: Route = (path) =>
   path === '/rider/moi'
-    ? { status: 200, json: { ok: true, rider: { riderId: 'rider-rendu', displayName: 'Boss', certified: true, privacyAckOk: true, shift: { status: 'on_shift' }, assignment: null } } }
+    ? moi({ riderId: 'rider-rendu', assignment: null })
     : null;
 
 interface Dossier { verifiee: boolean; tenu: boolean; arrive: boolean; accord: boolean; refusValide: boolean; retourOuvert: boolean; rendu: boolean; paye: boolean; livre: boolean }
@@ -115,13 +116,13 @@ function custody(modeDe: (order: string) => string, dossiers: Map<string, Dossie
     if (path === '/rider/custody/begin') {
       if (!d.verifiee) return r(409, { ok: false, reason: 'verification_not_accepted' });
       d.tenu = true;
-      return r(200, { ok: true, status: 'custody_with_courier', chain: { task_id: `task-${o}`, package_id: `pkg-${o}` } });
+      return scelle({ taskId: `task-${o}`, packageId: `pkg-${o}` });
     }
-    if (path === '/rider/transit/depart') return d.tenu ? r(200, { ok: true, status: 'departed' }) : r(409, { ok: false, reason: 'custody_not_with_courier' });
+    if (path === '/rider/transit/depart') return d.tenu ? trajet('departed') : r(409, { ok: false, reason: 'custody_not_with_courier' });
     if (path === '/rider/transit/arrive') {
       if (!d.tenu) return r(409, { ok: false, reason: 'custody_not_with_courier' });
       d.arrive = true;
-      return r(200, { ok: true, status: 'arrived' });
+      return trajet('arrived');
     }
     if (path === '/rider/delivery/evidence') return d.arrive ? r(200, { ok: true, status: 'evidence_recorded' }) : r(409, { ok: false, reason: 'not_arrived' });
     if (path === '/rider/door/inspection') {
@@ -208,7 +209,8 @@ describe('two courses in a row on one phone', () => {
 
   it('the buyer refused and the parcel went home, then a new course: its check accepted, the seal goes and « En route » opens', async () => {
     let cur: 'A' | 'B' | null = 'A';
-    const retourA: Record<string, unknown> = { paymentMode: PREPAID, codeScelleRetour: 'RS-7Q2N-4KPM', codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null, passage: 1, window: null };
+    // Course A carries no voice note from her (`repereAudioRef` null, as the Worker gives a brief without one).
+    const retourA: Record<string, unknown> = { paymentMode: PREPAID, repereAudioRef: null, codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null, passage: 1 };
     const routes = { A: course(confirmee(), 'ord-A', retourA), B: course(confirmee(), 'ord-B', { paymentMode: PREPAID }) };
     const w = wire([(p, b) => (cur === null ? aucune(p, b) : routes[cur](p, b)), custody(() => PREPAID, new Map())]);
     const s = await mountRider();
