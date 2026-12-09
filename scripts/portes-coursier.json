@@ -1,0 +1,110 @@
+[
+  {
+    "producteur": "sera",
+    "methode": "GET",
+    "chemin": "/rider/moi",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/ack-privacy",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/shift/start",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/shift/end",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/assignment/ack",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/sos",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/sos/inconnu",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/verification",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/custody/begin",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/transit/depart",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/transit/arrive",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/delivery/evidence",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/delivery/drop",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/door/inspection",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/return/open",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/door/refusal",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/door/expire",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/return/handover",
+    "formes": []
+  }
+]
