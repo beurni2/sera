@@ -162,7 +162,8 @@ jobs:
           else
             echo "media:     $EXPO_PUBLIC_SERA_MEDIA_BASE"
           fi
-      - name: Publish rider-app preview update (EAS, non-interactive)
+      # The name carries the commit published: the live watch reads it back.
+      - name: Publish rider-app preview update (main@${{ steps.decide.outputs.sha }})
         if: steps.token.outputs.present == 'true'
         working-directory: apps/rider-app
         env:

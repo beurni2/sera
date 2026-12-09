@@ -26,8 +26,9 @@ name: restauration
 # in the step header before a mask can apply). It travels only in files under
 # the runner's temp folder, readable by this job alone, and the key the same.
 #
-# Only from main, behind the release guard, and only once the founder approves
-# the run (`production`). The plain-words page is docs/runbooks/RESTAURATION.md.
+# Only from main's newest commit, behind the rewind guard, and only once the
+# founder approves the run (`production`). The plain-words page is
+# docs/runbooks/RESTAURATION.md.
 
 on:
   workflow_dispatch:
@@ -74,8 +75,10 @@ permissions:
   actions: read
   pull-requests: read
 
+# One queue per service: a rewind waits behind that Worker's release or
+# rollback, and they behind it, one run at a time, never cancelling.
 concurrency:
-  group: restauration
+  group: release-${{ inputs.worker }}
   cancel-in-progress: false
 
 jobs:
@@ -86,12 +89,12 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      # Only a commit ci has passed — and whose newest finished ci run is
-      # green — can touch a live book. The reasons are in the script's header.
-      - name: Only a commit green in ci can touch a live book
+      # Only main's newest commit, with a green ci push run on it, can touch a
+      # live book. The reasons are in the script's header (THE REWIND).
+      - name: Only main's newest commit, green in ci, can touch a live book
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/release-guard.sh
+        run: bash scripts/release-guard.sh rewind
       # Every line of the name is hidden before anything else is said; then the
       # request is checked, so a wrong one stops before any key exists.
       - name: Read the request from the run's own record, hide the name, check it

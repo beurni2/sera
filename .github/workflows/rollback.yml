@@ -64,8 +64,10 @@ on:
 permissions:
   contents: read
 
+# One queue per service: a rollback waits behind that service's release or
+# data rewind, and they behind it, one run at a time, never cancelling.
 concurrency:
-  group: rollback
+  group: release-${{ inputs.service }}
   cancel-in-progress: false
 
 jobs:

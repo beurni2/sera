@@ -136,15 +136,16 @@ describe('who can start it, from where, and after whose tap', () => {
     expect(lignes).toContain('    environment: production');
   });
 
-  it('the release guard is the job\'s first run step', () => {
+  it('the rewind guard is the job\'s first run step (main\'s newest commit, green in a ci push run)', () => {
     const premier = job().etapes.map(script).find((s) => s.trim() !== '');
-    expect(premier?.trim()).toBe('bash scripts/release-guard.sh');
+    expect(premier?.trim()).toBe('bash scripts/release-guard.sh rewind');
   });
 
-  it('read permissions only, as the releases; one concurrency group that never cancels', () => {
+  it('read permissions only, as the releases; the chosen Worker\'s one queue, never cancelling', () => {
     expect(bloc('permissions').slice(1).filter((l) => l.trim() !== '').map((l) => l.trim()).sort()).toEqual(['actions: read', 'contents: read', 'pull-requests: read']);
     const conc = bloc('concurrency').slice(1).filter((l) => l.trim() !== '').map((l) => l.trim());
-    expect(conc).toEqual(['group: restauration', 'cancel-in-progress: false']);
+    // The same group as that Worker's release and rollback: one run per service at a time.
+    expect(conc).toEqual(['group: release-${{ inputs.worker }}', 'cancel-in-progress: false']);
     expect(yml()).not.toMatch(/cancel-in-progress:\s*true/);
   });
 
@@ -152,7 +153,7 @@ describe('who can start it, from where, and after whose tap', () => {
     const ids = job().etapes.map((e) => cleEtape(e, 'id')).filter((v): v is string => v !== null);
     expect(ids).toEqual(['entree', 'cle', 'attente', 'acte', 'retrait']);
     const etapes = job().etapes;
-    const garde = etapes.findIndex((e) => script(e).trim() === 'bash scripts/release-guard.sh');
+    const garde = etapes.findIndex((e) => script(e).trim() === 'bash scripts/release-guard.sh rewind');
     expect(garde).toBeLessThan(etapes.findIndex((e) => cleEtape(e, 'id') === 'entree'));
     expect(cleEtape(etapes.at(-1)!, 'id')).toBe('retrait');
   });

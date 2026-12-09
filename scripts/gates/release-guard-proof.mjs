@@ -16,10 +16,21 @@ import { join, resolve } from 'node:path';
  * like an unreachable API when a value is unset, and records what it was asked.
  *
  * allowed — main's newest commit, green; an open pull request's head from this
- *           repository, green;
+ *           repository that contains main's newest commit, green (main's
+ *           newest commit fetched first when the checkout lacks it);
  * refused — no green run; the newest finished run red (an older one green);
  *           a commit that is neither main's newest nor an open PR's head; a
- *           fork's PR head; ci, the newest run, the PR list or main unreadable.
+ *           fork's PR head; a PR head that does not contain main's newest
+ *           commit; a shallow checkout; ci, the newest run, the PR list or
+ *           main unreadable.
+ *
+ * The REWIND (`release-guard.sh rewind`, the data rewinds' first step) opens
+ * on main's newest commit when ci has a green PUSH run on it — a red scheduled
+ * or dispatched run on that same commit does not lock it; no green push run,
+ * any other commit, or an unreadable answer refuses.
+ *
+ * Every case runs inside a clone of the stand-in remote, as the release job
+ * runs inside its checkout.
  * Exit 0 when every case answers as it must, 1 otherwise, 2 when the proof
  * could not set itself up.
  */
@@ -52,6 +63,23 @@ git([...ident, 'commit', '-q', '--allow-empty', '-m', 'unshared'], remote);
 const stray = git(['rev-parse', 'HEAD'], remote);
 git(['checkout', '-q', 'main'], remote);
 
+/** The same history, where main has moved on past the pull request's branch point. */
+const avance = join(work, 'avance');
+git(['clone', '-q', remote, avance]);
+git(['checkout', '-q', '-B', 'main', 'origin/main'], avance);
+git(['branch', '-q', '-f', 'feature', 'origin/feature'], avance);
+git([...ident, 'commit', '-q', '--allow-empty', '-m', 'main moved on'], avance);
+const tip2 = git(['rev-parse', 'HEAD'], avance);
+
+/** A checkout of `from` like the release job's: whole history unless told otherwise. */
+const checkout = (from, opts = []) => {
+  const d = mkdtempSync(join(work, 'checkout-'));
+  git(['clone', '-q', ...opts, from, d]);
+  return d;
+};
+const plein = checkout(remote);
+const pleinAvance = checkout(avance);
+
 const bin = join(work, 'bin');
 mkdirSync(bin);
 const argsLog = join(work, 'gh-args');
@@ -60,6 +88,7 @@ writeFileSync(
   `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "${argsLog}"
 case "$*" in
+  *event=push*status=success*) v="\${GH_STUB_PUSH_GREEN-__unset__}" ;;
   *status=success*)   v="\${GH_STUB_GREEN-__unset__}" ;;
   *status=completed*) v="\${GH_STUB_NEWEST-__unset__}" ;;
   *pulls*)            v="\${GH_STUB_PRS-__unset__}" ;;
@@ -71,7 +100,7 @@ printf '%s\\n' "$v"
 );
 chmodSync(join(bin, 'gh'), 0o755);
 
-const run = (sha, answers, remoteUrl = remote) => {
+const run = (sha, answers, remoteUrl = remote, cwd = plein, args = []) => {
   rmSync(argsLog, { force: true });
   const env = {
     PATH: `${bin}:${process.env.PATH}`,
@@ -82,7 +111,7 @@ const run = (sha, answers, remoteUrl = remote) => {
     DEPLOY_REMOTE: remoteUrl,
   };
   for (const [k, v] of Object.entries(answers)) env[`GH_STUB_${k}`] = v;
-  return spawnSync('bash', [script], { encoding: 'utf8', env });
+  return spawnSync('bash', [script, ...args], { encoding: 'utf8', env, cwd });
 };
 
 const failures = [];
@@ -121,10 +150,40 @@ expect("the newest run unreadable → refused", run(tip, { GREEN: '1' }), 1, "co
 expect('the open pull requests unreadable → refused', run(prHead, green), 1, 'could not read the open pull requests');
 expect('main unreadable → refused', run(tip, green, join(work, 'no-such-remote')), 1, "could not read main's newest commit");
 
+// A pull request's head is released only when it CONTAINS main's newest commit.
+expect("an open PR's head that does not contain main's newest commit → refused",
+  run(prHead, { ...green, PRS: prs(`${REPO} ${prHead}`) }, avance, pleinAvance), 1, "does not contain main's newest commit");
+expect('a shallow checkout → refused (the check needs the history)',
+  run(prHead, { ...green, PRS: prs(`${REPO} ${prHead}`) }, remote, checkout(`file://${remote}`, ['--depth', '1', '--branch', 'feature'])), 1, 'shallow');
+expect("main's newest commit missing from the checkout → fetched, then the PR head that contains it is allowed",
+  run(prHead, { ...green, PRS: prs(`${REPO} ${prHead}`) }, remote, checkout(remote, ['--single-branch', '--branch', 'feature'])), 0, 'head of an open pull request');
+expect("main's newest commit itself, after main moved on → allowed",
+  run(tip2, green, avance, pleinAvance), 0, "main's newest commit");
+
+// The rewind: a green PUSH run on main's newest commit, whatever ran after it.
+const rewind = (sha, answers, remoteUrl = remote, cwd = plein) => run(sha, answers, remoteUrl, cwd, ['rewind']);
+const rouvert = rewind(tip, { PUSH_GREEN: '1', GREEN: '1', NEWEST: 'failure' });
+expect("rewind: main's newest commit with a green push run, a red scheduled run newest → allowed", rouvert, 0, 'green push run');
+const demande = existsSync(argsLog) ? readFileSync(argsLog, 'utf8') : '';
+if (!demande.includes(`${base}&event=push&status=success`) || demande.includes('status=completed')) {
+  failures.push(`the rewind's question was not « a green push run of ci on this commit », or it still asked for the newest run of any kind — gh was asked: ${demande.trim() || '(nothing)'}`);
+} else {
+  console.log("  ok — the rewind asks only for green push runs of ci on this commit, never the newest run of any kind");
+}
+expect('rewind: green only on a scheduled or dispatched run, no green push run → refused',
+  rewind(tip, { PUSH_GREEN: '0', GREEN: '1', NEWEST: 'success' }), 1, 'no green push run');
+expect("rewind: an open PR's head, green → refused (main's newest commit only)",
+  rewind(prHead, { PUSH_GREEN: '1', ...green, PRS: prs(`${REPO} ${prHead}`) }), 1, "only main's newest commit");
+expect("rewind: main's older commit after main moved on → refused",
+  rewind(tip, { PUSH_GREEN: '1', ...green }, avance, pleinAvance), 1, "only main's newest commit");
+expect("rewind: the push answer unreadable → refused", rewind(tip, { GREEN: '1', NEWEST: 'success' }), 1, 'could not read');
+expect('the ordinary release keeps its rule: a red newest run on main\'s newest commit still refuses it',
+  run(tip, { PUSH_GREEN: '1', GREEN: '1', NEWEST: 'failure' }), 1, 'newest finished run on');
+
 rmSync(work, { recursive: true, force: true });
 if (failures.length > 0) {
   console.error(`release-guard-proof FAILED — ${failures.length} case(s):`);
   for (const f of failures) console.error(`  - ${f}`);
   process.exit(1);
 }
-console.log("release-guard-proof OK — only a green commit that is main's newest or an open pull request's head is allowed; every other case is refused");
+console.log("release-guard-proof OK — only a green commit that is main's newest, or an open pull request's head containing it, is allowed; the rewind opens only on main's newest commit with a green push run; every other case is refused");

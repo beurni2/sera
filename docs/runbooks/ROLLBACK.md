@@ -66,6 +66,7 @@ Each service has a **floor**: the oldest release that reads everything the servi
 ### The road: the « rollback » workflow
 
 1. On GitHub, open **Actions → rollback → Run workflow**, on the branch **main**.
+   One run per service at a time. A waiting run replaced by a newer one shows « cancelled »: start it again. A release, a rollback and a rewind of the same service wait for each other.
 2. Pick the **service**. Leave **rollback** unticked: the run lists the releases it can reach, newest first. Each line says the release (« custody-deploy 42 »), its commit, the id of its **last version**, its date, which one is **LIVE**, and which are **below the floor**. It also reads what runs live now, and checks that its key finds the one Cloudflare account a rollback would use: it says only « account found: yes », never the account's id. If the key finds no account or more than one, the run goes red, and a rollback would be refused the same way. Nothing changes. Run it this way once after this workflow is released: it proves the key works before a real rollback needs it.
    The rollback reaches only the newest ten versions Cloudflare lists; an older one is refused.
 3. Run it again with **rollback** ticked and **version** set to the **last version** id of the release you want, copied from the list. An empty version is refused.

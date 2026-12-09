@@ -21,11 +21,18 @@ import { basename, join } from 'node:path';
  *      a shell only through that step's `env:`, never pasted into its text;
  *   5. a workflow that holds CLOUDFLARE_API_TOKEN with a job whose first `run:`
  *      step is not `bash scripts/release-guard.sh` — except an app publish (rule 7, which starts with
- *      its own decision) and the one rollback workflow (rule 8), by name;
- *      and an unnamed workflow that publishes an app (EXPO_TOKEN, a Pages
- *      upload): every publish is one of the files rule 7 names.
+ *      its own decision), the one rollback workflow (rule 8) and the data
+ *      rewinds (rule 14), by name; and an unnamed workflow that publishes an
+ *      app (EXPO_TOKEN, a Pages upload): every publish is one of the files rule 7 names.
+ *      Every such job (and every service release and rewind) OPENS with its
+ *      guard: at most one pinned actions/checkout first, holding only name,
+ *      uses and with (with: only fetch-depth and persist-credentials — a ref,
+ *      a repository, a path or an env: would check out other code than the
+ *      commit released), then the guard step itself, holding only name, env
+ *      (GH_TOKEN: ${{ github.token }} alone) and run, never an `if:` or a
+ *      `continue-on-error:` that would let the job go on past a refusal;
  * And the release rules on the files this repository names:
- *   6. SERVICE RELEASES (custody-deploy, logistics-deploy): the guard first in every job,
+ *   6. SERVICE RELEASES (custody-deploy, logistics-deploy): the guard opening every job,
  *      `environment: production` on every job, `actions: read` in the
  *      permissions (and `pull-requests: read`), never `cancel-in-progress: true`;
  *   7. APP PUBLISHES (expo-preview): started by a finished `ci` run on
@@ -41,7 +48,15 @@ import { basename, join } from 'node:path';
  *   8. ROLLBACK (rollback.yml): dispatch only, on main only,
  *      `environment: production` on every job, and it never builds,
  *      bundles or uploads code — it only points the service back at a
- *      version Cloudflare already holds;
+ *      version Cloudflare already holds. What it runs is NAMED, and the rest
+ *      refused (CONFIG.rollback): only the actions checkout, pnpm/action-setup
+ *      and setup-node; wrangler only as `pnpm exec wrangler` versions list,
+ *      versions view, deployments list or versions secret list; pnpm only
+ *      `install --frozen-lockfile` or `exec wrangler`; node only `-e` or the
+ *      decide script; curl only a read, or a POST (`-X POST` or
+ *      `--data-binary`) to "$URL" or "$URL?force=true", with only the options
+ *      it names (no -T, --upload-file, -F, --form, no other method), on one
+ *      line; URL only the deployments address and API only Cloudflare's;
  *   9. the custody release writes the delivery key (SHOP_PROGRESS_SECRET) onto
  *      the live Worker only when the person dispatching asks for it — a
  *      boolean input, default false — never on every run;
@@ -49,7 +64,10 @@ import { basename, join } from 'node:path';
  *      11:00 and 17:00 UTC), not only on a push; and the live watch
  *      (CONFIG.watch) runs half an hour after each of those runs, its first
  *      step printing how long ago the board and the watch last passed
- *      (scripts/watch-age.sh) — GitHub runs schedules late or not at all.
+ *      (scripts/watch-age.sh) — GitHub runs schedules late or not at all —
+ *      and a step that asks, for each app publish, whether the commit its
+ *      newest publish named is still main's (WATCH_PUBLISH: <publish>,
+ *      `bash scripts/live-watch.sh`): an app has no /health to ask.
  * And over every workflow file again:
  *  11. KEYS STAY IN THEIR BOX: a job reads a secret only inside an
  *      environment that holds it. With no `environment:` (and anywhere outside
@@ -67,10 +85,23 @@ import { basename, join } from 'node:path';
  *      inside the whole `inputs`, `github.event` or `github`: the runner
  *      prints a step's env in its log, so the step reads it from the event
  *      file and masks it first.
+ *  14. DATA REWINDS (CONFIG.rewinds): every job opens with
+ *      `bash scripts/release-guard.sh rewind` (main's newest commit, with a
+ *      green ci push run on it); no other workflow runs the rewind guard;
+ *  15. ONE QUEUE PER SERVICE (CONFIG.queues): a service's release, the
+ *      rollback and the data rewind wait in the same top-level concurrency
+ *      group, `release-<service>`, never cancelling; where the group names a
+ *      dispatch input, that input is a choice of exactly the services.
  * And the deploy tool: the custody and logistics manifests pin wrangler to
  * one exact version, the same in both (the workflows call it from the lock file).
  * Scanning `.github/workflows` (the default), every file rules 6–10 name must
  * exist. A fixture folder or file is scanned for what it holds.
+ *
+ * WHAT IT DOES NOT READ, stated so green is never read as more: inside a
+ * `run:` script it reads only the words it names (wrangler, pnpm, node,
+ * curl, npx, the guards, URL and API). It does not follow `git config`,
+ * `trap`, npm, a shell script a step runs, the code inside `node -e`, or the
+ * env: of a job or a whole workflow. Those stay with review.
  *
  * Usage: deploy-chain-locked.mjs [workflowsDirOrFile]   (default .github/workflows)
  */
@@ -80,6 +111,43 @@ const CONFIG = {
     "custody-deploy.yml",
     "logistics-deploy.yml"
   ],
+  "rewinds": [
+    "restauration.yml"
+  ],
+  "rewindGuard": "bash scripts/release-guard.sh rewind",
+  "queues": {
+    "custody-deploy.yml": "release-custody-service",
+    "logistics-deploy.yml": "release-logistics-service",
+    "rollback.yml": "release-${{ inputs.service }}",
+    "restauration.yml": "release-${{ inputs.worker }}"
+  },
+  "rollback": {
+    "uses": [
+      "actions/checkout",
+      "pnpm/action-setup",
+      "actions/setup-node"
+    ],
+    "wrangler": [
+      "versions list",
+      "versions view",
+      "deployments list",
+      "versions secret list"
+    ],
+    "pnpm": [
+      "install --frozen-lockfile",
+      "exec wrangler"
+    ],
+    "node": [
+      "-e",
+      "\"$ROOT/scripts/rollback/decide.mjs\""
+    ],
+    "api": "https://api.cloudflare.com/client/v4",
+    "switchUrl": "\"$API/accounts/$ACCOUNT/workers/scripts/$SERVICE/deployments\"",
+    "switchTargets": [
+      "\"$URL\"",
+      "\"$URL?force=true\""
+    ]
+  },
   "publishes": [
     "expo-preview.yml"
   ],
@@ -296,6 +364,145 @@ const bare = (expr) => (expr ?? '').trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$
 
 const hasLine = (block, re) => (block ?? []).some((l) => re.test(l));
 const has = (lines, re) => lines.some((l) => re.test(strip(l)));
+const esc = (s) => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+
+/** A step's own keys in order, each with its inline value and the lines under it. */
+function fieldsOf(step) {
+  const keyAt = step[0].match(/^(\s*-\s+)/)?.[1].length ?? -1;
+  const out = [];
+  step.forEach((l, n) => {
+    if (l.trim() === '') return;
+    const text = n === 0 ? ' '.repeat(keyAt) + l.slice(keyAt) : l;
+    if (indentOf(text) === keyAt) {
+      const m = text.match(/^\s*([^\s:]+):(?:\s+(.*))?$/);
+      out.push({ key: m ? m[1] : text.trim(), value: (m?.[2] ?? '').trim(), under: [] });
+    } else if (out.length > 0) out[out.length - 1].under.push(text.trim());
+  });
+  return out;
+}
+
+/**
+ * Why a keyed job does not open with its guard, or null when it does. At most
+ * one pinned actions/checkout comes first, holding only name, uses and with
+ * (with: only fetch-depth and persist-credentials — any other input checks out
+ * other code than the commit released); then the guard step itself: its run:
+ * exactly the guard, only name, env and run, env only the job's own token, and
+ * never an if: or continue-on-error:, which would let the job go on past a refusal.
+ */
+const CHECKOUT_WITH = ['fetch-depth', 'persist-credentials'];
+function notGuardFirst(job, guard) {
+  const steps = stepsOf(job);
+  let n = 0;
+  const first = steps[0] === undefined ? [] : fieldsOf(steps[0]);
+  if (/^actions\/checkout@/.test(first.find((f) => f.key === 'uses')?.value ?? '')) {
+    const other = first.filter((f) => !['name', 'uses', 'with'].includes(f.key)).map((f) => f.key);
+    if (other.length > 0) return `its checkout carries ${other.join(', ')} (only name, uses and with)`;
+    const w = first.find((f) => f.key === 'with');
+    const bad = w === undefined ? [] : w.value !== '' ? [w.value] : w.under.filter((l) => !CHECKOUT_WITH.includes(l.split(':')[0].trim()));
+    if (bad.length > 0) return `its checkout's with: holds ${bad.join(', ')} (only ${CHECKOUT_WITH.join(' and ')}: anything else checks out other code than the commit released)`;
+    n = 1;
+  }
+  if (steps[n] === undefined) return 'it has no guard step';
+  const f = fieldsOf(steps[n]);
+  if (f.find((x) => x.key === 'run')?.value !== guard) return `step ${n + 1} is not the guard (\`run: ${guard}\`, first or right after one checkout)`;
+  if (f.some((x) => x.key === 'if')) return 'its guard step has an if: (the guard always runs)';
+  if (f.some((x) => x.key === 'continue-on-error')) return 'its guard step has continue-on-error: (a refusal must stop the job)';
+  const other = f.filter((x) => !['name', 'env', 'run'].includes(x.key)).map((x) => x.key);
+  if (other.length > 0) return `its guard step carries ${other.join(', ')} (only name, env and run)`;
+  const env = f.find((x) => x.key === 'env');
+  if (env !== undefined && (env.value !== '' || env.under.length !== 1 || !/^GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}$/.test(env.under[0]))) return 'its guard step\'s env: holds more than GH_TOKEN: ${{ github.token }}';
+  return null;
+}
+
+/** The options of a dispatch input of type choice, or null when it is not one. */
+function choiceOf(on, input) {
+  const lines = on ?? [];
+  const at = lines.findIndex((l) => new RegExp(`^\\s+${esc(input)}:\\s*$`).test(l));
+  if (at < 0) return null;
+  const body = [];
+  for (const l of lines.slice(at + 1)) {
+    if (l.trim() !== '' && indentOf(l) <= indentOf(lines[at])) break;
+    body.push(l);
+  }
+  const o = body.findIndex((l) => /^\s+options:\s*$/.test(l));
+  if (!body.some((l) => /^\s+type:\s*choice\s*$/.test(l)) || o < 0) return null;
+  const opts = [];
+  for (const l of body.slice(o + 1)) {
+    if (l.trim() === '') continue;
+    const m = l.match(/^\s*-\s+(\S+)\s*$/);
+    if (m === null) break;
+    opts.push(m[1].replace(/^['"]|['"]$/g, ''));
+  }
+  return opts;
+}
+
+/** Every line a run: script holds (inline or block), with its line number. */
+function runLinesOf(raw) {
+  const out = [];
+  let ind = -1;
+  raw.forEach((line, i) => {
+    if (ind >= 0) {
+      if (line.trim() === '' || indentOf(line) > ind) { out.push({ at: i + 1, text: line }); return; }
+      ind = -1;
+    }
+    const m = strip(line).match(/^(\s*)(?:-\s+)?run:\s*(.*)$/);
+    if (m === null) return;
+    if (/^[|>][-+]?$/.test(m[2].trim())) ind = m[1].length;
+    else out.push({ at: i + 1, text: m[2] });
+  });
+  return out;
+}
+
+/** A command's words up to the end of the command, quotes kept; a redirect's
+ *  number (`2>`) is not a word. */
+function shellWords(s) {
+  const words = [];
+  let cur = '';
+  let started = false;
+  let q = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q !== null) {
+      cur += c;
+      if (c === q) q = null;
+      else if (c === '\\' && q === '"') cur += s[++i] ?? '';
+      continue;
+    }
+    if (c === '"' || c === "'") { q = c; cur += c; started = true; continue; }
+    if (/\s/.test(c)) { if (started) words.push(cur); cur = ''; started = false; continue; }
+    if (/[)|;&<>]/.test(c)) {
+      if (started && !((c === '>' || c === '<') && /^\d+$/.test(cur))) words.push(cur);
+      return words;
+    }
+    cur += c;
+    started = true;
+  }
+  if (started) words.push(cur);
+  return words;
+}
+
+/** Why one curl in the rollback is not a read or the switch, or null. */
+const CURL_ARGS = ['-m', '--max-time', '-o', '--output', '-w', '--write-out', '-H', '--header', '-X', '--request', '--data-binary'];
+function curlWhy(rest, targets) {
+  if (/\\\s*$/.test(rest)) return 'continues on the next line (one curl, one line, so all of it is read)';
+  let method = null;
+  let data = false;
+  const named = [];
+  const words = shellWords(rest);
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (!w.startsWith('-')) { named.push(w); continue; }
+    if (/^-[sSf]+$/.test(w) || ['--silent', '--show-error', '--fail'].includes(w)) continue;
+    if (!CURL_ARGS.includes(w)) return `uses an option this gate does not allow (${w}: only ${['-s', '-S', '-f', ...CURL_ARGS].join(' ')})`;
+    const v = words[++i];
+    if (v === undefined) return `ends without the value of ${w}`;
+    if (w === '-X' || w === '--request') method = v.replace(/^['"]|['"]$/g, '');
+    if (w === '--data-binary') data = true;
+  }
+  if (method !== null && method !== 'POST') return `uses the method ${method} (only a read, or the switch's POST)`;
+  if ((method === 'POST' || data) && (named.length !== 1 || !targets.includes(named[0]))) return `sends to ${named.join(' ') || 'nothing named'} (it sends only to ${targets.join(' or ')})`;
+  return null;
+}
 
 for (const file of files) {
   const name = basename(file);
@@ -304,6 +511,7 @@ for (const file of files) {
   let hasPermissions = false;
   let runIndent = -1; // >= 0 while inside a `run: |` block
   let holdsDeployToken = false;
+  const actions = [];
   const npxOk = (text) => {
     const calls = text.match(/(^|[\s;|&(])npx\s+\S+/g) ?? [];
     return calls.every((c) => allowedNpx.includes(c.trim().replace(/^[;|&(]/, '').trim()));
@@ -323,6 +531,7 @@ for (const file of files) {
     if (/^permissions:/.test(line)) hasPermissions = true;
     if (/CLOUDFLARE_API_TOKEN/.test(code)) holdsDeployToken = true;
     const uses = code.match(/^\s*(?:-\s+)?uses:\s*(\S+)/);
+    if (uses) actions.push({ at, action: uses[1].split('@')[0] });
     if (uses && !/^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/.test(uses[1])) {
       refused.push(`${at} action not pinned to a commit SHA: ${uses[1]}`);
     }
@@ -342,22 +551,49 @@ for (const file of files) {
   const isService = CONFIG.services.includes(name);
   const isPublish = CONFIG.publishes.includes(name);
   const isRollback = name === 'rollback.yml';
+  const isRewind = (CONFIG.rewinds ?? []).includes(name);
   const publishesApp = has(raw, /EXPO_TOKEN|actions\/deploy-pages@|pages deploy/);
   const on = topBlock(raw, 'on');
   const perms = topBlock(raw, 'permissions');
   const conc = topBlock(raw, 'concurrency');
   const jobs = jobsOf(raw);
 
-  if (holdsDeployToken && !isPublish && !isRollback && !isService) {
+  if (holdsDeployToken && !isPublish && !isRollback && !isService && !isRewind) {
     for (const job of jobs) {
       const first = firstRunOf(job);
       if (first !== CONFIG.guard) refused.push(`${file} job ${job.name} deploys but its first run: step is not \`${CONFIG.guard}\` (found: ${first ?? 'none'})`);
+      const why = notGuardFirst(job, CONFIG.guard);
+      if (why !== null) refused.push(`${file} job ${job.name} does not open with its guard: ${why}`);
+    }
+  }
+  // 14. A data rewind opens with the rewind guard, and only a rewind may run it.
+  if (isRewind) {
+    for (const job of jobs) {
+      const first = firstRunOf(job);
+      if (first !== CONFIG.rewindGuard) refused.push(`${file} job ${job.name} is a data rewind whose first run: step is not \`${CONFIG.rewindGuard}\` (found: ${first ?? 'none'})`);
+      const why = notGuardFirst(job, CONFIG.rewindGuard);
+      if (why !== null) refused.push(`${file} job ${job.name} does not open with its guard: ${why}`);
+    }
+  } else if (CONFIG.rewindGuard && has(raw, new RegExp(`${esc(CONFIG.rewindGuard)}\\b`))) {
+    refused.push(`${file} runs the rewind guard, which only the data rewinds (${CONFIG.rewinds.join(', ')}) may run`);
+  }
+  // 15. One queue per service: its release, its rollback and its rewind wait
+  // in the same top-level group, one run at a time, never cancelling.
+  const queue = CONFIG.queues?.[name];
+  if (queue !== undefined) {
+    const group = (conc ?? []).map((l) => l.match(/^\s+group:\s*(.*?)\s*$/)?.[1]).find((g) => g !== undefined);
+    if (group !== queue || !hasLine(conc, /^\s+cancel-in-progress:\s*false\s*$/)) refused.push(`${file} does not wait in its service's one queue (top-level concurrency: group: ${queue}, cancel-in-progress: false; found: ${group ?? 'none'})`);
+    const input = queue.match(/\$\{\{\s*inputs\.([\w-]+)\s*\}\}/)?.[1];
+    if (input !== undefined) {
+      const names = Object.values(CONFIG.queues).filter((g) => !g.includes('${{')).map((g) => g.replace(/^release-/, ''));
+      const opts = choiceOf(on, input);
+      if (opts === null || opts.length !== names.length || !names.every((x) => opts.includes(x))) refused.push(`${file} input ${input} is not a choice of exactly ${names.join(', ')} (its queue must be the one that service's release waits in)`);
     }
   }
   if (publishesApp && !isPublish && !isRollback && !isService) {
     refused.push(`${file} publishes an app but is not one of the app publishes this gate knows (${CONFIG.publishes.join(', ') || 'none'})`);
   }
-  if (has(raw, /cancel-in-progress:\s*true/) && (isService || isPublish || isRollback)) {
+  if (has(raw, /cancel-in-progress:\s*true/) && (isService || isPublish || isRollback || isRewind)) {
     refused.push(`${file} may cancel a release or publish in flight (cancel-in-progress: true)`);
   }
 
@@ -365,6 +601,8 @@ for (const file of files) {
     for (const job of jobs) {
       const first = firstRunOf(job);
       if (first !== CONFIG.guard) refused.push(`${file} job ${job.name} is a service release whose first run: step is not \`${CONFIG.guard}\` (found: ${first ?? 'none'})`);
+      const why = notGuardFirst(job, CONFIG.guard);
+      if (why !== null) refused.push(`${file} job ${job.name} does not open with its guard: ${why}`);
     }
     for (const need of CONFIG.servicePermissions) {
       if (!hasLine(perms, new RegExp(`^\\s+${need}:\\s*read\\s*$`))) refused.push(`${file} is a service release without \`${need}: read\` (its guard reads ci through the job's own token)`);
@@ -457,6 +695,37 @@ for (const file of files) {
       if (CONFIG.requireEnvironment && !hasLine(job.lines, /^ {4}environment:\s*production\s*$/)) refused.push(`${file} job ${job.name} rolls back without \`environment: production\``);
     }
     if (has(raw, /pnpm build|bundle:worker|wrangler(\s+\S+)*\s+deploy\b|pages deploy|eas update|esbuild/)) refused.push(`${file} is the rollback but builds or uploads code (it may only point a service back at a version Cloudflare holds)`);
+    // What it may run, named: anything else is refused, not listed as banned.
+    const R = CONFIG.rollback;
+    for (const { at, action } of actions) {
+      if (!R.uses.includes(action)) refused.push(`${at} the rollback uses ${action} (only ${R.uses.join(', ')})`);
+    }
+    const word = (w) => new RegExp(`(?<![\\w-])${w}(?![\\w-])`, 'g');
+    const then = (list, text) => list.some((c) => new RegExp(`^\\s+${c.split(' ').map(esc).join('\\s+')}(?=$|[\\s;|&)>])`).test(text));
+    for (const { at, text } of runLinesOf(raw)) {
+      if (text.trim().startsWith('#')) continue;
+      const where = `${file}:${at}`;
+      const rest = (m) => text.slice(m.index + m[0].length);
+      for (const m of text.matchAll(word('wrangler'))) {
+        if (!/pnpm\s+exec\s+$/.test(text.slice(0, m.index)) || !then(R.wrangler, rest(m))) refused.push(`${where} the rollback runs a wrangler command it does not allow (only pnpm exec wrangler ${R.wrangler.join(', ')})`);
+      }
+      for (const m of text.matchAll(word('pnpm'))) {
+        if (!then(R.pnpm, rest(m))) refused.push(`${where} the rollback runs a pnpm command it does not allow (only pnpm ${R.pnpm.join(', pnpm ')})`);
+      }
+      for (const m of text.matchAll(word('node'))) {
+        if (!then(R.node, rest(m))) refused.push(`${where} the rollback runs node on something it does not allow (only node ${R.node.join(', node ')})`);
+      }
+      for (const m of text.matchAll(word('curl'))) {
+        const why = curlWhy(rest(m), R.switchTargets);
+        if (why !== null) refused.push(`${where} the rollback's curl ${why}`);
+      }
+      // The switch's address, and the API it stands on, are the ones named.
+      let left = text.replace(new RegExp(`(^|\\s)URL=${esc(R.switchUrl)}(?=$|[\\s;])`, 'g'), ' ');
+      for (const t of R.switchTargets) left = left.split(t).join(' ');
+      if (/\bURL\b/.test(left)) refused.push(`${where} the rollback sets or sends to an address other than the switch (URL=${R.switchUrl}, sent to ${R.switchTargets.join(' or ')})`);
+      left = text.replace(new RegExp(`(^|\\s)API=${esc(R.api)}(?=$|[\\s;])`, 'g'), ' ').split('$API/accounts').join(' ');
+      if (/\bAPI\b/.test(left)) refused.push(`${where} the rollback sets or reads the API other than as API=${R.api}, read as $API/accounts`);
+    }
   }
 
   if (CONFIG.keyWrite && name === CONFIG.keyWrite.file) {
@@ -483,6 +752,11 @@ for (const file of files) {
     if (!hasLine(on, /^\s+- cron:\s*'30 5,11,17 \* \* \*'\s*$/)) refused.push(`${file} does not watch half an hour after each board run (want cron '30 5,11,17 * * *')`);
     const ages = jobs.flatMap((job) => stepsOf(job)).filter((step) => has(step, /^\s*(?:-\s+)?run:\s*bash scripts\/watch-age\.sh /));
     if (ages.length === 0) refused.push(`${file} never prints how long ago the board and this watch last passed (bash scripts/watch-age.sh)`);
+    // An app has no /health: the watch reads the commit its newest publish names.
+    for (const p of CONFIG.publishes) {
+      const watched = jobs.flatMap((job) => stepsOf(job)).some((s) => has(s, new RegExp(`^\\s+WATCH_PUBLISH:\\s*${esc(p)}\\s*$`)) && has(s, /^\s*(?:-\s+)?run:\s*bash scripts\/live-watch\.sh /) && ['', '!cancelled()'].includes(bare(stepKey(s, 'if'))));
+      if (!watched) refused.push(`${file} never checks that the app ${p} publishes runs main (a step with WATCH_PUBLISH: ${p} running bash scripts/live-watch.sh, no if: but !cancelled())`);
+    }
   }
 
   // 11. KEYS STAY IN THEIR BOX.
@@ -575,7 +849,7 @@ for (const file of files) {
 }
 
 if (repoMode) {
-  const named = [...CONFIG.services, ...CONFIG.publishes, 'rollback.yml', ...(CONFIG.ciSchedule ? ['ci.yml'] : []), ...(CONFIG.watch ? [CONFIG.watch] : []), ...(CONFIG.keyWrite ? [CONFIG.keyWrite.file] : [])];
+  const named = [...CONFIG.services, ...CONFIG.publishes, 'rollback.yml', ...(CONFIG.rewinds ?? []), ...(CONFIG.ciSchedule ? ['ci.yml'] : []), ...(CONFIG.watch ? [CONFIG.watch] : []), ...(CONFIG.keyWrite ? [CONFIG.keyWrite.file] : [])];
   for (const n of new Set(named)) {
     if (!existsSync(join(dir, n))) refused.push(`${join(dir, n)} is missing (this gate names it)`);
   }
@@ -605,4 +879,4 @@ if (refused.length > 0) {
   for (const r of refused) console.error(`  - ${r}`);
   process.exit(1);
 }
-console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every service release starts with its guard, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back, every key read inside its environment${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs three times a day' : ''}${CONFIG.watch ? ', the live watch follows each board and prints the age of the last passes' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);
+console.log(`deploy-chain-locked OK — ${files.length} workflow(s): actions SHA-pinned, no npx beyond the named exact one, permissions declared, no secret in a script, every keyed job opens with its guard (the rewind guard only in a data rewind), one queue per service, every app publish follows a green ci on main, obeys its decision and never cancels, the rollback only rolls back and runs only what it names, every key read inside its environment${CONFIG.keyWrite ? ', the delivery key is written only when asked' : ''}${CONFIG.ciSchedule ? ', the board runs three times a day' : ''}${CONFIG.watch ? ', the live watch follows each board, prints the age of the last passes and checks each app publish' : ''}${wranglers.size ? `; wrangler ${[...wranglers][0]} pinned exactly` : ''}`);
