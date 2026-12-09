@@ -5,21 +5,21 @@ import { ecrireStocke, lu } from './retrait-ancien';
 /**
  * ═══ EVERY ORDER RETIRED WHOLE SAYS SO IN ITS OWN COLD RECORD ═══
  *
- * The mark « this whole order was retired » is kept twice this release: hot,
- * in the values every request loads, and cold, in the order's own record
- * `retrait:v1:<orderId>` (retrait-froid.e2e). The hot copy can only stop once
- * the cold one says the same for EVERY order — so this proves, by reading the
- * stored values themselves:
+ * The mark « this whole order was retired » lives in the order's own cold
+ * record `retrait:v1:<orderId>` (retrait-froid.e2e); the release before kept
+ * it hot too, in the values every request loads. This proves, by reading the
+ * stored values themselves, that the cold record says « whole » for EVERY
+ * order and that no hot mark is written:
  *
  *   · an article first retired alone, then its whole package: the article
  *     had nothing left to sweep, and its cold record still said « one article
- *     alone » while the hot mark said « whole »;
+ *     alone »;
  *   · an order an older release retired, hot mark only: when the object
- *     wakes, its cold record is written from the hot mark.
+ *     wakes, its cold record is written from the hot mark, and the hot mark
+ *     is gone at the next save.
  *
- * Each case then takes the hot mark off by hand, on the stopped object, and
- * asks the door that reads it: custody's « return opened » must still hear
- * « no course will carry it » from the cold record alone.
+ * Each case then wakes the object again and asks the door that reads the
+ * mark: custody's « return opened » must hear « no course will carry it ».
  */
 
 let b: Banc | undefined;
@@ -39,17 +39,7 @@ const retourOuvert = async (b: Banc, O: string, id: string) => {
   return { status: res.status, json: (await res.json()) as Json };
 };
 
-type Projections = { readiness: Json; retires: Json; retiresEntiers: Json } & Json;
-
-/** The hot marks of these orders taken off, on the stopped object. */
-const sansMarqueChaude = (orderIds: readonly string[]) => (dir: string) => {
-  const proj = lu<Projections>(dir, 'snap:projections:v1')!;
-  for (const o of orderIds) {
-    expect(proj.retiresEntiers[o], `${o}'s hot mark was there to take off`).toBe(true);
-    delete proj.retiresEntiers[o];
-  }
-  expect(ecrireStocke(dir, 'snap:projections:v1', proj)).toBe(1);
-};
+type Projections = { readiness: Json; retires: Json; retiresEntiers?: Json } & Json;
 
 describe('every order retired whole is marked whole in its cold record — the real Worker', () => {
   it('an article retired alone, then its whole package: both cold records say « whole »', async () => {
@@ -70,19 +60,18 @@ describe('every order retired whole is marked whole in its cold record — the r
     // Then the other is cancelled, and the desk retires the whole package.
     expect((await annuler(B)).status).toBe(200);
     expect((await ops(b, '/ops/order/retirer', { command_id: 'rfe-b', orderId: B, colisEntier: true })).json).toMatchObject({ ok: true, status: 'retire' });
-    const proj = lu<Projections>(b.dir, 'snap:projections:v1')!;
-    expect([proj.retiresEntiers[A], proj.retiresEntiers[B]], 'the hot marks').toEqual([true, true]);
+    expect(lu<Projections>(b.dir, 'snap:projections:v1'), 'no hot marks').not.toHaveProperty('retiresEntiers');
     for (const o of [A, B]) {
       expect(lu<Json>(b.dir, `retrait:v1:${o}`), `${o}'s cold record says « whole »`).toMatchObject({ orderId: o, entier: true });
     }
 
-    await b.redemarrer(sansMarqueChaude([A, B]));
+    await b.redemarrer();
     for (const [o, id] of [[A, 'rfe-ro-a'], [B, 'rfe-ro-b']] as const) {
-      expect(await retourOuvert(b, o, id), `${o}, read from its cold record alone`).toEqual({ status: 200, json: { ok: true, status: 'aucune_course' } });
+      expect(await retourOuvert(b, o, id), `${o}, read from its cold record`).toEqual({ status: 200, json: { ok: true, status: 'aucune_course' } });
     }
   }, 120_000);
 
-  it('an order an older release retired with the hot mark only: once the object wakes, its cold record says « whole »', async () => {
+  it('an order an older release retired with the hot mark only: once the object wakes, its cold record says « whole », and the hot mark is gone at the next save', async () => {
     b = banc();
     const O = 'ord-rfc';
     expect((await intake(b, '/intake/readiness', { orderId: O, ready: true, asOf: T, supplierRef: SUPPLIER })).status).toBe(200);
@@ -90,17 +79,19 @@ describe('every order retired whole is marked whole in its cold record — the r
     await b.redemarrer((dir) => {
       const proj = lu<Projections>(dir, 'snap:projections:v1')!;
       delete proj.readiness[O];
-      proj.retiresEntiers[O] = true;
+      (proj.retiresEntiers ??= {})[O] = true;
       expect(ecrireStocke(dir, 'snap:projections:v1', proj)).toBe(1);
     });
     expect(lu<Json>(b.dir, `retrait:v1:${O}`), 'nothing cold before it wakes').toBeUndefined();
 
     await tableau(b);
     expect(lu<Json>(b.dir, `retrait:v1:${O}`), 'written from the hot mark').toMatchObject({ orderId: O, entier: true });
-    expect(lu<Projections>(b.dir, 'snap:projections:v1')!.retiresEntiers[O], 'the hot mark stays this release').toBe(true);
+    // The next save leaves the hot mark out, and nothing writes it back.
+    expect((await intake(b, '/intake/readiness', { orderId: 'ord-rfc-autre', ready: true, asOf: T, supplierRef: SUPPLIER })).status).toBe(200);
+    expect(lu<Projections>(b.dir, 'snap:projections:v1'), 'the hot mark gone').not.toHaveProperty('retiresEntiers');
 
-    await b.redemarrer(sansMarqueChaude([O]));
-    expect(await retourOuvert(b, O, 'rfc-ro1'), 'read from its cold record alone').toEqual({ status: 200, json: { ok: true, status: 'aucune_course' } });
+    await b.redemarrer();
+    expect(await retourOuvert(b, O, 'rfc-ro1'), 'read from its cold record').toEqual({ status: 200, json: { ok: true, status: 'aucune_course' } });
     // An order nobody retired is still not settled: custody sends again.
     expect(await retourOuvert(b, 'ord-rfc-jamais', 'rfc-ro2')).toEqual({ status: 409, json: { ok: false, reason: 'aucune_course' } });
   }, 120_000);

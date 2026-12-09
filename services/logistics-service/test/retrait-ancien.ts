@@ -77,7 +77,7 @@ export function commeUnRetraitAncien(dir: string, orderId: string, custodianNow:
   const queue = lu<{ tasks: [string, { orderId: string }][] } & Json>(dir, 'snap:queue:v1')!;
   const lease = lu<{ leases: Lease[] } & Json>(dir, 'snap:lease:v1')!;
   const witness = lu<string[]>(dir, 'snap:witness:v1')!;
-  const proj = lu<{ funding: Json; readiness: Json; colis: Json; retires: Json; retiresEntiers: Json }>(dir, 'snap:projections:v1')!;
+  const proj = lu<{ funding: Json; readiness: Json; colis: Json; retires: Json; retiresEntiers?: Json }>(dir, 'snap:projections:v1')!;
   const briefs = lu<Json>(dir, 'snap:briefs:v1')!;
   const ramassage = lu<Json>(dir, 'snap:ramassage:v1')!;
   const codes = lu<Json>(dir, 'snap:code-verification:v1')!;
@@ -121,7 +121,7 @@ export function commeUnRetraitAncien(dir: string, orderId: string, custodianNow:
   delete proj.readiness[orderId];
   delete proj.colis[orderId];
   delete proj.retires[orderId];
-  proj.retiresEntiers[orderId] = true;
+  (proj.retiresEntiers ??= {})[orderId] = true;
   faits[orderId] = { custodian: custodianNow, packageId, asOf: new Date().toISOString() };
 
   const ecrits = [

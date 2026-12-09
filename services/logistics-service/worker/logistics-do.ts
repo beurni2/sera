@@ -392,10 +392,10 @@ const RETRAIT_PREFIX = 'rider-retire:v1:';
  * entries naming the order's forgotten task and course — read by nothing once
  * they are gone, so a re-sent command answers the same without them) and,
  * for a whole order, the mark that it was retired — on EVERY article of a
- * whole retire, one with nothing left to sweep too. That mark is still written
- * hot too, and read hot or cold; a mark found hot alone is copied here when
- * the object wakes. The next release stops the hot copy (§7.1). Logistics
- * releases before 60 never read this prefix.
+ * whole retire, one with nothing left to sweep too. The mark lives here
+ * alone: a mark an earlier release kept hot is copied here once, when the
+ * object wakes, and the hot copy is written no more (§7.1 — logistics 60, the
+ * floor, already reads this prefix). Logistics releases before 60 never read it.
  */
 const RETRAIT_COMMANDE_PREFIX = 'retrait:v1:';
 type RetraitCommande = { orderId: string; at: string; entier?: true } & Pick<CourseArchive, 'bookCommands' | 'queueCommandIds' | 'leases' | 'leaseVersions' | 'leaseCommands'>;
@@ -507,7 +507,8 @@ interface ProjectionsSnapshot {
   colis?: Record<string, ColisMembership>;
   /** COLIS-2 — the package articles the founder retired one by one. */
   retires?: Record<string, true>;
-  /** CLE-GARDE-1 — the orders the founder retired whole: no course carries them again. */
+  /** The orders retired whole, as releases before the cold record alone kept
+   *  them: read once on wake, copied cold, and dropped at the next save. */
   retiresEntiers?: Record<string, true>;
 }
 
@@ -1004,9 +1005,6 @@ export class LogisticsDO {
   /** COLIS-2 — package articles retired alone: they stay behind like a
    *  cancelled one, and their package-mates still travel. */
   private retires: Record<string, true> = {};
-  /** CLE-GARDE-1 — orders retired whole, so custody's late « a return
-   *  opened » for one settles by name instead of waiting for a course. */
-  private retiresEntiers: Record<string, true> = {};
   /** REPROGRAMMATION-2 — when each live course's custody wires were last
    *  asked to revive (in memory: a throttle, never a fact). */
   private wiresRevivedAt: Record<string, number> = {};
@@ -1373,8 +1371,7 @@ export class LogisticsDO {
     this.readinessFacts = projections?.readiness ?? {};
     this.colisDe = projections?.colis ?? {};
     this.retires = projections?.retires ?? {};
-    this.retiresEntiers = projections?.retiresEntiers ?? {};
-    await this.froidPourChaqueRetire();
+    await this.froidPourChaqueRetire(Object.keys(projections?.retiresEntiers ?? {}));
     this.colisCourses = (stored.get(SNAP_COLIS_COURSES) as Record<string, ColisCourse> | undefined) ?? {};
     this.briefs = (stored.get(SNAP_BRIEFS) as Record<string, CourseBrief> | undefined) ?? {};
     this.ramassage = (stored.get(SNAP_RAMASSAGE) as Record<string, { code: string; confirmeAt?: string }> | undefined) ?? {};
@@ -1429,7 +1426,7 @@ export class LogisticsDO {
       [SNAP_BOOK]: this.book.snapshot(),
       [SNAP_LEASE]: this.leaseState,
       [SNAP_WITNESS]: this.witness.snapshot(),
-      [SNAP_PROJECTIONS]: { funding: this.fundingFacts, readiness: this.readinessFacts, colis: this.colisDe, retires: this.retires, retiresEntiers: this.retiresEntiers },
+      [SNAP_PROJECTIONS]: { funding: this.fundingFacts, readiness: this.readinessFacts, colis: this.colisDe, retires: this.retires },
       [SNAP_BRIEFS]: this.briefs,
       [SNAP_RAMASSAGE]: this.ramassage,
       [SNAP_CODE_VERIFICATION]: this.codesVerification,
@@ -1535,12 +1532,11 @@ export class LogisticsDO {
   }
 
   /**
-   * Every whole-order mark kept hot has its cold record: one an earlier
-   * release wrote hot alone (an article with nothing left to sweep) is copied
+   * Every whole-order mark an earlier release kept hot gets its cold record:
+   * one written hot alone (an article with nothing left to sweep) is copied
    * cold, once — its record kept, the mark added, nothing else changed.
    */
-  private async froidPourChaqueRetire(): Promise<void> {
-    const ids = Object.keys(this.retiresEntiers);
+  private async froidPourChaqueRetire(ids: readonly string[]): Promise<void> {
     const at = new Date().toISOString();
     for (let k = 0; k < ids.length; k += 128) {
       const cles = ids.slice(k, k + 128).map((id) => `${RETRAIT_COMMANDE_PREFIX}${id}`);
@@ -4216,8 +4212,7 @@ export class LogisticsDO {
             delete this.colisDe[orderId];
             delete this.retires[orderId];
             if (!quelqueChose) continue;
-            this.retiresEntiers[orderId] = true;
-            // Its cold record says « whole » too — an article retired alone
+            // Its cold record says « whole » — an article retired alone
             // before, or with nothing left to sweep, as much as the others.
             const cleRetrait = `${RETRAIT_COMMANDE_PREFIX}${orderId}`;
             const deja = (this.aEcrire[cleRetrait] as RetraitCommande | undefined) ?? (await this.state.storage.get<RetraitCommande>(cleRetrait));
@@ -4850,7 +4845,7 @@ export class LogisticsDO {
       const active = this.courseDe(orderId);
       if (active === undefined) {
         if ((await this.archiveDe(orderId)) !== undefined) return Response.json({ ok: true, status: 'aucune_course' });
-        if (this.retiresEntiers[orderId] === true || this.retires[orderId] === true) return Response.json({ ok: true, status: 'aucune_course' });
+        if (this.retires[orderId] === true) return Response.json({ ok: true, status: 'aucune_course' });
         const retrait = (this.aEcrire[`${RETRAIT_COMMANDE_PREFIX}${orderId}`] as RetraitCommande | undefined) ?? (await this.state.storage.get<RetraitCommande>(`${RETRAIT_COMMANDE_PREFIX}${orderId}`));
         if (retrait?.entier === true) return Response.json({ ok: true, status: 'aucune_course' });
         return Response.json({ ok: false, reason: 'aucune_course' }, { status: 409 });
