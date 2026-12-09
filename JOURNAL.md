@@ -3,6 +3,20 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-09 · Batch 24 on Séra — DEPLOYED, MERGED, rider app published
+
+**Founder.** His card « Yes, release batch 24 » (2026-12-09 13:49 UTC): release batch 24 in the report's order, Séra first after the rule book (canon PR #18 merged as `7f344a7`). Each deploy waited for his approval in the `production` environment.
+
+**Before the deploy.** Main merged into the branch first (`9f2d889`, no file changes). The pull request's ci then went red on one test: the walk that streams a no-name SOS of three times the 64 KiB bound got « fetch failed » (write ECONNRESET) on the runner. The Worker answers 413 at the chunk that crosses the bound and stops reading; the walk kept pushing 128 KiB more into that socket, and the network cut the line before the answer was read (green on this machine, red on the runner). Test-only fix `51ba827`: the over-bound streamed bodies (this walk and the rider door's) send the chunk that crosses the bound and then wait, so the Worker must answer without the rest. Shown on purpose: a Worker that waits for the whole body now times out on both walks (it passed the old walk); a Worker with the bound lifted fails all three; restored byte-identical. The recorded-answers gate had failed only because that walk did. ci green on `51ba827`.
+
+**Deployed from the designated branch at `51ba827`, before the merge.** custody-deploy 45 green at 15:12 UTC: « PROVENANCE OK — live custody Worker is 51ba827… speaking canon 3.39.0. » logistics-deploy 60 green at 15:16 UTC: « PROVENANCE OK — live logistics Worker is 51ba827… speaking canon 3.39.0. »
+
+**Merge.** PR #32 merged as `6689ae4` (merge commit) at 15:16 UTC. On main: ci 292 green. expo-preview 201 green at 15:37 UTC: « publish allowed — 6689ae4… is main's newest commit and ci is green on it », the rider app update was published. The dispatch console's changes arrived with the merge.
+
+**Live check.** live-watch 15, dispatched on main after the release, green: custody and logistics each « canon=3.39.0 live=51ba827 main=6689ae4 — OK: live runs main ». Batch 24 is fully released on Séra.
+
+---
+
 ## 2026-12-08 · Batch 24 on Séra — canon 3.39.0, the founder told of every locked code, room on the SOS desk for real riders, a false-alarm button, « Retirer » safe while the rider works, a cancelled sealed parcel kept from the door, lists that stay small · lane S47 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** « in the meantime you can start the next batch » (2026-12-08 18:11 UTC) = build batch 24. His cards: « Yes, refuse the hand-over » (18:31 UTC): when Shop+ cancels an order whose parcel is sealed, the rider cannot hand it over and it goes back to the seller; « Yes, all of them » (19:12 UTC): the batch 24 words (the rider's line at the door for such an order, « Le téléphone n'a pas gardé l'étape de cette course… ») and his four choices, among them choice 4 (no door payment is asked for that order, and his « Renvoyer au vendeur » accepts it). His numbers of choice 9: twenty places for SOS alerts with no name, at most three open from one internet address (IPv6 counted by its /48). Build only: nothing merges or deploys before his word on the batch report.
