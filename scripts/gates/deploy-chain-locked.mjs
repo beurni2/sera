@@ -30,9 +30,12 @@ import { basename, join } from 'node:path';
  *      a repository, a path or an env: would check out other code than the
  *      commit released), then the guard step itself, holding only name, env
  *      (GH_TOKEN: ${{ github.token }} alone) and run, never an `if:` or a
- *      `continue-on-error:` that would let the job go on past a refusal; and
- *      neither its workflow nor its job sets `defaults:`, whose shell or
- *      folder would run the guard otherwise than as written;
+ *      `continue-on-error:` that would let the job go on past a refusal; its
+ *      run: one inline line that no more-indented line continues (the runner
+ *      would run « guard || true »), so it is read whole; neither its
+ *      workflow nor its job sets `defaults:`, whose shell or folder would run
+ *      the guard otherwise than as written; and the job runs in no
+ *      `container:`, whose image's shell and env would reach the guard;
  * And the release rules on the files this repository names:
  *   6. SERVICE RELEASES (custody-deploy, logistics-deploy): the guard opening every job,
  *      `environment: production` on every job, `actions: read` in the
@@ -101,9 +104,12 @@ import { basename, join } from 'node:path';
  *      group, `release-<service>`, never cancelling; where the group names a
  *      dispatch input, that input is a choice of exactly the services.
  *  16. PAST A REFUSAL, ONLY READS AND TAKING A KEY OFF: in a job that opens
- *      with its guard, a step whose if: holds always(), failure() or
- *      cancelled() (!cancelled() too, any letter case, read anywhere in the
- *      step) runs even when the guard refused. Such a step uses no action;
+ *      with its guard, a step whose text names a status function — always(),
+ *      failure(), cancelled() or success(), any letter case, anywhere in the
+ *      step — can run even when the guard refused (`!success()`,
+ *      `success() || true`), unless its if: is exactly success(), or
+ *      success() && X with X naming none and holding no ||; an if: naming
+ *      none is left as it is (GitHub adds success()). Such a step uses no action;
  *      wrangler only as `pnpm exec wrangler` secret list, versions secret
  *      list or secret delete; pnpm only to run that wrangler; none of the
  *      words in PAST_REFUSAL.words (a shell, node, a package runner, cf,
@@ -119,7 +125,9 @@ import { basename, join } from 'node:path';
  * curl, gh, npx, the guards, URL and API, and past a refusal the words of
  * rule 16). It does not follow `git config`, `trap`, npm, a shell script a
  * step runs, the code inside `node -e`, a curl or gh setting file a step
- * writes, or the env: of a job or a whole workflow. Those stay with review.
+ * writes, the env: of a job or a whole workflow (a BASH_ENV there reaches
+ * the guard as a container's would), or the runner a job runs on. Those stay
+ * with review.
  *
  * Usage: deploy-chain-locked.mjs [workflowsDirOrFile]   (default .github/workflows)
  */
@@ -423,6 +431,8 @@ function notGuardFirst(job, guard) {
   if (steps[n] === undefined) return 'it has no guard step';
   const f = fieldsOf(steps[n]);
   if (f.find((x) => x.key === 'run')?.value !== guard) return `step ${n + 1} is not the guard (\`run: ${guard}\`, first or right after one checkout)`;
+  const more = f.find((x) => x.key === 'run').under;
+  if (more.length > 0) return `its guard step's run: goes on past its line (the runner would run « ${[guard, ...more].join(' ')} »; the guard's run: is one line, read whole)`;
   if (f.some((x) => x.key === 'if')) return 'its guard step has an if: (the guard always runs)';
   if (f.some((x) => x.key === 'continue-on-error')) return 'its guard step has continue-on-error: (a refusal must stop the job)';
   const other = f.filter((x) => !['name', 'env', 'run'].includes(x.key)).map((x) => x.key);
@@ -441,9 +451,21 @@ const PAST_REFUSAL = {
   wrangler: ['secret list', 'versions secret list', 'secret delete'],
   words: ['bash', 'sh', 'zsh', 'node', 'npm', 'npx', 'yarn', 'cf', 'curl', 'wget', 'gh', 'python', 'python3', 'source', 'eval'],
 };
+const STATUS = /(?<![\w-])(?:always|failure|cancelled|success)\s*\(\s*\)/i;
+/** A step can run past a refused guard when its text names a status function,
+ *  unless its if: is exactly success(), or success() && X with X naming none
+ *  and holding no || (`!success()` and `success() || true` both run past it). */
+function runsPastRefusal(step) {
+  if (!STATUS.test(step.join('\n'))) return false;
+  const cond = fieldsOf(step).find((f) => f.key.replace(/^['"]|['"]$/g, '') === 'if');
+  if (cond === undefined) return true;
+  const raw = /^[|>][-+]?[1-9]?[-+]?$/.test(cond.value) ? cond.under.join(' ') : cond.value;
+  const m = bare(raw.trim().replace(/^(['"])([\s\S]*)\1$/, '$2')).match(/^success\s*\(\s*\)(?:\s*&&\s*([\s\S]+))?$/i);
+  return m === null || (m[1] !== undefined && (STATUS.test(m[1]) || m[1].includes('||')));
+}
 function pastRefusalWhy(step) {
   const text = step.join('\n');
-  if (!/(?<![\w-])(?:always|failure|cancelled)\s*\(\s*\)/i.test(text)) return null;
+  if (!runsPastRefusal(step)) return null;
   if (/(?:^|[\s{,])['"]?uses['"]?\s*:/.test(text)) return 'uses an action, whose work this gate does not read';
   const after = (list, rest) => list.some((c) => new RegExp(`^\\s+${c.split(' ').map(esc).join('\\s+')}(?=$|[\\s;|&)>])`).test(rest));
   for (const line of step) {
@@ -466,9 +488,10 @@ function pastRefusalWhy(step) {
 function guardedJobWhy(job) {
   const out = [];
   if (jobBlock(job, 'defaults') !== null) out.push('sets defaults: for its steps (a default shell or folder would run the guard otherwise than as written)');
+  if (jobBlock(job, 'container') !== null) out.push('runs in a container: (its image\'s shell and its env, a BASH_ENV among them, would reach the guard)');
   for (const step of stepsOf(job)) {
     const why = pastRefusalWhy(step);
-    if (why !== null) out.push(`step « ${stepKey(step, 'name') ?? step[0].trim()} » runs even when the guard refused (always(), failure() or cancelled()) and ${why}`);
+    if (why !== null) out.push(`step « ${stepKey(step, 'name') ?? step[0].trim()} » can run even when the guard refused (a status function in it, its if: not success() or success() && a condition naming none, with no ||) and ${why}`);
   }
   return out;
 }

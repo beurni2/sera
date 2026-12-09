@@ -1,0 +1,42 @@
+name: fixture
+on:
+  workflow_dispatch:
+    inputs:
+      worker:
+        description: "Which live service holds the object"
+        required: true
+        type: choice
+        options:
+          - custody-service
+          - logistics-service
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+concurrency:
+  group: release-${{ inputs.worker }}
+  cancel-in-progress: false
+jobs:
+  restauration:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    container:
+      image: node:22
+      env:
+        BASH_ENV: /tmp/x
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - name: Only a commit green in ci can touch a live book
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-guard.sh rewind
+      - name: Rewind
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WORKER: ${{ inputs.worker }}
+        run: |
+          set -euo pipefail
+          curl -sS -m 30 -o /dev/null "https://$WORKER.example/health"
