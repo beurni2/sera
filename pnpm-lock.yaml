@@ -130,6 +130,9 @@ importers:
       '@platform/i18n':
         specifier: git+https://github.com/beurni2/platform-contracts.git#60881039f5f4b70fbcc015a0c04e1802c0d47334&path:packages/i18n
         version: https://codeload.github.com/beurni2/platform-contracts/tar.gz/60881039f5f4b70fbcc015a0c04e1802c0d47334#path:packages/i18n
+      '@platform/recorded-answers':
+        specifier: git+https://github.com/beurni2/platform-contracts.git#60881039f5f4b70fbcc015a0c04e1802c0d47334&path:packages/recorded-answers
+        version: https://codeload.github.com/beurni2/platform-contracts/tar.gz/60881039f5f4b70fbcc015a0c04e1802c0d47334#path:packages/recorded-answers
       '@types/react':
         specifier: ~19.2.2
         version: 19.2.18
@@ -201,6 +204,9 @@ importers:
       '@platform/certification':
         specifier: git+https://github.com/beurni2/platform-contracts.git#60881039f5f4b70fbcc015a0c04e1802c0d47334&path:packages/certification
         version: https://codeload.github.com/beurni2/platform-contracts/tar.gz/60881039f5f4b70fbcc015a0c04e1802c0d47334#path:packages/certification
+      '@platform/recorded-answers':
+        specifier: git+https://github.com/beurni2/platform-contracts.git#60881039f5f4b70fbcc015a0c04e1802c0d47334&path:packages/recorded-answers
+        version: https://codeload.github.com/beurni2/platform-contracts/tar.gz/60881039f5f4b70fbcc015a0c04e1802c0d47334#path:packages/recorded-answers
       esbuild:
         specifier: ^0.25.5
         version: 0.25.12
