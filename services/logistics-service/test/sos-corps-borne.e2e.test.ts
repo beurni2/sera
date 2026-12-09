@@ -69,6 +69,31 @@ function enMorceaux(texte: string): ReadableStream<Uint8Array> {
   });
 }
 
+/**
+ * A body with no declared length that crosses the bound and then never ends:
+ * the Worker must answer at the chunk that crosses it, without waiting for
+ * the rest. The rest is never sent: pushed into a socket the Worker has
+ * stopped reading, it can make the network cut the line before the answer is
+ * read (seen on a CI runner), a race of the runner and never of the Worker.
+ */
+function sansFin(texte: string): ReadableStream<Uint8Array> {
+  const octets = new TextEncoder().encode(texte);
+  expect(octets.length, 'the text reaches past the bound and the chunk that crosses it').toBeGreaterThan(BORNE + 8192);
+  const envoyes = octets.slice(0, BORNE + 8192);
+  let i = 0;
+  let finir: () => void = () => undefined;
+  return new ReadableStream({
+    pull(c) {
+      if (i >= envoyes.length) return new Promise<void>((r) => { finir = r; });
+      c.enqueue(envoyes.slice(i, i + 8192));
+      i += 8192;
+    },
+    cancel() {
+      finir();
+    },
+  });
+}
+
 async function poster(mf: Miniflare, path: string, corps: string | ReadableStream<Uint8Array>, auth?: string): Promise<{ status: number; json: Json }> {
   const res = await mf.dispatchFetch(`http://logistics${path}`, {
     method: 'POST',
@@ -99,7 +124,7 @@ describe('the SOS door with no name reads at most 64 KiB — the real Worker', (
   it('a body with no declared length is read only up to 64 KiB', async () => {
     const mf = spawn();
     expect(await poster(mf, '/sos/inconnu', enMorceaux(sosDe(BORNE + 1, 'cmd-flot-trop')))).toEqual(TROP);
-    expect(await poster(mf, '/sos/inconnu', enMorceaux(sosDe(3 * BORNE, 'cmd-flot-gros')))).toEqual(TROP);
+    expect(await poster(mf, '/sos/inconnu', sansFin(sosDe(3 * BORNE, 'cmd-flot-gros'))), 'a body that keeps coming is answered at the bound').toEqual(TROP);
     expect(await incidents(mf)).toEqual([]);
     expect(await poster(mf, '/sos/inconnu', enMorceaux(sosDe(2_000, 'cmd-flot-petit'))), 'a small streamed SOS is heard').toEqual({ status: 200, json: { ok: true, duplicate: false } });
     expect((await incidents(mf)).map((i) => i['commandId'])).toEqual(['cmd-flot-petit']);
@@ -110,7 +135,7 @@ describe('the rider SOS door reads at most 64 KiB, whatever the code — the rea
   it('a wrong code with a body over the bound is refused 413 before the book; a small body is still judged on its code', async () => {
     const mf = spawn();
     expect(await poster(mf, '/rider/sos', 'x'.repeat(BORNE + 1), 'SR-AAAA-BBBB-CCCC')).toEqual(TROP);
-    expect(await poster(mf, '/rider/sos', enMorceaux('x'.repeat(2 * BORNE)), 'SR-AAAA-BBBB-CCCC')).toEqual(TROP);
+    expect(await poster(mf, '/rider/sos', sansFin('x'.repeat(2 * BORNE)), 'SR-AAAA-BBBB-CCCC')).toEqual(TROP);
     expect((await poster(mf, '/rider/sos', '{}', 'SR-AAAA-BBBB-CCCC')).status, 'the book still judges the code of a small body').toBe(401);
   }, 120_000);
 });
