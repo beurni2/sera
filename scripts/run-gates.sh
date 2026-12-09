@@ -222,6 +222,14 @@ capture no-route-ml-positive pass node scripts/gates/no-ml-libs.mjs
 log "gate: no-route-ML — NEGATIVE FIXTURE (ML dep + inference import, must fail)"
 capture no-route-ml-negative fail node scripts/gates/no-ml-libs.mjs gates/fixtures/negative/no-ml-libs
 
+# One must-fail example per model client, exact name, binding read and
+# wrangler.toml binding form the gate reads.
+for fx in gates/fixtures/negative/no-ml-wide/*/; do
+  fx="${fx%/}"
+  log "gate: no-route-ML — NEGATIVE FIXTURE ($(basename "$fx"), must fail)"
+  capture "no-route-ml-negative-$(basename "$fx")" fail node scripts/gates/no-ml-libs.mjs "$fx"
+done
+
 # A run over the whole product reads the ROOT manifest too, and no fixture run
 # does. This builds a throwaway layout with stub product roots and a root
 # manifest carrying one banned dev dependency, and requires a refusal.
@@ -233,8 +241,16 @@ for dir in apps services packages; do
   mkdir -p "$NOML_TMP/$dir"
   printf 'export const stub = 0;\n' > "$NOML_TMP/$dir/stub.ts"
 done
+# A clean Worker manifest, so the refusal is the root manifest's alone.
+printf 'name = "probe"\nmain = "stub.ts"\n' > "$NOML_TMP/services/wrangler.toml"
 printf '{\n  "name": "root-manifest-probe",\n  "private": true,\n  "devDependencies": { "@tensorflow/tfjs": "4.22.0" }\n}\n' > "$NOML_TMP/package.json"
 capture no-route-ml-negative-root-manifest fail bash -c 'cd "$1" && node "$2/scripts/gates/no-ml-libs.mjs"' _ "$NOML_TMP" "$ROOT"
+# The same layout with no wrangler.toml and a clean root manifest: a run that
+# read none could not have checked a model binding, so it must say so (exit 2).
+rm "$NOML_TMP/services/wrangler.toml"
+printf '{\n  "name": "no-wrangler-probe",\n  "private": true\n}\n' > "$NOML_TMP/package.json"
+log "gate: no-route-ML — NOTHING READ (no wrangler.toml in the product: must stop with exit 2, never pass)"
+capture no-route-ml-no-wrangler 2 bash -c 'cd "$1" && node "$2/scripts/gates/no-ml-libs.mjs"' _ "$NOML_TMP" "$ROOT"
 cleanup_noml
 trap - EXIT
 
@@ -333,6 +349,15 @@ capture mint-path-entropy-positive pass node scripts/check-mint-path-entropy.mjs
 
 log "gate: mint-path-entropy — NEGATIVE FIXTURE (planted Math.random mint path, must fail)"
 capture mint-path-entropy-negative fail node scripts/check-mint-path-entropy.mjs gates/fixtures/negative/mint-path
+
+# Every product file is read, not only the files named for minting: an id
+# minted from Math.random in a console port or a Worker must fail too.
+for fx in console-port worker-ids; do
+  log "gate: mint-path-entropy — NEGATIVE FIXTURE (Math.random in a $fx file, must fail)"
+  capture "mint-path-entropy-negative-$fx" fail node scripts/check-mint-path-entropy.mjs "gates/fixtures/negative/mint-path-wide/$fx"
+done
+log "gate: mint-path-entropy — NOTHING FOUND (no mint site read: must stop with exit 2, never pass)"
+capture mint-path-entropy-nothing-found 2 node scripts/check-mint-path-entropy.mjs gates/fixtures/negative/mint-path-wide/nothing-found
 
 log "gate: single-level — repo source (must pass)"
 capture single-level-positive pass node scripts/gates/single-level.mjs

@@ -8,6 +8,14 @@
 // and fails on any `Math.random`, and requires each to actually draw from a CSPRNG
 // (so an empty file cannot pass vacuously).
 //
+// WHAT IT READS: every product source file under the roots — the apps (the
+// dispatch console included), the Workers, the packages — never a list of the
+// files someone thought of. An id minted anywhere (a course, a call, a code) is
+// a command's key or a secret's, so `Math.random(` is refused in EVERY product
+// file, not only in the files named for minting. The paths it skips are named
+// below, each with its reason. A run that found no mint site at all checked
+// nothing: it stops with exit 2, never a pass.
+//
 // TWO ADAPTATIONS from the canon original, both faithful to its spirit:
 //   1. Walk roots are Séra's `apps/` + `services/` + `packages/` — Séra's mint seam
 //      lives at `apps/rider-app/src/offline/commandId.ts`, not under `packages/`.
@@ -23,15 +31,53 @@ import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
+/** The directories it does not read, and why. */
+const SKIPPED_DIRS = new Map([
+  ['node_modules', 'dependencies, not this repository\'s code'],
+  ['dist', 'build output, built from the source read here'],
+  ['dist-worker', 'the Worker bundle, built from the source read here (it inlines libraries that draw Math.random for their own non-key strings)'],
+  ['dist-wired', 'the console\'s second preview build, built from the source read here'],
+  ['build', 'build output'],
+  ['coverage', 'test coverage output'],
+  ['.expo', 'Expo\'s own cache'],
+  ['.turbo', 'the task runner\'s cache'],
+  ['test', 'tests: they stand in for the world and never ship'],
+  ['e2e', 'browser walks: tests, never shipped'],
+  ['__tests__', 'tests, never shipped'],
+]);
+/** Test files beside product code: never shipped. */
+const SKIPPED_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
+const SOURCE = /\.[cm]?[jt]sx?$/;
+const MINT_FILE = /(command-id|commandId|ensureCsprng)[^/\\]*\.(ts|mjs|js)$/;
+
+/** Every product source file under a root, the skipped paths aside. */
+function walkSource(dir, acc) {
+  if (!existsSync(dir)) return acc;
+  if (statSync(dir).isFile()) {
+    if (SOURCE.test(dir)) acc.push(dir);
+    return acc;
+  }
+  for (const name of readdirSync(dir)) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) {
+      if (SKIPPED_DIRS.has(name)) continue;
+      walkSource(p, acc);
+    } else if (SOURCE.test(name) && !SKIPPED_FILE.test(name)) {
+      acc.push(p);
+    }
+  }
+  return acc;
+}
+
 /** Collect mint-path files under a root, skipping node_modules/dist/test. */
 function walk(dir, acc) {
   if (!existsSync(dir)) return acc;
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     if (statSync(p).isDirectory()) {
-      if (name === 'node_modules' || name === 'dist' || name === 'test') continue;
+      if (SKIPPED_DIRS.has(name)) continue;
       walk(p, acc);
-    } else if (/(command-id|commandId|ensureCsprng)[^/\\]*\.(ts|mjs|js)$/.test(name)) {
+    } else if (MINT_FILE.test(name)) {
       // ⚠ `ensureCsprng` JOINED THIS FILTER 2026-08-09 (verifier M1). The canon
       // helper draws from `globalThis.crypto.randomUUID`, and on device that
       // global is installed by `ensureCsprng.ts` and by nothing else — so THAT
@@ -48,14 +94,9 @@ function walk(dir, acc) {
 // Optional scan-root argument (the negative fixture points it at a planted
 // offender); default is Séra's three source roots.
 const argRoot = process.argv[2];
-const files = argRoot
-  ? walk(join(root, argRoot), [])
-  : ['apps', 'services', 'packages'].flatMap((d) => walk(join(root, d), []));
-
-if (files.length === 0) {
-  console.log('mint-path-entropy OK: no command-id mint path present in this repo');
-  process.exit(0);
-}
+const roots = argRoot ? [argRoot] : ['apps', 'services', 'packages'];
+const files = roots.flatMap((d) => walk(join(root, d), []));
+const sources = roots.flatMap((d) => walkSource(join(root, d), []));
 
 // Scan CODE, not prose: a comment that says "Math.random is forbidden" is the rule
 // being documented, not a violation. Strip block + line comments before scanning.
@@ -64,6 +105,15 @@ function stripComments(src) {
 }
 
 const problems = [];
+let sites = 0;
+for (const f of sources) {
+  const code = stripComments(readFileSync(f, 'utf8'));
+  const rel = f.slice(root.length + 1);
+  if (/Math\s*\.\s*random\s*\(/.test(code) && !files.includes(f)) {
+    problems.push(`${rel}: calls Math.random( — FORBIDDEN in product code, where an id or a code is minted from the OS CSPRNG`);
+  }
+  if (/\b(randomUUID|getRandomValues|mintCommandId)\s*\(/.test(code)) sites += 1;
+}
 for (const f of files) {
   const code = stripComments(readFileSync(f, 'utf8'));
   const rel = f.slice(root.length + 1);
@@ -86,4 +136,11 @@ if (problems.length) {
   for (const p of problems) console.error('  - ' + p);
   process.exit(1);
 }
-console.log(`mint-path-entropy OK: ${files.length} mint path(s) draw from the OS CSPRNG (direct or via canon mintCommandId); zero Math.random`);
+if (sites === 0) {
+  console.error(`mint-path-entropy ERROR — read ${sources.length} product file(s) under ${roots.join(', ')} and found no mint site (randomUUID, getRandomValues, mintCommandId): a run that found none checked none`);
+  process.exit(2);
+}
+console.log(
+  `mint-path-entropy OK: read ${sources.length} product file(s) under ${roots.join(', ')} (skipped: ${[...SKIPPED_DIRS.keys()].join(', ')}, *.test.*, *.spec.*); ` +
+    `${sites} file(s) mint from the OS CSPRNG, ${files.length} named mint path(s) draw from it (direct or via canon mintCommandId); zero Math.random`,
+);

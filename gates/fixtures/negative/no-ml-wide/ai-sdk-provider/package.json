@@ -1,0 +1,8 @@
+{
+  "name": "negative-fixture",
+  "private": true,
+  "description": "NEGATIVE FIXTURE: a model library \u2014 the deterministic-only gate MUST fail on this manifest.",
+  "dependencies": {
+    "@ai-sdk/google": "1.2.0"
+  }
+}
