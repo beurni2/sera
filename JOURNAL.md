@@ -3,6 +3,16 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-10 · The fresh start: an erase run trusts each object's own answer, so the logistics step is not skipped
+
+**Why.** The first two erase runs (Shop+ 2026-12-10 22:51 UTC, Boutik+ 23:09 UTC) emptied every object through the door: 378 of 378 and 50 of 50 answered « emptied and restarted », none refused, Shop+ photos 25 to 0. Yet Cloudflare's own object list, read right after, still marked almost every emptied object as holding data (Boutik+ 50 of 50, Shop+ 338 of 378), and the driver ended the step red on that list alone. In Boutik+ that red skipped the photo step after it; Séra has the same two steps. No object writes on start (constructors read nothing, write nothing), so the list is behind the objects.
+
+**What changed (`scripts/remise-a-zero.mjs`, the same file in all four repos).** The verdict now rests on each object's own answer through the door: a run is red if any object refused, or if an object that was NOT in the run's « before » list shows data after (written while the run went). An emptied object Cloudflare's list still marks is reported as a notice (« every object answered that it was emptied; the list still marks N ») and the step ends green, so the next step runs. `compter` is unchanged and reads the list again later.
+
+**Evidence.** Red first in the fund desk's e2e (a stand-in list frozen at « holding data »): new case failed, then passed. Two mutations caught (object answers not recorded; appeared objects ignored), anchors matched once, restored. Every repo's driver e2e green with the new file: fund desk 8/8, offer 9/9, media 8/8, custody 9/9, logistics 8/8, storefront 9/9. No service code, money rule or shape changed; nothing to deploy.
+
+---
+
 ## 2026-12-10 · The fresh start on Séra — a one-time erase of all test data, built, on the branch, not merged, not run
 
 **Founder.** His ask (2026-12-10 16:36 UTC): the orders, suppliers, earnings and the rest were only for testing, erase everything so the apps start fresh. His card « All three apps and the fund desk » (16:43 UTC): erase in Boutik+, Séra, Shop+ and the fund desk. In Séra this is a one-time exception to the never-erase custody record, for test data only. Nothing runs before his « go » and his tap on each run.

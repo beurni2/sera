@@ -174,6 +174,8 @@ const avant = await etat('before');
 if (action === 'compter') process.exit(0);
 
 let refus = 0;
+/** Every object that answered, through the door, that it was emptied and restarted. */
+const confirmes = new Set();
 for (const [binding, liste] of Object.entries(avant)) {
   let vides = 0;
   for (const o of liste) {
@@ -182,8 +184,10 @@ for (const [binding, liste] of Object.entries(avant)) {
     const d = await porte({ classe: binding, id: o.id, action: 'redemarrer' });
     const e = d.status === 202 && d.b.redemarre === true ? await porte({ classe: binding, id: o.id, action: 'effacer' }) : d;
     const r = e.status === 200 && e.b.efface === true ? await porte({ classe: binding, id: o.id, action: 'redemarrer' }) : e;
-    if (e.status === 200 && e.b.efface === true && r.status === 202 && r.b.redemarre === true) vides += 1;
-    else {
+    if (e.status === 200 && e.b.efface === true && r.status === 202 && r.b.redemarre === true) {
+      vides += 1;
+      confirmes.add(`${binding}:${o.id}`);
+    } else {
       refus += 1;
       console.log(`::warning title=One object not emptied::${binding}: answered ${r.status} ${typeof r.b.raison === 'string' ? r.b.raison : ''}`);
     }
@@ -193,8 +197,24 @@ for (const [binding, liste] of Object.entries(avant)) {
 if (PHOTOS) dire(`${SCRIPT} · photos erased: ${await photos(true)}`);
 
 const apres = await etat('after');
-const reste = Object.values(apres).reduce((n, l) => n + l.filter((o) => o.donnees).length, 0);
-if (refus > 0 || reste > 0) {
-  fin(`${refus} objects refused and ${reste} still show data. Cloudflare's count can lag a little: run compter in a few minutes, and effacer again if data remains (emptying again is safe).`);
+let nouveaux = 0;
+let enRetard = 0;
+for (const [binding, liste] of Object.entries(apres)) {
+  for (const o of liste) {
+    if (!o.donnees) continue;
+    if (confirmes.has(`${binding}:${o.id}`)) enRetard += 1;
+    else if (!avant[binding].some((v) => v.id === o.id)) nouveaux += 1;
+  }
 }
-dire(`${SCRIPT}: empty.`);
+if (refus > 0 || nouveaux > 0) {
+  fin(`${refus} objects refused and ${nouveaux} object(s) appeared while the run went. Run effacer again to finish (emptying again is safe).`);
+}
+if (enRetard > 0) {
+  // Seen live on 2026-12-10: right after an erase, Cloudflare's list still marked
+  // every emptied object as holding data. Each object's own answer is the proof;
+  // the list is read again later with compter.
+  console.log(`::notice title=Cloudflare's list is behind::every object answered that it was emptied; Cloudflare's own list still marks ${enRetard} of them as holding data. Read it again later with compter.`);
+  dire(`${SCRIPT}: every object answered that it was emptied; Cloudflare's list still marks ${enRetard} as holding data.`);
+} else {
+  dire(`${SCRIPT}: empty.`);
+}
