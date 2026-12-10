@@ -13,6 +13,7 @@ import { ACTIVE_PICKUP_VERIFICATION_POLICY, runPickupVerification, type Verifica
 import type { DoorInspectionInput } from '../src/door-flow.js';
 import { OPS_AGING_POLICY_V1, type OpsObservation } from '../src/ops-monitor.js';
 import { PREFIXE_RESTAURATION, repondreRestauration } from './restauration.js';
+import { PREFIXE_REMISE, repondreRemise } from './remise-a-zero.js';
 
 /**
  * ═══ CustodyDO — ONE OBJECT PER ORDER, and the ledger is its memory ═══
@@ -1599,6 +1600,7 @@ export class CustodyDO {
 
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname.startsWith(PREFIXE_RESTAURATION)) return repondreRestauration(this.state, request);
+    if (new URL(request.url).pathname.startsWith(PREFIXE_REMISE)) return repondreRemise(this.state, request);
     await this.ensureLoaded();
     let response: Response;
     try {

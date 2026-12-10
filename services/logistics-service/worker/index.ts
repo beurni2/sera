@@ -2,6 +2,7 @@ import { CORRELATION_HEADER, correlationIdFrom, createLogger } from '@sera/obser
 import { admis, refusLimite, type Limiteur } from './limite.js';
 import { LOGISTICS_BOOK_NAME, LogisticsDO, nomErreur, timingSafeEqual } from './logistics-do.js';
 import { cheminRestauration, porteRestauration } from './restauration.js';
+import { cheminRemise, porteRemise } from './remise-a-zero.js';
 
 export { LogisticsDO };
 
@@ -104,6 +105,13 @@ export interface Env {
    */
   readonly RESTAURATION_CLE?: string;
   /**
+   * REMISE À ZÉRO — the key to `POST /ops/remise-a-zero` (the fresh start,
+   * founder's card 2026-12-10), put on this Worker by the remise-a-zero
+   * workflow for ONE run and always taken off at its end; unset, the door
+   * refuses everything with the one 401. No `_NEXT` twin, like RESTAURATION_CLE.
+   */
+  readonly REMISE_A_ZERO_CLE?: string;
+  /**
    * PORTE-TABLEAU-1 — the rider door's ceiling per address (worker/limite.ts),
    * Cloudflare's Rate Limiting binding from wrangler.toml. Absent, the door
    * stays open.
@@ -203,7 +211,7 @@ const ROUTES: ReadonlySet<string> = new Set([
   '/intake/funding', '/intake/ramassage/verify', '/intake/readiness', '/intake/retour/verify', '/intake/task-ready',
   '/ops/a-preparer', '/ops/alertes', '/ops/alertes/ack', '/ops/assign', '/ops/assignment/take-back', '/ops/board',
   '/ops/colis/perdu', '/ops/course/coursier-absent', '/ops/expire-due', '/ops/flotte', '/ops/flotte/cout', '/ops/flotte/hypotheses', '/ops/flotte/moto',
-  '/ops/flotte/moto/confier', '/ops/flotte/moto/entree', '/ops/order/retirer', '/ops/remise/debloquer', '/ops/reprogrammer', '/ops/restauration',
+  '/ops/flotte/moto/confier', '/ops/flotte/moto/entree', '/ops/order/retirer', '/ops/remise/debloquer', '/ops/reprogrammer', '/ops/remise-a-zero', '/ops/restauration',
   '/ops/retour/decider', '/ops/rider-code/mint', '/ops/rider-code/reveal', '/ops/rider-code/revoke', '/ops/rider-codes',
   '/ops/riders', '/ops/riders/certify', '/ops/riders/exclusions', '/ops/riders/remove', '/ops/shift/exception', '/ops/shift/exceptions', '/ops/sos',
   '/ops/sos/ack', '/ops/sos/fausse-alerte', '/ops/stockage', '/ops/task',
@@ -325,7 +333,8 @@ async function repondre(request: Request, env: Env, resolu: { classe?: string; a
     // nothing else. No door here strips its prefix today; one added later
     // must still not open a way in, so a path holding the object's prefix
     // anywhere is closed before any key, preflight or route.
-    if (cheminRestauration(url.pathname)) {
+    // REMISE À ZÉRO — the same closure for the fresh start's object side.
+    if (cheminRestauration(url.pathname) || cheminRemise(url.pathname)) {
       return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
     }
     const stub = () => env.LOGISTICS.get(env.LOGISTICS.idFromName(LOGISTICS_BOOK_NAME));
@@ -359,6 +368,12 @@ async function repondre(request: Request, env: Env, resolu: { classe?: string; a
       if (!(await authorized(request, env.RESTAURATION_CLE, undefined))) return withCors(unauthorized(), request, env);
       if (request.method !== 'POST') return withCors(Response.json({ ok: false, reason: 'not_found' }, { status: 404 }), request, env);
       return withCors(await porteRestauration(request, env, resolu), request, env);
+    }
+
+    if (url.pathname === '/ops/remise-a-zero') {
+      // ONE key and no next value: see `REMISE_A_ZERO_CLE`. Before the `/ops/` door, whose key never opens it.
+      if (!(await authorized(request, env.REMISE_A_ZERO_CLE, undefined))) return withCors(unauthorized(), request, env);
+      return withCors(await porteRemise(request, env, resolu), request, env);
     }
 
     if (url.pathname === '/authority/dispatch' || url.pathname.startsWith('/ops/')) {

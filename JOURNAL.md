@@ -3,6 +3,22 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-10 · The fresh start on Séra — a one-time erase of all test data, built, on the branch, not merged, not run
+
+**Founder.** His ask (2026-12-10 16:36 UTC): the orders, suppliers, earnings and the rest were only for testing, erase everything so the apps start fresh. His card « All three apps and the fund desk » (16:43 UTC): erase in Boutik+, Séra, Shop+ and the fund desk. In Séra this is a one-time exception to the never-erase custody record, for test data only. Nothing runs before his « go » and his tap on each run.
+
+**What changed.** custody-service (CUSTODY and PACKAGE_CLAIM) and logistics-service (LOGISTICS) get the door; the deploy-chain gate lists remise-a-zero.yml among the data-rewind workflows, so it runs the stricter `release-guard.sh rewind` (nothing loosened). No gate forbids the erase: the append-only checks cover the ledger class's methods, untouched. Lane integrated as `07d938a`.
+- *The driver* `scripts/remise-a-zero.mjs` (the same file in all four repos): asks Cloudflare which objects exist for this Worker and class, restarts each, empties it through the door, restarts it again, counts before and after; stops before erasing on any setup failure; safe to run again. Prints counts only, never an id.
+- *The workflow* `remise-a-zero.yml`: `compter` (counts) or `effacer` (needs EFFACER TOUT); the guard first; `production` approval; the door key made for this run only, always deleted and proven gone.
+
+**Evidence.** custody 699 tests, logistics 1011 tests green (lane); new e2e 9/9 and 8/8 re-run after the verifier fix; 7 mutations caught. The ONE fresh-context verifier (all four repos, read-only): no blocker. Its two important points were fixed once: a timer job could write after the erase (the driver now restarts each object BEFORE emptying it as well as after), and the apps can refill each other while not all are empty (run order below, then a count in all four). Minor points: the object list now also stops on an empty page; the photo bin's daily sweep report comes back in the Boutik+ bucket by design.
+
+**Run order once he says go (each run waits for his tap).** Merge and release the door in each repo, then `effacer` in Shop+, Boutik+, Séra, then the fund desk; then `compter` in all four; `effacer` again wherever data shows. The test phones keep their own copy: clear each app's data after (supplier, reseller, rider apps; buyer site storage).
+
+**Still open.** The door and workflow are for this one fresh start: remove them in a follow-up once the counts show empty. Cloudflare's 30-day rewind is not relied on to undo an erase: treat it as permanent.
+
+---
+
 ## 2026-12-09 · Batch 25 on Séra — canon 3.40.0, the founder sends a cancelled order's sealed parcel home, a parcel with no course goes to the base or another rider, rider doors count IPv6 by /48, the alert history in pages, the retire record kept cold alone, rider walks judged against the real doors, floors 45 and 60, the release chain read whole · lane S48 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** His card « Yes, start batch 25 » (2026-12-09 16:21 UTC) = build batch 25, the last audit batch. His card « Yes, all of them » (18:02 UTC): the six batch 25 choices and nine lines of words. For Séra: (1) both rider doors count an IPv6 caller by its /48; (3) the rollback floors move to custody-deploy 45 and logistics-deploy 60; (6) a parcel a rider holds with no course goes to the Séra base or another rider (the send-home of a cancelled order's parcel with no course stays open; see below). Build only: nothing merges or deploys before his word on the batch report.

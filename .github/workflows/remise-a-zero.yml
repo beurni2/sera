@@ -1,0 +1,209 @@
+name: remise-a-zero
+
+# REMISE À ZÉRO — THE FRESH START (founder's card, 2026-12-10 16:43 UTC:
+# « All three apps and the fund desk »). Empties Séra's two live services
+# once, so the first real parcel lands in empty books: every custody file and
+# package claim on custody-service, and the logistics book on
+# logistics-service. For the custody record this is a ONE-TIME exception the
+# founder approved, for test data only. It changes no other app; each app
+# has its own run.
+#
+#   · compter → counts each book's objects and those holding data. Changes nothing.
+#   · effacer → counts, empties every object of every book through its
+#               Worker's door POST /ops/remise-a-zero and restarts it, then
+#               counts again. Needs « confirmation » to be EFFACER TOUT.
+#
+# Cloudflare says which objects exist (scripts/remise-a-zero.mjs asks its API
+# with the deploy key); each Worker empties its own. The door's key is made
+# for THIS run only, one per Worker: written at the start of that Worker's
+# act, and always taken off by its last step, which goes red if it cannot
+# prove the key is gone. Emptying again is safe, so a run that stops
+# half-way is finished by another run.
+#
+# Only from main's newest commit with a green ci push run on it (the rewind
+# guard), and only once the founder approves the run (`production`). Each
+# effacer run writes two versions of each live Worker with the same code (the
+# key put, the key taken off): right after it, « the version before the
+# current one » in the rollback workflow is this run's, not the previous
+# release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "compter changes nothing · effacer empties every custody file, package claim and the logistics book (no way back)"
+        required: true
+        type: choice
+        options:
+          - compter
+          - effacer
+      confirmation:
+        description: "For effacer only: type EFFACER TOUT"
+        required: false
+        type: string
+
+# `actions: read` and `pull-requests: read` are for the guard alone: it asks
+# GitHub whether ci is green on this commit.
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+# One run at a time, never cancelling. It touches both services, so it cannot
+# wait in either service's own release queue.
+concurrency:
+  group: remise-a-zero
+  cancel-in-progress: false
+
+jobs:
+  remise-a-zero:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Nothing is counted or erased until the founder approves this run.
+    environment: production
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # Only main's newest commit, with a green ci push run on it, can touch a
+      # live book. The reasons are in the script's header (THE REWIND).
+      - name: Only main's newest commit, green in ci, can touch a live book
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release-guard.sh rewind
+      - name: effacer needs EFFACER TOUT
+        env:
+          ACTION: ${{ inputs.action }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          if [ "$ACTION" = "effacer" ] && [ "$CONFIRMATION" != "EFFACER TOUT" ]; then
+            echo "::error title=Not confirmed::effacer needs the confirmation EFFACER TOUT, typed exactly. Nothing was changed."
+            exit 1
+          fi
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (what the moving v4 resolves to)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      # The deploy tool comes from the lock file (wrangler 4.130.0); the
+      # platform-contracts grant is the scoped one ci.yml explains (a temp
+      # gitconfig only this step reads, deleted after; nothing written when
+      # the secret is unset).
+      - name: Install (frozen lockfile) with a scoped platform-contracts grant, discarded after
+        env:
+          GIT_CONFIG_GLOBAL: ${{ runner.temp }}/platform-contracts.gitconfig
+          PLATFORM_CONTRACTS_READ_TOKEN: ${{ secrets.PLATFORM_CONTRACTS_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -n "${PLATFORM_CONTRACTS_READ_TOKEN}" ]; then
+            B="https://x-access-token:${PLATFORM_CONTRACTS_READ_TOKEN}@github.com/beurni2/platform-contracts"
+            git config --global url."$B".insteadOf "https://github.com/beurni2/platform-contracts"
+            git config --global --add url."$B".insteadOf "git@github.com:beurni2/platform-contracts"
+            git config --global --add url."$B".insteadOf "ssh://git@github.com/beurni2/platform-contracts"
+          fi
+          trap 'rm -f "$GIT_CONFIG_GLOBAL"' EXIT
+          pnpm install --frozen-lockfile
+      # The key is a shell variable of this one step: it never crosses steps,
+      # and reaches the driver through its environment, never an argument.
+      - name: custody-service — count, and for effacer put a key for this run and empty every file
+        id: custody
+        working-directory: services/custody-service
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ACTION: ${{ inputs.action }}
+          BASE_0: ${{ vars.CUSTODY_BASE }}
+          WORKER_SCRIPT: custody-service
+          CLASSES: '{"CUSTODY":"CustodyDO","PACKAGE_CLAIM":"PackageClaimDO"}'
+        run: |
+          set -euo pipefail
+          echo "### remise-a-zero: $ACTION on custody-service" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ACTION" = "compter" ]; then
+            node ../../scripts/remise-a-zero.mjs compter
+            exit 0
+          fi
+          export BASE="${BASE_0%/}"
+          [ -n "$BASE" ] || { echo "::error::CUSTODY_BASE is empty: the Worker's address is unknown. Nothing was changed."; exit 1; }
+          CLE="$(openssl rand -hex 32)"
+          echo "::add-mask::$CLE"
+          printf '%s' "$CLE" | pnpm exec wrangler secret put REMISE_A_ZERO_CLE || { echo "::error title=The key could not be put::Nothing was changed. While a rolled-back version is live Cloudflare refuses to change a key: release the fix from main first, then start a new run."; exit 1; }
+          CLE="$CLE" node ../../scripts/remise-a-zero.mjs effacer
+      - name: logistics-service — count, and for effacer put a key for this run and empty the book
+        id: logistics
+        working-directory: services/logistics-service
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ACTION: ${{ inputs.action }}
+          BASE_0: ${{ vars.LOGISTICS_BASE }}
+          WORKER_SCRIPT: logistics-service
+          CLASSES: '{"LOGISTICS":"LogisticsDO"}'
+        run: |
+          set -euo pipefail
+          echo "### remise-a-zero: $ACTION on logistics-service" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$ACTION" = "compter" ]; then
+            node ../../scripts/remise-a-zero.mjs compter
+            exit 0
+          fi
+          export BASE="${BASE_0%/}"
+          [ -n "$BASE" ] || { echo "::error::LOGISTICS_BASE is empty: the Worker's address is unknown. Nothing was changed."; exit 1; }
+          CLE="$(openssl rand -hex 32)"
+          echo "::add-mask::$CLE"
+          printf '%s' "$CLE" | pnpm exec wrangler secret put REMISE_A_ZERO_CLE || { echo "::error title=The key could not be put::Nothing was changed. While a rolled-back version is live Cloudflare refuses to change a key: release the fix from main first, then start a new run."; exit 1; }
+          CLE="$CLE" node ../../scripts/remise-a-zero.mjs effacer
+
+      # ALWAYS, whatever happened above: each Worker's key comes off, and the
+      # run is green only once that Worker's own list no longer holds it.
+      - name: ALWAYS — take this run's key off custody-service, and check it is gone
+        if: always()
+        working-directory: services/custody-service
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACTION: ${{ inputs.action }}
+          ETAPE: ${{ steps.custody.outcome }}
+        run: |
+          set -uo pipefail
+          # Only an effacer act that started can have put the key; before it, the deploy tool may not even be installed.
+          if [ "$ACTION" != "effacer" ] || [ "$ETAPE" = "skipped" ] || [ "$ETAPE" = "" ]; then
+            echo "This run never put the key on custody-service. Nothing to take off."
+            exit 0
+          fi
+          HAND="Remove REMISE_A_ZERO_CLE by hand: Cloudflare dashboard, Workers, custody-service, Settings, Variables and Secrets."
+          # The bare name as a whole word, not the list's JSON layout: whatever the
+          # layout, a listed key is taken off, and a key still there is never missed.
+          LISTED="$(pnpm exec wrangler secret list 2>/dev/null)" || { echo "::error title=Key not checked::could not read the keys of custody-service. $HAND"; exit 1; }
+          if grep -qw 'REMISE_A_ZERO_CLE' <<<"$LISTED"; then
+            printf 'y\n' | pnpm exec wrangler secret delete REMISE_A_ZERO_CLE || { echo "::error title=Key still on the service::taking REMISE_A_ZERO_CLE off custody-service failed. $HAND"; exit 1; }
+            LISTED="$(pnpm exec wrangler secret list 2>/dev/null)" || { echo "::error title=Key not checked::could not read the keys of custody-service again. $HAND"; exit 1; }
+            if grep -qw 'REMISE_A_ZERO_CLE' <<<"$LISTED"; then
+              echo "::error title=Key still on the service::REMISE_A_ZERO_CLE is still listed on custody-service. $HAND"
+              exit 1
+            fi
+          fi
+          echo "REMISE_A_ZERO_CLE is not on custody-service: the door is shut."
+      - name: ALWAYS — take this run's key off logistics-service, and check it is gone
+        if: always()
+        working-directory: services/logistics-service
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACTION: ${{ inputs.action }}
+          ETAPE: ${{ steps.logistics.outcome }}
+        run: |
+          set -uo pipefail
+          # Only an effacer act that started can have put the key; before it, the deploy tool may not even be installed.
+          if [ "$ACTION" != "effacer" ] || [ "$ETAPE" = "skipped" ] || [ "$ETAPE" = "" ]; then
+            echo "This run never put the key on logistics-service. Nothing to take off."
+            exit 0
+          fi
+          HAND="Remove REMISE_A_ZERO_CLE by hand: Cloudflare dashboard, Workers, logistics-service, Settings, Variables and Secrets."
+          # The bare name as a whole word, not the list's JSON layout: whatever the
+          # layout, a listed key is taken off, and a key still there is never missed.
+          LISTED="$(pnpm exec wrangler secret list 2>/dev/null)" || { echo "::error title=Key not checked::could not read the keys of logistics-service. $HAND"; exit 1; }
+          if grep -qw 'REMISE_A_ZERO_CLE' <<<"$LISTED"; then
+            printf 'y\n' | pnpm exec wrangler secret delete REMISE_A_ZERO_CLE || { echo "::error title=Key still on the service::taking REMISE_A_ZERO_CLE off logistics-service failed. $HAND"; exit 1; }
+            LISTED="$(pnpm exec wrangler secret list 2>/dev/null)" || { echo "::error title=Key not checked::could not read the keys of logistics-service again. $HAND"; exit 1; }
+            if grep -qw 'REMISE_A_ZERO_CLE' <<<"$LISTED"; then
+              echo "::error title=Key still on the service::REMISE_A_ZERO_CLE is still listed on logistics-service. $HAND"
+              exit 1
+            fi
+          fi
+          echo "REMISE_A_ZERO_CLE is not on logistics-service: the door is shut."
