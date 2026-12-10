@@ -22,8 +22,11 @@ jobs:
     steps:
       # Every action pinned to a commit SHA, the tag it resolves from kept
       # beside it (the same pins Shop+ and Boutik+ run): a moving tag is code
-      # nobody here reviewed.
+      # nobody here reviewed. The whole history: custody's suite builds the
+      # live release from its own commit to prove it reads what this one writes.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 (what the moving v4 resolves to)
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
