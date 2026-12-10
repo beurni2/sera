@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
+import { accepte, affectation, moi } from './doubles/reponses-sera';
 
 /**
  * ═══ MANIFESTE-1 — the ONE current stop, and the end of service, DRIVEN ═══
@@ -37,35 +38,37 @@ interface Etat {
 function logistics(state: Etat): Route {
   return (path) => {
     if (path === '/rider/moi') {
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: 'rider-rendu', displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: state.shift },
-            manifest: {
-              id: 'man-rider-rendu', riderId: 'rider-rendu', version: state.carried ? 2 : 1, status: 'active',
-              orderedStops: state.carried ? [`${state.etape}-as-1`] : ['ramassage-as-1', 'livraison-as-1'],
-              custodyInventory: state.carried ? ['pkg-1'] : [],
-              stops: state.carried ? [{ stopId: `${state.etape}-as-1`, kind: state.etape, orderId: ORDER }] : [{ stopId: 'ramassage-as-1', kind: 'ramassage', orderId: ORDER }, { stopId: 'livraison-as-1', kind: 'livraison', orderId: ORDER }],
-              currentStop: { stopId: `${state.etape}-as-1`, kind: state.etape, orderId: ORDER, assignmentId: 'as-1', taskId: 'task-1' },
-              custodyReadings: [{ orderId: ORDER, reading: state.carried ? 'coursier' : 'ailleurs', asOf: '2026-09-18T09:00:00.000Z' }],
+      // The parcel is his only on a course he accepted, checked and sealed;
+      // a return stop is a held parcel whose return was decided (`deriveManifest`).
+      const tenu = state.carried && state.status === 'acknowledged';
+      const stop = (kind: string) => ({ stopId: `${kind}-as-1`, kind, assignmentId: 'as-1', taskId: 'task-1', orderId: ORDER });
+      const stops = tenu ? [stop(state.etape)] : [stop('ramassage'), stop('livraison')];
+      return moi({
+        riderId: 'rider-rendu',
+        shift: state.shift,
+        manifest: {
+              id: 'man-rider-rendu', riderId: 'rider-rendu', version: tenu ? 2 : 1, status: 'active',
+              orderedStops: stops.map((x) => x.stopId),
+              custodyInventory: tenu ? ['pkg-1'] : [],
+              stops,
+              currentStop: stops[0]!,
+              custodyReadings: [{ orderId: ORDER, reading: tenu ? 'coursier' : 'ailleurs', asOf: '2026-09-18T09:00:00.000Z' }],
             },
-            finDeServiceAutorisee: state.finAutorisee,
-            assignment: {
-              assignmentId: 'as-1', taskId: 'task-1', orderId: ORDER, status: state.status, ackDeadline: null,
-              location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-              preuvePhotoRefs: [], repereAudioRef: null, codeRamassage: 'ABC-DEF',
-              ramassageConfirmeAt: null, codeVerification: null, codeScelle: null,
-            },
-          },
-        },
-      };
+        finDeServiceAutorisee: state.finAutorisee,
+        assignment: affectation({
+          assignmentId: 'as-1',
+          taskId: 'task-1',
+          orderId: ORDER,
+          status: state.status,
+          codeRamassage: 'ABC-DEF',
+          ...(tenu ? { ramassageConfirmeAt: '2026-09-18T08:00:00.000Z', codeVerification: 'K7M-9PQ', codeScelle: 'SC-4K7M-9PQR' } : {}),
+          ...(tenu && state.etape === 'retour' ? { retourDecideAt: '2026-09-18T10:00:00.000Z' } : {}),
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') {
       state.status = 'acknowledged';
-      return { status: 200, json: { ok: true } };
+      return accepte();
     }
     if (path === '/rider/shift/end') {
       if (state.finRefus === 'custody_unverifiable') return { status: 503, json: { ok: false, reason: state.finRefus } };

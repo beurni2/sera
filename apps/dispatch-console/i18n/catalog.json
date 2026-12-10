@@ -1399,7 +1399,7 @@
   },
   {
     "key": "manifeste.sans_course",
-    "fr": "Colis sous sa garde, sans course. Donnez-lui une suite : un retour au vendeur ou un autre coursier.",
+    "fr": "Colis sous sa garde, sans course. Donnez-lui une suite : la base Séra ou un autre coursier.",
     "register": "neutral",
     "screenClass": "status"
   },

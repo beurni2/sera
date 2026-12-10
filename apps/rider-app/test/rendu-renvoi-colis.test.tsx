@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
+import { accepte, affectation, fenetreExpiree, fenetreOuverte, moi, scelle } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RENVOI-COLIS — « Renvoyer au vendeur » reaches the article still with the rider ═══
@@ -118,51 +119,43 @@ function manifeste(state: CourseState): Record<string, unknown> {
 function logistics(state: CourseState): Route {
   return (path) => {
     if (path === '/rider/moi') {
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: 'rider-renvoi-colis', displayName: 'Boss', certified: true, privacyAckOk: true,
-            noticeVersion: 'privacy-notice.v1',
-            shift: { status: 'on_shift', startedAt: '2026-12-01T07:30:00.000Z', confirmedBy: 'server' },
-            manifest: manifeste(state),
-            finDeServiceAutorisee: false,
-            assignment: state.closed
-              ? null
-              : {
-                  assignmentId: ASSIGNMENT, taskId: TASK, orderId: A, status: state.status,
-                  ackDeadline: ACK_DEADLINE,
-                  location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou', maskedRelay: '' },
-                  preuvePhotoRefs: [], repereAudioRef: null,
-                  codeRamassage: state.status === 'acknowledged' ? 'ABC-DEF' : null,
-                  ramassageConfirmeAt: '2026-12-01T08:00:00.000Z',
-                  codeVerification: state.status === 'acknowledged' ? PICKUP : null,
-                  codeScelle: state.status === 'acknowledged' ? SEAL : null,
-                  codeScelleRetour: state.status === 'acknowledged' ? RETSEAL : null,
-                  paymentMode: 'FULL_PREPAY',
-                  codeRetour: state.codeRetour,
-                  retourConfirmeAt: state.retourConfirmeAt,
-                  codeRetourFournisseur: state.codeRetourFournisseur,
-                  passage: 1,
-                  window: WIN,
-                  chaine: { taskId: TASK, packageId: `pkg-${A}` },
-                  retourDecideAt: state.retourDecideAt,
-                  colis: {
-                    packageId: 'col-renvoi-1',
-                    articles: [
-                      { orderId: A, libelle: 'Le pagne wax', chaine: { taskId: TASK, packageId: `pkg-${A}` }, etat: state.etats[A] },
-                      { orderId: B, libelle: 'Les sandales', chaine: { taskId: TASK, packageId: `pkg-${B}` }, etat: state.etats[B] },
-                    ],
-                  },
-                },
+      return moi({
+        riderId: 'rider-renvoi-colis',
+        manifest: manifeste(state),
+        finDeServiceAutorisee: false,
+        assignment: state.closed ? null : affectation({
+          assignmentId: ASSIGNMENT,
+          taskId: TASK,
+          orderId: A,
+          status: state.status,
+          ackDeadline: ACK_DEADLINE,
+          location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou', maskedRelay: '' },
+          codeRamassage: state.status === 'acknowledged' ? 'ABC-DEF' : null,
+          // The supplier confirms the stall code he is given once he accepted (logistics' rule).
+          ramassageConfirmeAt: state.status === 'acknowledged' ? '2026-12-01T08:00:00.000Z' : null,
+          codeVerification: state.status === 'acknowledged' ? PICKUP : null,
+          codeScelle: state.status === 'acknowledged' ? SEAL : null,
+          codeScelleRetour: state.status === 'acknowledged' ? RETSEAL : null,
+          paymentMode: 'FULL_PREPAY',
+          codeRetour: state.codeRetour,
+          retourConfirmeAt: state.retourConfirmeAt,
+          codeRetourFournisseur: state.codeRetourFournisseur,
+          window: WIN,
+          chaine: { taskId: TASK, packageId: `pkg-${A}` },
+          retourDecideAt: state.retourDecideAt,
+          colis: {
+            packageId: 'col-renvoi-1',
+            articles: [
+              { orderId: A, libelle: 'Le pagne wax', chaine: { taskId: TASK, packageId: `pkg-${A}` }, etat: state.etats[A] },
+              { orderId: B, libelle: 'Les sandales', chaine: { taskId: TASK, packageId: `pkg-${B}` }, etat: state.etats[B] },
+            ],
           },
-        },
-      };
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') {
       state.status = 'acknowledged';
-      return { status: 200, json: { ok: true } };
+      return accepte();
     }
     return null;
   };
@@ -226,9 +219,9 @@ function custody(world: World): Route {
     }
     if (path === '/rider/custody/begin') {
       if (!l.verified) return commit({ status: 409, json: { ok: false, reason: 'verification_not_accepted' } });
-      if (body?.['custodySealId'] !== SEAL) return commit({ status: 409, json: { ok: false, reason: 'seal_refused' } });
+      if (body?.['custodySealId'] !== SEAL) return commit({ status: 409, json: { ok: false, reason: 'seal_missing_or_mismatched' } });
       l.sealed = true;
-      return commit({ status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: TASK, package_id: `pkg-${orderId}` } } });
+      return commit(scelle({ taskId: TASK, packageId: `pkg-${orderId}` }));
     }
     // custody-do `/transit/depart|arrive`: first-wins facts, no command-id replay; a fact
     // already held answers `deja` under any id, before the seal `custody_not_with_courier`,
@@ -274,10 +267,7 @@ function custody(world: World): Route {
       }
       if (l.ladder !== null) return commit({ status: 409, json: { ok: false, reason: 'ladder_already_open' } });
       l.ladder = String(body?.['reasonCode']);
-      return commit({
-        status: 200,
-        json: { ok: true, kind: 'window_opened', outcome: { family: 'retry', reasonCode: l.ladder, faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: WINDOW_END } } },
-      });
+      return commit(fenetreOuverte({ taskId: TASK, orderId, family: 'retry', reasonCode: l.ladder, faultClass: 'buyer', number: 1, windowExpiresAt: WINDOW_END }));
     }
     if (path === '/rider/door/expire') {
       // The end sent again while nothing has closed its road: the end on record, nothing logged.
@@ -290,10 +280,7 @@ function custody(world: World): Route {
       if (!world.expired) return commit({ status: 409, json: { ok: false, reason: 'window_not_expired' } });
       const family = ESCALATING.includes(l.ladder) ? 'return' : 'reschedule';
       l.expiredInto = family;
-      l.fin = {
-        status: 200,
-        json: { ok: true, kind: 'window_expired', outcome: { family, reasonCode: l.ladder, faultClass: 'buyer', attempt: { number: 2 } } },
-      };
+      l.fin = fenetreExpiree({ taskId: TASK, orderId, family, reasonCode: l.ladder, faultClass: 'buyer', number: 2 });
       return commit(l.fin);
     }
     if (path === '/rider/door/inspection') {

@@ -52,7 +52,7 @@
  *    counts toward neither. The phone id is kept for those two rules only and
  *    never leaves through the ops door (`opsView`).
  * 7. **THREE PER ADDRESS, AND A FALSE ALARM FREES ITS PLACE.** Founder choice
- *    (2026-12-08): the door needs no key, so one caller inventing phone ids
+ *    (2026-12-07): the door needs no key, so one caller inventing phone ids
  *    could fill the twenty places alone. One caller address (the one
  *    Cloudflare names; IPv6 by its /48; every request with no address shares
  *    one count) holds at most three OPEN alerts with no name. Its count lives
@@ -154,7 +154,7 @@ export function raiseFromBody(body: unknown, receivedAt: string): SosIncident | 
 
 /** Founder ruling (2026-11-30): at most twenty alerts with no name OPEN at once. */
 export const UNNAMED_OPEN_CEILING = 20;
-/** Founder choice (2026-12-08): at most three of them from one caller address. */
+/** Founder choice (2026-12-07): at most three of them from one caller address. */
 export const UNNAMED_OPEN_PER_ADDRESS = 3;
 
 /** What a phone with no code sends. Parsed field by field with the rider

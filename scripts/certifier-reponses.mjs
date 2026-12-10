@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // REPONSES-ENREGISTREES-1 (Boutik+ AUDIT-B+2 F-82) — THE PRODUCER'S CHECK.
 //
-// Boutik+'s screen walks stand in for some of this Worker's doors; they may
-// only answer a form recorded in @platform/recorded-answers. This proves each
-// recorded form is one the REAL Worker gives: the service's own workerd suites
-// run with the watcher on (test/reponses-releve.ts), and every recorded form
-// must be among what they saw. A form seen but not recorded is listed, never
-// failed — Séra may answer more than Boutik+'s walks may copy.
+// Boutik+'s screen walks and Séra's own rider walks stand in for some of the
+// two Workers' doors; they may only answer a form recorded in
+// @platform/recorded-answers. This proves each recorded form is one a REAL
+// Worker gives: both services' own workerd suites run with the watcher on
+// (test/reponses-releve.ts in each), and every recorded form must be among
+// what they saw. A form seen but not recorded is listed, never failed — Séra
+// may answer more than a walk may copy.
 //
 //   node scripts/certifier-reponses.mjs [--garder <releve.jsonl>]      run the suites, check
 //   node scripts/certifier-reponses.mjs --releve <releve.jsonl> [--portes <json>]   check a relevé already taken
@@ -19,6 +20,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SERVICE = join(ROOT, 'services/logistics-service');
+const SERVICES = [SERVICE, join(ROOT, 'services/custody-service')];
 const PRODUCTEUR = 'sera';
 const lib = await import(pathToFileURL(join(SERVICE, 'node_modules/@platform/recorded-answers/dist/index.js')).href);
 
@@ -37,7 +39,9 @@ if (releve === undefined) {
   // the suites load the built bundle; `pretest` is not run on this path
   // a door named by --portes is watched too, even before it is recorded
   const enPlus = opt('--portes') === undefined ? {} : { REPONSES_PORTES: resolve(opt('--portes')) };
-  execSync('pnpm bundle:worker && pnpm exec vitest run e2e', { cwd: SERVICE, env: { ...process.env, REPONSES_RELEVE: releve, ...enPlus }, stdio: 'inherit' });
+  for (const cwd of SERVICES) {
+    execSync('pnpm bundle:worker && pnpm exec vitest run e2e', { cwd, env: { ...process.env, REPONSES_RELEVE: releve, ...enPlus }, stdio: 'inherit' });
+  }
 }
 const portes =
   opt('--portes') === undefined

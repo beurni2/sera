@@ -65,11 +65,21 @@ export interface Banc {
   readonly appels: { path: string; corps: string }[];
   silencieuse: boolean;
   retenir(match: (path: string, corps: string) => boolean): { arrivee: () => Promise<void>; lacher: () => void };
-  /** Stops logistics, runs `pendant` on its stored state, starts the same object again. */
-  redemarrer(pendant?: (dir: string) => void): Promise<void>;
+  /**
+   * Stops logistics, runs `pendant` on its stored state, starts the same object
+   * again — with no custody binding, or no key to custody's produce door, when
+   * `sans` says so (a release whose settings are missing one).
+   */
+  redemarrer(pendant?: (dir: string) => void, sans?: Sans): Promise<void>;
   /** Stops custody, runs `pendant` on its stored state, starts the same objects again. */
   redemarrerCustody(pendant?: (dir: string) => void): Promise<void>;
   fermer(): Promise<void>;
+}
+
+/** What a logistics start may be missing. */
+export interface Sans {
+  custody?: boolean;
+  cleProduce?: boolean;
 }
 
 export function banc(): Banc {
@@ -112,18 +122,18 @@ export function banc(): Banc {
     }
     return b.custody.dispatchFetch(request.url, request as never) as never;
   };
-  const demarrer = (): Miniflare =>
+  const demarrer = (sans: Sans = {}): Miniflare =>
     new Miniflare({
       modules: true,
       scriptPath: LOGISTICS_SCRIPT,
       durableObjects: { LOGISTICS: 'LogisticsDO' },
       durableObjectsPersist: dir,
-      serviceBindings: { CUSTODY: binding as never },
+      serviceBindings: sans.custody === true ? {} : { CUSTODY: binding as never },
       bindings: {
         SERA_OPS_SECRET: OPS,
         SERA_INTAKE_SECRET: INTAKE,
         SERA_RIDER_VERIFY_SECRET: VERIFY,
-        SERA_PRODUCE_SECRET: PRODUCE_KEY,
+        ...(sans.cleProduce === true ? {} : { SERA_PRODUCE_SECRET: PRODUCE_KEY }),
         SERA_COURSE_LIVREE_SECRET: LIVREE_KEY,
       },
     });
@@ -140,10 +150,10 @@ export function banc(): Banc {
         lacher: () => lacher(),
       };
     },
-    redemarrer: async (pendant?: (d: string) => void) => {
+    redemarrer: async (pendant?: (d: string) => void, sans?: Sans) => {
       await b.logistics.dispose();
       pendant?.(dir);
-      b.logistics = demarrer();
+      b.logistics = demarrer(sans);
     },
     redemarrerCustody: async (pendant?: (d: string) => void) => {
       await b.custody.dispose();

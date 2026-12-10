@@ -3,6 +3,7 @@ import { mountRider, wire, wiredEnv, type Route } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
+import { scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — A REFUSAL ALWAYS SAYS WHAT TO DO NEXT ═══
@@ -31,7 +32,7 @@ const SEAL = 'SC-4K7M-9PQR';
 
 const custody: Route = (path) => {
   if (path === '/rider/verification') return { status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } };
-  if (path === '/rider/custody/begin') return { status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-1', package_id: 'pkg-1' } } };
+  if (path === '/rider/custody/begin') return scelle({ taskId: 'task-1', packageId: 'pkg-1' });
   if (path === '/rider/transit/depart') return { status: 409, json: { ok: false, reason: 'not_the_custodian' } };
   return null;
 };
@@ -39,9 +40,9 @@ const custody: Route = (path) => {
 /** The road answers; the door bundle is refused by its name. */
 const custodyALaPorte: Route = (path) => {
   if (path === '/rider/verification') return { status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } };
-  if (path === '/rider/custody/begin') return { status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-1', package_id: 'pkg-1' } } };
-  if (path === '/rider/transit/depart') return { status: 200, json: { ok: true, status: 'departed' } };
-  if (path === '/rider/transit/arrive') return { status: 200, json: { ok: true, status: 'arrived' } };
+  if (path === '/rider/custody/begin') return scelle({ taskId: 'task-1', packageId: 'pkg-1' });
+  if (path === '/rider/transit/depart') return trajet('departed');
+  if (path === '/rider/transit/arrive') return trajet('arrived');
   if (path === '/rider/delivery/evidence') return { status: 409, json: { ok: false, reason: 'evidence_seal_mismatch' } };
   return null;
 };

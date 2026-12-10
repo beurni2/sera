@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __modeChargement } from './doubles/expo-audio';
+import { affectation, moi } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — A PHONE THAT KEPT NOTHING RESUMES FROM WHAT THE SESSION SAYS ═══
@@ -87,14 +88,9 @@ function logistics(m: Monde): Route {
             { stopId: 'ramassage-as-reprise', kind: 'ramassage', assignmentId: 'as-reprise', taskId: TASK, orderId: ORDER },
             { stopId: 'livraison-as-reprise', kind: 'livraison', assignmentId: 'as-reprise', taskId: TASK, orderId: ORDER },
           ];
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: RIDER, displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: 'on_shift' },
-            manifest: {
+      return moi({
+        riderId: RIDER,
+        manifest: {
               id: `man-${RIDER}`, riderId: RIDER, version: tenu ? 2 : 1, status: 'active',
               orderedStops: stops.map((s) => s.stopId),
               custodyInventory: tenu ? [PKG] : [],
@@ -102,26 +98,20 @@ function logistics(m: Monde): Route {
               currentStop: stops[0],
               custodyReadings: [{ orderId: ORDER, reading: m.gardien === null ? 'inconnue' : tenu ? 'coursier' : 'ailleurs', asOf: '2026-12-02T09:00:00.000Z' }],
             },
-            finDeServiceAutorisee: false,
-            assignment: {
-              assignmentId: 'as-reprise', taskId: TASK, orderId: ORDER, status: 'acknowledged',
-              ackDeadline: null,
-              location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-              preuvePhotoRefs: [], repereAudioRef: null,
-              codeRamassage: 'ABC-DEF',
-              ramassageConfirmeAt: '2026-12-02T08:00:00.000Z',
-              codeVerification: PICKUP,
-              codeScelle: SEAL,
-              codeScelleRetour: null,
-              paymentMode: 'FULL_PREPAY',
-              codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null,
-              passage: 1, window: null,
-              chaine: { taskId: TASK, packageId: PKG },
-              retourDecideAt: null,
-            },
-          },
-        },
-      };
+        finDeServiceAutorisee: false,
+        assignment: affectation({
+          assignmentId: 'as-reprise',
+          taskId: TASK,
+          orderId: ORDER,
+          status: 'acknowledged',
+          codeRamassage: 'ABC-DEF',
+          ramassageConfirmeAt: '2026-12-02T08:00:00.000Z',
+          codeVerification: PICKUP,
+          codeScelle: SEAL,
+          paymentMode: 'FULL_PREPAY',
+          chaine: { taskId: TASK, packageId: PKG },
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') return { status: 200, json: { ok: true, status: 'acknowledged', pending: false, anchored: true, duplicate: true } };
     return null;
@@ -274,7 +264,7 @@ describe('a phone that kept no memory of the course resumes where custody is', (
     disk.__refuseWrites('sera-act-memory');
     let coupe = true;
     const sceauCoupe: Route = (path) =>
-      coupe && path === '/rider/custody/begin' ? { status: 503, json: { ok: false, reason: 'internal_error' } } : null;
+      coupe && path === '/rider/custody/begin' ? { status: 503, json: { ok: false, reason: 'rider_directory_unavailable' } } : null;
     const premiere = await ouvrir([sceauCoupe, logistics(m), custody(m)]);
     await premiere.s.press('Oui', 2);
     await premiere.s.press('Oui', 1);

@@ -4,20 +4,21 @@
     "custody-service": {
       "kind": "worker",
       "floor": {
-        "sha": "64836eb1cb8e0914b26df72d2c6a3df2500d2e5a",
-        "label": "custody-deploy 42",
-        "why": "The oldest custody release that reads every record custody writes today: the cancelled pickup check and the door's rule 3."
+        "sha": "51ba8273e860f915b9cf16a1c0eb8454c70e09fa",
+        "label": "custody-deploy 45",
+        "why": "From batch 25, the founder's « Renvoyer au vendeur » on a cancelled order writes the parcel's return record itself. Custody-deploy 45 is the first release that reads that record; an older one could not read the parcel's file at all."
       },
       "known": [
-        { "id": "c523f848-1041-4e9b-bab2-3fc89995de59", "sha": "64836eb1cb8e0914b26df72d2c6a3df2500d2e5a", "label": "custody-deploy 42" }
+        { "id": "c523f848-1041-4e9b-bab2-3fc89995de59", "sha": "64836eb1cb8e0914b26df72d2c6a3df2500d2e5a", "label": "custody-deploy 42" },
+        { "id": "bf528c54-d359-455b-9d70-9d41f34a94a5", "sha": "51ba8273e860f915b9cf16a1c0eb8454c70e09fa", "label": "custody-deploy 45" }
       ]
     },
     "logistics-service": {
       "kind": "worker",
       "floor": {
-        "sha": "1c370e002e94a5a67a712e853c9ef040f25d8c63",
-        "label": "logistics-deploy 58",
-        "why": "From batch 23, removing a rider marks his number as used; logistics-deploy 58 is the first release that reads that mark, so a removed rider's number is never given to someone new. What later releases added waits untouched until the service moves forward again."
+        "sha": "51ba8273e860f915b9cf16a1c0eb8454c70e09fa",
+        "label": "logistics-deploy 60",
+        "why": "From batch 25, « Retirer » keeps an order's retired mark in one place only, the record batch 24 started writing. Logistics-deploy 60 is the first release that reads only that record, so an older one would forget which orders were retired."
       },
       "known": [
         { "id": "86f0a463-6e1e-4f66-800f-5d1640dca041", "sha": "c38d9699243c844686e411305a96a3bb4d0534c8", "label": "logistics-deploy 53" },
@@ -25,7 +26,8 @@
         { "id": "8d7177e2-8b4a-45ff-bea0-aa81cab6b684", "sha": "6575cc75ba1b06b3ca92d6d0408e7143bb63be85", "label": "logistics-deploy 55" },
         { "id": "20a1e8b2-65a6-42f3-b84d-5a7f7a2a9d03", "sha": "8eacc71b034380e62bbb478c637c0d75b2151d5a", "label": "logistics-deploy 56" },
         { "id": "21645181-f264-4fcd-86ce-41492ba60e40", "sha": "64836eb1cb8e0914b26df72d2c6a3df2500d2e5a", "label": "logistics-deploy 57" },
-        { "id": "2e395179-c107-40a6-849e-8f60951442d1", "sha": "1c370e002e94a5a67a712e853c9ef040f25d8c63", "label": "logistics-deploy 58" }
+        { "id": "2e395179-c107-40a6-849e-8f60951442d1", "sha": "1c370e002e94a5a67a712e853c9ef040f25d8c63", "label": "logistics-deploy 58" },
+        { "id": "8ce56aef-3cfc-4f6c-a19b-7059a5f34411", "sha": "51ba8273e860f915b9cf16a1c0eb8454c70e09fa", "label": "logistics-deploy 60" }
       ]
     }
   }

@@ -812,8 +812,8 @@ export type CustodyCommand =
    * The founder sends home a parcel whose order Shop+ cancelled after the
    * seal (founder choice 4, « Renvoyer au vendeur »). It opens the return
    * with no refusal outcome and no fee: Séra decides no money here, Shop+'s
-   * cancel already did. READ by this release, written by none yet (§7.1:
-   * the reader ships one release before the writer).
+   * cancel already did. Read since custody-deploy 45 (§7.1: the reader
+   * shipped one release before the writer); written by `/return/annulee`.
    */
   | {
       kind: 'cancelled_order_return';
@@ -1228,6 +1228,14 @@ export class CustodyDO {
     const derniere = ouvertures[ouvertures.length - 1];
     if (derniere === undefined || derniere.cmd.kind !== 'open_return') return null;
     return CustodyDO.memeEmpreinte(derniere.cmd.returnSealDigest, cmd.returnSealDigest) ? derniere.outcome : null;
+  }
+
+  /** The founder's return of a cancelled order is open on this file and the
+   *  parcel not yet home: his last such word was answered 200 and the return
+   *  is still open. Read from the log, as `repeatedReturnOpen` reads it. */
+  private retourAnnuleeOuvert(): boolean {
+    if (this.spine!.returnFlowState() !== 'opened') return false;
+    return this.log.some((row) => row.cmd.kind === 'cancelled_order_return' && row.outcome.httpStatus === 200);
   }
 
   /** The log after the founder's last cancel of the pickup check: a check he
@@ -4003,6 +4011,14 @@ export class CustodyDO {
         await this.reviveRetourRows();
         return this.replayOutcome(ouvertureRepetee, cmd);
       }
+      // The founder already sent this cancelled order's parcel home
+      // (`/return/annulee`): his seal act meets that opening — answered as the
+      // opening on record, nothing logged, its wires revived — so his road
+      // goes on to the two keys. No row, so every release replays the file as before.
+      if (this.retourAnnuleeOuvert()) {
+        await this.reviveRetourRows();
+        return Response.json({ ok: true, kind: 'return_opened', duplicate: true });
+      }
       const applied = this.apply(this.spine, cmd) as
         | { ok: true; events: readonly unknown[]; duplicate?: true }
         | { ok: false; reason?: string };
@@ -4233,6 +4249,48 @@ export class CustodyDO {
         | { ok: false; reason?: string };
       const recorded: RecordedOutcome = applied.ok
         ? { httpStatus: 200, body: { ok: true, kind: 'returned_to_supplier' } }
+        : { httpStatus: 409, body: { ok: false, reason: applied.reason ?? 'refused' } };
+      await this.commit(cmd, recorded);
+      return Response.json(recorded.body, { status: recorded.httpStatus });
+    }
+
+    /**
+     * Founder choice 4 — `/return/annulee`: « Renvoyer au vendeur » for a
+     * parcel whose order Shop+ cancelled after the seal, relayed by logistics
+     * on its produce key (the router opens it to no rider and not to Shop+).
+     * The spine opens the return with no refusal outcome and no fee
+     * (`openCancelledOrderReturn`), and the commit arms the retour-ouvert wire
+     * so logistics mints the two keys. Custody moves only at the handover. A
+     * fresh id once that opening is on the file is told so by state, no row
+     * (`deja_ouvert`), as `/return/apply` answers `deja_applique`.
+     */
+    if (request.method === 'POST' && pathname === '/return/annulee') {
+      const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+      if (body === null || !isBoundedStr(body['command_id'], MAX_ID) || (body['at'] !== undefined && !isIso(body['at']))) {
+        return malformed();
+      }
+      const cmd: CustodyCommand = {
+        kind: 'cancelled_order_return',
+        command_id: (body['command_id'] as string).trim(),
+        attribution: 'founder_attested',
+        at: (body['at'] as string | undefined) ?? new Date().toISOString(),
+      };
+      const prior = this.priorFor(cmd);
+      if (prior.kind === 'duplicate') return this.replayOutcome(prior.outcome, cmd);
+      // After the replay: a redelivery answers its record whatever instant it carries.
+      if (atEnAvance(body)) return enAvanceRefuse();
+      if (prior.kind === 'conflict') {
+        return Response.json({ ok: false, reason: 'command_id_reused_with_other_content' }, { status: 409 });
+      }
+      if (this.retourAnnuleeOuvert()) return Response.json({ ok: true, kind: 'return_opened', status: 'deja_ouvert' });
+      if (this.tooLargeToCommit(cmd)) {
+        return Response.json({ ok: false, reason: 'command_too_large' }, { status: 413 });
+      }
+      const applied = this.apply(this.spine, cmd) as
+        | { ok: true; events: readonly unknown[] }
+        | { ok: false; reason?: string };
+      const recorded: RecordedOutcome = applied.ok
+        ? { httpStatus: 200, body: { ok: true, kind: 'return_opened' } }
         : { httpStatus: 409, body: { ok: false, reason: applied.reason ?? 'refused' } };
       await this.commit(cmd, recorded);
       return Response.json(recorded.body, { status: recorded.httpStatus });

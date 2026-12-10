@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
+import { alerte } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RÉEL — a rider's SOS, DRIVEN on the wired screens ═══
@@ -43,14 +44,13 @@ function sosBoard(board: Board): Route {
   return (path, body) => {
     if (path !== '/rider/sos') return null;
     const id = body?.['command_id'];
-    if (typeof id !== 'string' || id === '') return { status: 400, json: { ok: false, error: 'malformed' } };
-    if (board.refuse(id)) return { status: 503, json: { ok: false, error: 'unavailable' } };
+    if (typeof id !== 'string' || id === '') return { status: 400, json: { ok: false, reason: 'malformed' } };
+    // The door's own failure is a 500 it was never recorded giving; what reaches
+    // the phone here is a 5xx with no reason of the door's, the platform's.
+    if (board.refuse(id)) return { status: 503, json: { ok: false } };
     const duplicate = board.incidents.has(id);
     if (!duplicate) board.incidents.set(id, { state: 'open' });
-    return {
-      status: 200,
-      json: { ok: true, duplicate, incident: { commandId: id, state: board.incidents.get(id)!.state }, event: 'safety.sos_created.v1' },
-    };
+    return alerte({ commandId: id, duplicate });
   };
 }
 

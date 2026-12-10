@@ -2,6 +2,7 @@ import { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __modeChargement } from './doubles/expo-audio';
+import { affectation, moi } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — A STAGE THE PHONE COULD NOT KEEP STAYS SAID UNTIL IT IS KEPT ═══
@@ -73,14 +74,9 @@ function logistics(m: Monde): Route {
               { stopId: `livraison-${c.assignmentId}`, kind: 'livraison', assignmentId: c.assignmentId, taskId: c.taskId, orderId: c.orderId },
             ];
       const inventaire = tenu && c !== null ? [c.packageId] : [];
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: RIDER, displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: 'on_shift' },
-            manifest: {
+      return moi({
+        riderId: RIDER,
+        manifest: {
               id: `man-${RIDER}`, riderId: RIDER, version: tenu ? 2 : 1,
               status: stops.length === 0 && inventaire.length === 0 ? 'closed' : 'active',
               orderedStops: stops.map((s) => s.stopId),
@@ -89,28 +85,20 @@ function logistics(m: Monde): Route {
               currentStop: stops[0] ?? null,
               custodyReadings: c === null ? [] : [{ orderId: c.orderId, reading: m.gardien.get(c.orderId) === undefined ? 'inconnue' : tenu ? 'coursier' : 'ailleurs', asOf: '2026-12-03T09:00:00.000Z' }],
             },
-            finDeServiceAutorisee: false,
-            assignment: c === null
-              ? null
-              : {
-                  assignmentId: c.assignmentId, taskId: c.taskId, orderId: c.orderId, status: 'acknowledged',
-                  ackDeadline: null,
-                  location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-                  preuvePhotoRefs: [], repereAudioRef: null,
-                  codeRamassage: 'ABC-DEF',
-                  ramassageConfirmeAt: '2026-12-03T08:00:00.000Z',
-                  codeVerification: c.pickup,
-                  codeScelle: c.seal,
-                  codeScelleRetour: null,
-                  paymentMode: 'FULL_PREPAY',
-                  codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null,
-                  passage: 1, window: null,
-                  chaine: { taskId: c.taskId, packageId: c.packageId },
-                  retourDecideAt: null,
-                },
-          },
-        },
-      };
+        finDeServiceAutorisee: false,
+        assignment: c === null ? null : affectation({
+          assignmentId: c.assignmentId,
+          taskId: c.taskId,
+          orderId: c.orderId,
+          status: 'acknowledged',
+          codeRamassage: 'ABC-DEF',
+          ramassageConfirmeAt: '2026-12-03T08:00:00.000Z',
+          codeVerification: c.pickup,
+          codeScelle: c.seal,
+          paymentMode: 'FULL_PREPAY',
+          chaine: { taskId: c.taskId, packageId: c.packageId },
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') return { status: 200, json: { ok: true, status: 'acknowledged', pending: false, anchored: true, duplicate: true } };
     if (path === '/rider/shift/end') return { status: 200, json: { ok: true, state: { status: 'off_shift' }, pending: false } };

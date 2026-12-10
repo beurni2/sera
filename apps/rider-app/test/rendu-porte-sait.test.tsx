@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
+import { accepte, affectation, fenetreExpiree, fenetreOuverte, issue, moi, scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — THE DOOR FOLLOWS WHAT CUSTODY ALREADY KNOWS, DRIVEN ═══
@@ -92,37 +93,26 @@ interface CourseState {
 function logistics(state: CourseState): Route {
   return (path) => {
     if (path === '/rider/moi') {
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: 'rider-porte-sait', displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: 'on_shift' },
-            assignment: {
-              assignmentId: 'as-porte-sait-1', taskId: 'task-porte-sait-1', orderId: ORDER, status: state.status,
-              ackDeadline: null,
-              location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-              preuvePhotoRefs: [], repereAudioRef: null,
-              codeRamassage: state.status === 'acknowledged' ? 'ABC-DEF' : null,
-              ramassageConfirmeAt: '2026-12-01T08:00:00.000Z',
-              codeVerification: state.status === 'acknowledged' ? PICKUP : null,
-              codeScelle: state.status === 'acknowledged' ? SEAL : null,
-              codeScelleRetour: state.status === 'acknowledged' ? RETSEAL : null,
-              paymentMode: state.paymentMode,
-              codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null,
-              passage: state.passage ?? 1, window: state.window ?? null,
-              // The chain ids custody was opened with — what a relaunched phone builds its proof from.
-              chaine: { taskId: 'task-porte-sait-1', packageId: 'pkg-porte-sait-1' },
-              retourDecideAt: null,
-            },
-          },
-        },
-      };
+      return moi({
+        riderId: 'rider-porte-sait',
+        assignment: affectation({
+          assignmentId: 'as-porte-sait-1', taskId: 'task-porte-sait-1', orderId: ORDER, status: state.status,
+          codeRamassage: state.status === 'acknowledged' ? 'ABC-DEF' : null,
+          ramassageConfirmeAt: '2026-12-01T08:00:00.000Z',
+          codeVerification: state.status === 'acknowledged' ? PICKUP : null,
+          codeScelle: state.status === 'acknowledged' ? SEAL : null,
+          codeScelleRetour: state.status === 'acknowledged' ? RETSEAL : null,
+          paymentMode: state.paymentMode,
+          passage: state.passage ?? 1,
+          ...(state.window === undefined || state.window === null ? {} : { window: state.window }),
+          // The chain ids custody was opened with — what a relaunched phone builds its proof from.
+          chaine: { taskId: 'task-porte-sait-1', packageId: 'pkg-porte-sait-1' },
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') {
       state.status = 'acknowledged';
-      return { status: 200, json: { ok: true } };
+      return accepte();
     }
     return null;
   };
@@ -188,13 +178,13 @@ function custody(m: Monde): Route {
       return { status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } };
     }
     if (path === '/rider/custody/begin') {
-      return { status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-porte-sait-1', package_id: 'pkg-porte-sait-1' } } };
+      return scelle({ taskId: 'task-porte-sait-1', packageId: 'pkg-porte-sait-1' });
     }
-    if (path === '/rider/transit/depart') return { status: 200, json: { ok: true, status: 'departed' } };
+    if (path === '/rider/transit/depart') return trajet('departed');
     if (path === '/rider/transit/arrive') {
       if (m.arrivee) return { status: 200, json: { ok: true, status: 'deja' } };
       m.arrivee = true;
-      return { status: 200, json: { ok: true, status: 'arrived' } };
+      return trajet('arrived');
     }
     // The arrival is checked at the door, before the act reaches the file — nothing is logged.
     // Opening a return asks for it only when the return was decided at her door.
@@ -218,7 +208,7 @@ function custody(m: Monde): Route {
       }
       if (m.inspection === 'buyer_risk') {
         return commit(id, risque
-          ? { status: 200, json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: { family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: WINDOW_END } } }, duplicate: true } }
+          ? { status: 200, json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: issue({ taskId: 'task-porte-sait-1', orderId: ORDER, family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', number: 1, windowExpiresAt: WINDOW_END }) }, duplicate: true } }
           : refus('inspection_already_refused_buyer_risk'));
       }
       if (m.inspection === 'valid_rejection') {
@@ -241,7 +231,7 @@ function custody(m: Monde): Route {
         m.inspection = 'buyer_risk';
         return commit(id, {
           status: 200,
-          json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: { family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: WINDOW_END } } } },
+          json: { ok: true, kind: 'invalid_rejection', ladder: { ok: true, outcome: issue({ taskId: 'task-porte-sait-1', orderId: ORDER, family: 'retry', reasonCode: 'change_of_mind', faultClass: 'buyer', number: 1, windowExpiresAt: WINDOW_END }) } },
         });
       }
       if (body?.['refusalColumn'] !== 'valid') return commit(id, refus('refusal_column_missing'));
@@ -264,17 +254,11 @@ function custody(m: Monde): Route {
       // She paid inside the window, then changed her mind: recorded on that window, same end.
       if (m.fenetre !== null && m.fenetre.payeeDedans && m.expireVers === null && reason === 'change_of_mind') {
         m.fenetre = { reason, payeeDedans: false };
-        return commit(id, {
-          status: 200,
-          json: { ok: true, kind: 'window_opened', outcome: { family: 'retry', reasonCode: reason, faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: WINDOW_END } } },
-        });
+        return commit(id, fenetreOuverte({ taskId: 'task-porte-sait-1', orderId: ORDER, family: 'retry', reasonCode: reason, faultClass: 'buyer', number: 1, windowExpiresAt: WINDOW_END }));
       }
       if (m.fenetre !== null) return commit(id, refus('ladder_already_open'));
       m.fenetre = { reason, payeeDedans: false };
-      return commit(id, {
-        status: 200,
-        json: { ok: true, kind: 'window_opened', outcome: { family: 'retry', reasonCode: reason, faultClass: 'buyer', attempt: { number: 1, windowExpiresAt: WINDOW_END } } },
-      });
+      return commit(id, fenetreOuverte({ taskId: 'task-porte-sait-1', orderId: ORDER, family: 'retry', reasonCode: reason, faultClass: 'buyer', number: 1, windowExpiresAt: WINDOW_END }));
     }
     if (path === '/rider/door/expire') {
       // The end sent again while nothing has closed its road: the end on record, nothing logged.
@@ -293,10 +277,7 @@ function custody(m: Monde): Route {
       m.expireVers = family;
       // A reschedule ends the attempt: the next passage gets its own one inspection.
       if (family === 'reschedule' && m.inspection === 'accepted') m.inspection = null;
-      m.finEnregistree = {
-        status: 200,
-        json: { ok: true, kind: 'window_expired', outcome: { family, reasonCode: m.fenetre.reason, faultClass: 'buyer', attempt: { number: 2 } } },
-      };
+      m.finEnregistree = fenetreExpiree({ taskId: 'task-porte-sait-1', orderId: ORDER, family, reasonCode: m.fenetre.reason, faultClass: 'buyer', number: 2 });
       return commit(id, m.finEnregistree);
     }
     if (path === '/rider/return/open') {

@@ -426,6 +426,16 @@ describe('REPROGRAMMATION-1 — the attempt number, the window and the chain ids
     expect(s?.assignment).toMatchObject({ passage: 1, fenetre: null, chaine: null });
   });
 
+  it('a 2e passage whose read says no chain ids keeps none: never built from the task or the order it does carry', () => {
+    const s = withAssignment({
+      passage: 2,
+      window: { start: '2026-09-18T10:00:00.000Z', end: '2026-09-18T12:00:00.000Z' },
+      chaine: null,
+    });
+    expect(s?.assignment).toMatchObject({ passage: 2, chaine: null });
+    expect(s?.assignment?.taskId, 'the task is there to guess from').toBe('task-1');
+  });
+
   it('bounds: a passage that is not a whole number ≥ 1 reads as 1; half a window is no window; a chain missing an id is no chain', () => {
     for (const passage of [0, -1, 2.5, '2', null, undefined]) {
       expect(withAssignment({ passage })?.assignment?.passage, `passage=${String(passage)}`).toBe(1);

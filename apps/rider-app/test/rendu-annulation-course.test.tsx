@@ -3,6 +3,7 @@ import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse, type CourseState } from './doubles/logistique-course';
+import { moi } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — THE ORDER IS CANCELLED WHILE THE COURSE IS ON HIS PHONE ═══
@@ -49,12 +50,10 @@ interface Monde { annulee: boolean; lectureEnPanne?: boolean }
 function logistics(st: CourseState, m: Monde): Route {
   const course = logistiqueCourse(st, ORDER);
   return (path, body) => {
-    if (m.lectureEnPanne === true && path === '/rider/moi') return { status: 503, json: { ok: false, reason: 'unavailable' } };
-    if (m.annulee && path === '/rider/moi') {
-      const r = course(path, body)!;
-      const rider = { ...(r.json['rider'] as Record<string, unknown>), assignment: null };
-      return { status: 200, json: { ...r.json, rider } };
-    }
+    // Logistics' own read names no 5xx; a read that fails is the platform's
+    // 5xx with no reason of the door's (the harness leaves those to the network).
+    if (m.lectureEnPanne === true && path === '/rider/moi') return { status: 503, json: { ok: false } };
+    if (m.annulee && path === '/rider/moi') return moi({ shift: st.shift, assignment: null });
     if (m.annulee && path === '/rider/assignment/ack') return { status: 409, json: { ok: false, reason: 'not_active', anchored: false } };
     return course(path, body);
   };

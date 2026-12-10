@@ -17,15 +17,14 @@ import { ecrireStocke, lu } from './retrait-ancien';
  *     forgotten task and course) MOVES to the cold record now: nothing reads
  *     it once the task and course are gone, so a re-sent command answers the
  *     same without it — in this release and in the one the floor names;
- *   · the mark that the whole order was retired is written BOTH hot and
- *     cold, and every door that asks « was this order retired? » reads either
- *     — so it answers right from the cold record alone; the next release
- *     stops the hot mark.
+ *   · the mark that the whole order was retired was written both hot and
+ *     cold for one release; it is now written cold alone, and every door
+ *     that asks « was this order retired? » reads the cold record.
  *
- * The hot mark is removed here by the test's own hand, on the stopped object
- * (reprendre.e2e edits a kept fact the same way), to prove the cold record
- * alone carries the answer; and the moved memory is put back by hand, to
- * prove the answers do not change with it. The second test's order is one
+ * The first test asks the stored values that no hot mark is written, and the
+ * door that reads the mark before and after a wake; the moved memory is put
+ * back by hand, on the stopped object (reprendre.e2e edits a kept fact the
+ * same way), to prove the answers do not change with it. The second test's order is one
  * the release before this one left on the board (a cancel stored on a course
  * still offered): rows recorded by that release's own bundles
  * (annulation-ancienne.ts, scenario « retirer-rien-d-autre »), woken here.
@@ -49,7 +48,7 @@ const retourOuvert = async (b: Banc, O: string, id: string) => {
 };
 
 describe('a retired order, read from its cold record — the real Worker', () => {
-  it('« Retirer » writes the cold record beside the hot mark; with the hot mark gone, custody\'s « return opened » still hears « no course will carry it »', async () => {
+  it('« Retirer » writes the cold record and no hot mark; custody\'s « return opened » hears « no course will carry it » from it, before and after a wake', async () => {
     b = banc();
     const O = 'ord-rf1';
     // A test order the supplier marked ready and nobody paid: the desk clears it.
@@ -57,15 +56,11 @@ describe('a retired order, read from its cold record — the real Worker', () =>
     expect((await ops(b, '/ops/order/retirer', { command_id: 'rf1-ret', orderId: O })).json).toMatchObject({ ok: true, status: 'retire' });
 
     expect([...stockes(b.dir, 'retrait:v1:').keys()], 'its cold record').toEqual([`retrait:v1:${O}`]);
-    expect(lu<{ retiresEntiers: Json }>(b.dir, 'snap:projections:v1')!.retiresEntiers[O], 'the hot mark stays this release').toBe(true);
+    expect(lu<Json>(b.dir, 'snap:projections:v1'), 'no hot mark').not.toHaveProperty('retiresEntiers');
     expect(await retourOuvert(b, O, 'rf1-ro1')).toEqual({ status: 200, json: { ok: true, status: 'aucune_course' } });
 
-    await b.redemarrer((dir) => {
-      const proj = lu<{ retiresEntiers: Json } & Json>(dir, 'snap:projections:v1')!;
-      delete proj.retiresEntiers[O];
-      expect(ecrireStocke(dir, 'snap:projections:v1', proj)).toBe(1);
-    });
-    expect(await retourOuvert(b, O, 'rf1-ro2'), 'read from the cold record alone').toEqual({ status: 200, json: { ok: true, status: 'aucune_course' } });
+    await b.redemarrer();
+    expect(await retourOuvert(b, O, 'rf1-ro2'), 'after a wake, read from the cold record').toEqual({ status: 200, json: { ok: true, status: 'aucune_course' } });
     // An order nobody retired is still not settled: custody sends again.
     expect(await retourOuvert(b, 'ord-rf1-jamais', 'rf1-ro3')).toEqual({ status: 409, json: { ok: false, reason: 'aucune_course' } });
   }, 120_000);

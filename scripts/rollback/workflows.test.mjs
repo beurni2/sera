@@ -40,11 +40,11 @@ test('decide.mjs and its test are the coordinator\'s bytes', () => {
 // ═══ THE FLOORS ═══
 
 const FLOORS = () => JSON.parse(lire('docs', 'runbooks', 'rollback-floors.json'));
-/** The founder's floors (choice 11; custody raised to 42 on the coordinator's card; logistics raised to 58 by his
- *  rule that a release which starts saving something new raises the floor to the first release that reads it). Raising one is his decision. */
+/** The founder's floors (choice 11; raised to custody 45 and logistics 60 on his batch 25 card, by his rule that a
+ *  release which starts saving something new raises the floor to the first release that reads it). Raising one is his decision. */
 const APPROUVES = {
-  'custody-service': { sha: '64836eb1cb8e0914b26df72d2c6a3df2500d2e5a', label: 'custody-deploy 42' },
-  'logistics-service': { sha: '1c370e002e94a5a67a712e853c9ef040f25d8c63', label: 'logistics-deploy 58' },
+  'custody-service': { sha: '51ba8273e860f915b9cf16a1c0eb8454c70e09fa', label: 'custody-deploy 45' },
+  'logistics-service': { sha: '51ba8273e860f915b9cf16a1c0eb8454c70e09fa', label: 'logistics-deploy 60' },
 };
 
 /** The rollback's `service` choices. */
@@ -192,7 +192,8 @@ test('the keys the rollback says each deploy writes are the keys that deploy wri
 // ═══ THE ROLLBACK, RUN ═══
 
 const CANARI = 'canary-author@example.invalid';
-const V42 = 'c523f848-1041-4e9b-bab2-3fc89995de59';
+// The bench's floor release is placed the way the real one is: by its id in the floors file's `known` list.
+const V42 = FLOORS().services['custody-service'].known.find((k) => k.sha === APPROUVES['custody-service'].sha).id;
 const V42_DERNIERE = 'a1a1a1a1-0000-4000-8000-000000000042';
 const V43 = 'b2b2b2b2-0000-4000-8000-000000000043';
 const V43_DERNIERE = 'c3c3c3c3-0000-4000-8000-000000000043';
@@ -386,7 +387,7 @@ const propre = (r) => assert.ok(!r.sortie.includes('canary-author'), `a raw answ
 test('run: unticked, it lists the releases with the floor and the live one, and changes nothing', () => {
   const r = courir({ rollback: false, scenario: { routes: routes([BASCULE_OK]) } });
   assert.equal(r.code, 0, r.sortie);
-  assert.match(r.sortie, /custody-deploy 42/);
+  assert.ok(r.sortie.includes(APPROUVES['custody-service'].label), 'the floor release is listed by its name');
   assert.match(r.sortie, /custody-deploy 43/);
   assert.deepEqual(r.bascules, []);
   propre(r);

@@ -501,6 +501,33 @@ describe('STOCK-VENDU-1b — the refusal reaches Shop+, verbatim, at-least-once'
     await mf.dispose();
   }, 60_000);
 
+  it('PICKUP-REFUS: the refused check sent again under its own id answers the recorded refusal as a replay, and nothing new goes on the wire', async () => {
+    const inbox: Json[] = [];
+    const mf = bootAvecShop(freshDir('refus-rejoue'), inbox);
+    const O = 'ord-porte-refus-rejoue';
+    await doorModeArmed(mf, O, 'PICKUP-RJ-1', 'DROP-RJ-1');
+    const corps = {
+      orderId: O, command_id: `v-${O}`, presentedPickupCode: 'PICKUP-RJ-1',
+      checkResults: { ...ALL_PASS, emballage_intact: false }, dwellSec: 150, evidenceBundleId: `ev-${O}`,
+    };
+    const refused = await call(mf, 'POST', '/rider/verification', RIDER_CODE, corps);
+    expect(refused).toMatchObject({ status: 200, json: { ok: true, kind: 'refused' } });
+    expect(refused.json['duplicate'], 'the first answer is not a replay').toBeUndefined();
+    for (let i = 0; i < 80 && inbox.length < 1; i += 1) {
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(inbox.filter((b) => b['name'] === 'delivery.refused.v1')).toHaveLength(1);
+
+    // The answer was lost on the way to the phone: the same check, the same id.
+    const rejoue = await call(mf, 'POST', '/rider/verification', RIDER_CODE, corps);
+    expect(rejoue).toMatchObject({ status: 200, json: { ok: true, kind: 'refused', duplicate: true } });
+    await new Promise((r) => setTimeout(r, 1_000));
+    expect(inbox.filter((b) => b['name'] === 'delivery.refused.v1')).toHaveLength(1);
+    const custodian = await call(mf, 'GET', `/produce/custodian?orderId=${O}`, PRODUCE_KEY);
+    expect(custodian.json).toMatchObject({ ok: true, open: true, currentCustodian: null });
+    await mf.dispose();
+  }, 60_000);
+
   /**
    * Verifier MAJOR 2 — a pickup refusal has no later act on its file, so a
    * refusal that could not be sent (here: the Shop+ key was not set yet) used

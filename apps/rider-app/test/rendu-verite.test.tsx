@@ -4,6 +4,7 @@ import { mountRider, wire, wiredEnv, type Route, type Screen, type Wire } from '
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse, type CourseState } from './doubles/logistique-course';
+import { alerte, scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RÉEL — the rider's screen tells the truth ═══
@@ -95,10 +96,10 @@ function acte(held: Set<string>, hooks: { onVerify?: () => void; seal503?: () =>
     if (path === '/rider/custody/begin') {
       if (hooks.seal503?.() === true) return { status: 503, json: { ok: false, reason: 'rider_directory_unavailable' } };
       held.add(order);
-      return { status: 200, json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-1', package_id: 'pkg-1' } } };
+      return scelle({ taskId: 'task-1', packageId: 'pkg-1' });
     }
-    if (path === '/rider/transit/depart') return { status: 200, json: { ok: true, status: 'departed' } };
-    if (path === '/rider/transit/arrive') return { status: 200, json: { ok: true, status: 'arrived' } };
+    if (path === '/rider/transit/depart') return trajet('departed');
+    if (path === '/rider/transit/arrive') return trajet('arrived');
     if (path === '/rider/delivery/evidence') {
       return held.has(order)
         ? { status: 200, json: { ok: true, status: 'evidence_recorded' } }
@@ -504,13 +505,14 @@ describe('a new code from the founder mid-course can be typed, and the course go
     s.unmount();
   }, 20_000);
 
-  it('Séra down or the network gone never sends him back to the code field; a 401 on his session read does, and an alert still owed then goes out under code B', async () => {
+  it('Séra down or the network gone never sends him back to the code field; a 401 on his session read does, and an alert still owed — the door for alerts with no name full while he types code B — then goes out under code B', async () => {
     const gate: Gate = { live: CODE_A, sent: [] };
     const state = confirmee();
     let sealDown = true;
     let moiMode: 'ok' | '503' | 'throw' = 'ok';
     let sosDown = true;
     const sos: string[] = [];
+    let sansNom = 0;
     const logistique = logistiqueCourse(state, 'ord-down');
     wire([
       (p, b) => {
@@ -519,11 +521,21 @@ describe('a new code from the founder mid-course can be typed, and the course go
       },
       (p, b) => {
         if (p !== '/rider/sos') return null;
-        if (sosDown) return { status: 503, json: { ok: false, error: 'unavailable' } };
+        // A 5xx with no reason of the door's: the platform's, the door's own 500 was never recorded.
+        if (sosDown) return { status: 503, json: { ok: false } };
         sos.push(String(b?.['command_id']));
-        return { status: 200, json: { ok: true, duplicate: false, incident: { commandId: b?.['command_id'], state: 'open' }, event: 'safety.sos_created.v1' } };
+        return alerte({ commandId: String(b?.['command_id']), duplicate: false });
       },
       custody(new Set(), { seal503: () => sealDown }),
+      // Signed out, the app sends the owed alert to the door for alerts with
+      // no name (founder ruling 2026-11-30). That door is full here — its
+      // real « complet », the no-name count reached — so the alert stays on
+      // the phone until code B signs in.
+      (p) => {
+        if (p !== '/sos/inconnu') return null;
+        sansNom += 1;
+        return { status: 429, json: { ok: false, reason: 'complet' } };
+      },
     ]);
     gated(gate);
     const throwing = globalThis.fetch;
@@ -562,6 +574,7 @@ describe('a new code from the founder mid-course can be typed, and the course go
     expect(fields(s), `a 401 on the session read returns him to the code field. On screen: ${JSON.stringify(s.texts())}`).toBe(1);
     expect(s.shows('Ce code ne marche pas.')).toBe(true);
     expect(sos, 'nothing goes out under a dead code').toHaveLength(0);
+    expect(sansNom, 'signed out, the owed alert knocked at the door for alerts with no name and found it full').toBeGreaterThan(0);
 
     await signIn(s, CODE_B);
     for (let i = 0; i < 4; i += 1) await s.settle();

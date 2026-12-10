@@ -20,52 +20,33 @@ Each service has a **floor**: the oldest release that reads everything the servi
 
 | Service | Floor | Why |
 | --- | --- | --- |
-| `custody-service` | custody-deploy 42 (`64836eb`) | The oldest custody release that reads every record custody writes today, including the cancelled pickup check and the door's rule 3. |
-| `logistics-service` | logistics-deploy 58 (`1c370e0`) | From batch 23, « Retirer un coursier » marks his number as used. Release 58 is the first that reads that mark, so a removed rider's number is never given to someone new (the founder's rule: when a release starts saving something new, the floor goes up to the first release that can read it). |
+| `custody-service` | custody-deploy 45 (`51ba827`) | From batch 25, the founder's « Renvoyer au vendeur » on a cancelled order writes the parcel's return record itself. Release 45 is the first that reads that record; an older one could not read the parcel's file at all. |
+| `logistics-service` | logistics-deploy 60 (`51ba827`) | From batch 25, « Retirer » keeps an order's retired mark in one place only, the record batch 24 started writing. Release 60 is the first that reads only that record, so an older one would forget which orders were retired. |
 
 **What waits, at or above the floor.** Going back never breaks a record; it only pauses what the newer releases added, until the service moves forward again:
 
-- `custody-service` on release 42: nothing stored is misread. What batch 22 added waits:
-  - At a pay-at-door order, a money reason (« Argent pas prêt », « Panne du paiement ») is taken again before her accord. The service no longer asks for her accord first; the rider's phone still does.
-  - Door acts are written under the older rule again: her « yes » after she first refused at the inspection is refused, and a payment she made before her window ended, but that reached Séra after it, no longer stops the parcel's return.
-  - The alert custody raises when a parcel's file no longer reads right is said only once, even when what it says changes.
-  - After the logistics book is rewound (RESTAURATION.md), a course that ended after the moment no longer ends again on the board.
-- `custody-service` on any release before batch 23: what batch 23 added waits:
-  - A seal sent before any check at the stall is still refused, but the file again names the seller as holder. Logistics reads such a file as « never picked up », so a cancel still ends that article « non enlevé ».
-  - The founder's list « this rider never carries for this supplier » is no longer asked at the stall: a rider on it can check and seal again there. « Confier » still refuses him while logistics is on batch 23. Until Séra moves forward again, take back any course of his for that supplier that was given before he was put on the list.
-  - A door payment refused because it did not come from the payment provider is still refused, but no longer sent to the founder's alerts; it shows only in custody's own events. One already waiting to be sent stays stored, untouched, and is sent once custody moves forward.
-- `logistics-service` on any release before batch 23: what batch 23 added waits:
-  - The founder's list « this rider never carries for this supplier » is kept untouched and not applied: « Confier » gives him the course again, and custody is no longer told he is on the list, so his check and seal at the stall go. Until Séra moves forward again, do not give a rider on the list a course for that supplier.
-  - A file whose seal was refused before any check, and that names the seller as holder, is read again as « picked up »: an article cancelled from a ready bag on such a file is no longer ended « non enlevé ». Do not cancel one article of a ready bag until Séra moves forward again (the same care as for batch 22).
-  - Custody's alert about a door payment from the wrong sender is refused as unreadable; custody keeps it and sends it again on its own wait, so it lands once logistics moves forward. Nothing is lost.
-  - An order Shop+ cancels after its parcel was sealed no longer adds a line to the founder's alerts. A line already there stays and can be closed as usual.
-  - « Retirer un coursier » no longer marks his number as used; a number already marked stays refused. Until Séra moves forward again, do not register a new rider under the number of one you removed.
-- `custody-service` on any release before batch 24: what batch 24 added waits:
-  - After the rollback, a new lock (five wrong tries at the stall check, the buyer's code or the two return keys) is not told on the founder's alerts. Lock alerts already on his alerts stay there and can be closed as usual. The lock still holds, and he unlocks it as before. A lock alert already waiting at custody stays stored, untouched, and is sent once custody moves forward.
-  - At the door, an order Shop+ cancelled after its parcel was sealed is no longer refused: the rider could hand it over, and a pay-at-door order could ask her payment. Until Séra moves forward again, when Shop+ cancels an order whose parcel is sealed, call the rider and tell him to keep the parcel.
-  - The board can again show the check at the stall, or the return keys, as locked after that step was already done (the parcel taken, or handed back). The parcel is not affected.
-  - When Boutik+ sends a stall code again, custody can again say the code was used after a check that was refused without using it.
-- `logistics-service` on any release before batch 24: what batch 24 added waits:
-  - An SOS with no name is no longer counted per address (three open at most); the twenty in all still holds. The counts already stored stay untouched. The two SOS doors no longer refuse a message over 64 KiB.
-  - « Fausse alerte » answers « not found ». An alert already marked shows as answered; its mark stays stored, untouched. The SOS list shows every alert again, answered ones included.
-  - The buyer's voice note: the 30-second wait on the voice store and its « indisponible » answer are gone. The rider's phone says « écoute impossible » after its own ten seconds, as before.
-  - The board no longer lists a parcel a rider holds with no course (« colis sans course »).
-  - Custody's three lock alerts are refused as unreadable; custody keeps them and sends them again, so they land once logistics moves forward. Nothing is lost.
-  - Logistics no longer tells custody that an order is cancelled at the door, so custody refuses no hand-over: take the same care as for custody above.
-  - An order Shop+ cancels while no course carries it, but whose parcel was already sealed, no longer adds a line to the founder's alerts.
-  - « Retirer » reads custody once, before it marks the course, as before. What it moved out of the hot book into the order's own stored record stays there, untouched; the older release gives the same answers without it.
-  - Declaring a parcel lost asks custody again about an article this course already settled; custody's answer decides, as before.
-  - When Shop+ cancels the first article of a bag that is waiting, the rest of the bag stays off « à préparer ». A task already ended this way stays ended, and its bag shows.
+- `custody-service` on release 45: nothing stored is misread. What batch 25 added waits:
+  - « Renvoyer au vendeur » for the sealed parcel of an order Shop+ cancelled is not taken: release 45 has no door for it, so nothing opens and nothing moves. The parcel stays with the rider. Until Séra moves forward again, call the rider and tell him to keep the parcel.
+  - A parcel the founder already sent home this way keeps its return open: release 45 reads that record. But the rider's « Préparer le retour » for it is refused (« Séra a refusé. ») instead of taking him on to the two keys at the stall. Until Séra moves forward again, call the rider and tell him to keep the parcel.
+  - The limit on knocks at the rider door counts a caller on the newer kind of address (IPv6) by a smaller block again, as before, so one caller can knock more before he meets it. Nothing about it is stored.
+- `logistics-service` on release 60: nothing stored is misread. What batch 25 added waits:
+  - « Renvoyer au vendeur » on a course whose every article Shop+ cancelled after the seal is refused again because the course was not moved to another day, as before batch 25: nothing is sent to custody, and the parcel stays with the rider (the same care as for custody above). A send-home decided before the rollback stays stored and is read as it is: the rider's screen still shows the founder's decision.
+  - Asking for the whole alert history, the closed alerts too, a page at a time, gets only the open alerts. Nothing stored changes.
+  - « Retirer » writes an order's retired mark in two places again, as release 60 did, and reads the marks batch 25 kept in the one record as they are. When logistics moves forward, a mark written in the old place is copied into the one record, once.
+  - The limit on knocks at the rider door counts an IPv6 caller by the smaller block again, as for custody above. The SOS count per address is unchanged. Nothing about either is stored.
 
 **Batch 23 ships custody first, then logistics.** Custody already reads the « on the list » answer logistics adds, and treats it as « not on the list » while logistics has not moved; and the one alert the older logistics cannot read waits at custody, sent again until logistics reads it.
 
 **Batch 24 ships custody first, then logistics**, as batch 23 did. Until logistics moves, custody's three lock alerts wait at custody and are sent again until logistics reads them, and custody refuses no hand-over, because the older logistics never says an order is cancelled. Custody batch 24 also reads a new kind of entry in a parcel's file — the founder sending home the parcel of a cancelled order — that nothing writes yet; batch 25 writes it, and its floor is decided with batch 25.
+
+**Batch 25 ships custody before logistics.** Logistics batch 25 sends the founder's « Renvoyer au vendeur » for a cancelled order to a custody door that release 45 does not have: the call finds no route, logistics turns it into a refusal (`custody_refused`), and nothing moves. With custody first, the door is there before logistics calls it.
 
 **The reader comes first.** A change to what a service stores always ships in two releases: first a release that can read the new record, then the release that writes it. So the release before a writer can always read what the writer stored. When a release starts saving something new, its floor goes up in that same release, to the first release that can read it; raising a floor is the founder's decision, and he makes it with that release.
 
 ### The road: the « rollback » workflow
 
 1. On GitHub, open **Actions → rollback → Run workflow**, on the branch **main**.
+   One run per service at a time. A waiting run replaced by a newer one shows « cancelled »: start it again. A release, a rollback and a rewind of the same service wait for each other.
 2. Pick the **service**. Leave **rollback** unticked: the run lists the releases it can reach, newest first. Each line says the release (« custody-deploy 42 »), its commit, the id of its **last version**, its date, which one is **LIVE**, and which are **below the floor**. It also reads what runs live now, and checks that its key finds the one Cloudflare account a rollback would use: it says only « account found: yes », never the account's id. If the key finds no account or more than one, the run goes red, and a rollback would be refused the same way. Nothing changes. Run it this way once after this workflow is released: it proves the key works before a real rollback needs it.
    The rollback reaches only the newest ten versions Cloudflare lists; an older one is refused.
 3. Run it again with **rollback** ticked and **version** set to the **last version** id of the release you want, copied from the list. An empty version is refused.

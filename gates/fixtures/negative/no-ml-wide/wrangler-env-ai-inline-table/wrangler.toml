@@ -1,0 +1,4 @@
+# NEGATIVE FIXTURE: a Worker bound to the model service — the gate MUST fail on this.
+name = "fixture"
+main = "worker.ts"
+env = { production = { ai = { binding = "MODEL" } } }

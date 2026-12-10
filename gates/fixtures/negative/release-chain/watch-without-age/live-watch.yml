@@ -57,3 +57,9 @@ jobs:
         env:
           BASE: ${{ vars.LOGISTICS_BASE }}
         run: bash scripts/live-watch.sh logistics "$BASE" services/logistics-service packages/observability pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json turbo.json
+      - name: Does the published rider app still run main?
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WATCH_PUBLISH: expo-preview.yml
+        run: bash scripts/live-watch.sh rider-app '' apps/rider-app pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json

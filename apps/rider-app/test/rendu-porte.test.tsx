@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
+import { accepte, affectation, moi, scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-PORTE — the §6.3 door stage on the WIRED road, DRIVEN ═══
@@ -48,36 +49,31 @@ interface CourseState {
 function logistics(state: CourseState): Route {
   return (path) => {
     if (path === '/rider/moi') {
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: 'rider-porte', displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: 'on_shift' },
-            assignment: {
-              assignmentId: 'as-porte-1', taskId: 'task-porte-1', orderId: ORDER, status: state.status,
-              ackDeadline: null,
-              location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-              // A §6.3 course carries the buyer's repère note like any other —
-              // it was `null` here only because no walk had asked for it, and
-              // « the voice reaches her door » cannot be proven over an absence.
-              preuvePhotoRefs: [], repereAudioRef: 'media/11111111-2222-4333-8444-555555555555',
-              // The Worker's rule (certified in logistics' prise-en-charge test): nothing
-              // to say or present at the stall before he accepts the course.
-              codeRamassage: state.status === 'acknowledged' ? 'ABC-DEF' : null,
-              ramassageConfirmeAt: state.ramassageConfirmeAt,
-              codeVerification: state.status === 'acknowledged' ? state.codeVerification : null,
-              codeScelle: state.status === 'acknowledged' ? state.codeScelle : null,
-              paymentMode: state.paymentMode,
-            },
-          },
-        },
-      };
+      return moi({
+        riderId: 'rider-porte',
+        assignment: affectation({
+          assignmentId: 'as-porte-1',
+          taskId: 'task-porte-1',
+          orderId: ORDER,
+          status: state.status,
+          // A §6.3 course carries the buyer's repère note like any other —
+          // it was `null` here only because no walk had asked for it, and
+          // « the voice reaches her door » cannot be proven over an absence.
+          preuvePhotoRefs: [],
+          repereAudioRef: 'media/11111111-2222-4333-8444-555555555555',
+          // The Worker's rule (certified in logistics' prise-en-charge test): nothing
+          // to say or present at the stall before he accepts the course.
+          codeRamassage: state.status === 'acknowledged' ? 'ABC-DEF' : null,
+          ramassageConfirmeAt: state.ramassageConfirmeAt,
+          codeVerification: state.status === 'acknowledged' ? state.codeVerification : null,
+          codeScelle: state.status === 'acknowledged' ? state.codeScelle : null,
+          paymentMode: state.paymentMode,
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') {
       state.status = 'acknowledged';
-      return { status: 200, json: { ok: true } };
+      return accepte();
     }
     return null;
   };
@@ -112,15 +108,12 @@ function custody(state: CourseState, world: DoorWorld): Route {
       return { status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } };
     }
     if (path === '/rider/custody/begin') {
-      return {
-        status: 200,
-        json: { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-porte-1', package_id: 'pkg-porte-1' } },
-      };
+      return scelle({ taskId: 'task-porte-1', packageId: 'pkg-porte-1' });
     }
-    if (path === '/rider/transit/depart') return { status: 200, json: { ok: true, status: 'departed' } };
+    if (path === '/rider/transit/depart') return trajet('departed');
     if (path === '/rider/transit/arrive') {
       world.arrivee = true;
-      return { status: 200, json: { ok: true, status: 'arrived' } };
+      return trajet('arrived');
     }
     // custody-do: a door act through the rider's door before custody holds
     // his arrival is refused at the route, and nothing is logged.

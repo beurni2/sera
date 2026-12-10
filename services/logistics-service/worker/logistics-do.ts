@@ -391,12 +391,22 @@ const RETRAIT_PREFIX = 'rider-retire:v1:';
  * It holds the dedupe memory « Retirer » left behind (book, queue and lease
  * entries naming the order's forgotten task and course — read by nothing once
  * they are gone, so a re-sent command answers the same without them) and,
- * for a whole order, the mark that it was retired. That mark is still written
- * hot too, and read hot or cold; the next release stops the hot copy (§7.1).
- * An older release never reads this prefix.
+ * for a whole order, the mark that it was retired — on EVERY article of a
+ * whole retire, one with nothing left to sweep too. The mark lives here
+ * alone: a mark an earlier release kept hot is copied here once, when the
+ * object wakes, and the hot copy is written no more (§7.1 — logistics 60, the
+ * floor, already reads this prefix). Logistics releases before 60 never read it.
  */
 const RETRAIT_COMMANDE_PREFIX = 'retrait:v1:';
 type RetraitCommande = { orderId: string; at: string; entier?: true } & Pick<CourseArchive, 'bookCommands' | 'queueCommandIds' | 'leases' | 'leaseVersions' | 'leaseCommands'>;
+/** A whole order's cold record with nothing swept into it: the mark alone. */
+const retraitEntier = (orderId: string, at: string, deja: RetraitCommande | undefined): RetraitCommande => ({
+  bookCommands: [], queueCommandIds: [], leases: [], leaseVersions: {}, leaseCommands: [],
+  ...deja,
+  orderId,
+  at,
+  entier: true,
+});
 /**
  * Founder choice 10 — « this rider never carries for this supplier »: one
  * record per rider, keyed by the supplier's bare reference (the readiness
@@ -497,7 +507,8 @@ interface ProjectionsSnapshot {
   colis?: Record<string, ColisMembership>;
   /** COLIS-2 — the package articles the founder retired one by one. */
   retires?: Record<string, true>;
-  /** CLE-GARDE-1 — the orders the founder retired whole: no course carries them again. */
+  /** The orders retired whole, as releases before the cold record alone kept
+   *  them: read once on wake, copied cold, and dropped at the next save. */
   retiresEntiers?: Record<string, true>;
 }
 
@@ -553,6 +564,8 @@ function financementIgnore(stored: FundingFact | undefined, incoming: FundingFac
  */
 const ALERTE_PREFIX = 'alerte:v1:';
 const ALERTE_ACK_PREFIX = 'alerte-ack:v1:';
+/** One page of the whole alert history: the size the fleet desk reads its lines by (`/ops/flotte`). */
+const HISTORIQUE_ALERTES_PAGE = 200;
 /**
  * How long a ready parcel may wait with no course before it is a problem: the
  * 60 minutes of runbook 03's window, the same number Boutik+ holds itself to
@@ -992,9 +1005,6 @@ export class LogisticsDO {
   /** COLIS-2 — package articles retired alone: they stay behind like a
    *  cancelled one, and their package-mates still travel. */
   private retires: Record<string, true> = {};
-  /** CLE-GARDE-1 — orders retired whole, so custody's late « a return
-   *  opened » for one settles by name instead of waiting for a course. */
-  private retiresEntiers: Record<string, true> = {};
   /** REPROGRAMMATION-2 — when each live course's custody wires were last
    *  asked to revive (in memory: a throttle, never a fact). */
   private wiresRevivedAt: Record<string, number> = {};
@@ -1226,6 +1236,33 @@ export class LogisticsDO {
   }
 
   /**
+   * Every alert the object keeps, in storage order, a page at a time: the
+   * ready parcels the founder closed (`alerte-ack:v1:`), then custody's alerts
+   * open or closed (`alerte:v1:`) — two prefixes, so `alerte-stockage:v1`
+   * between them is never read as one. `suite` is the last key of a full page
+   * when more follow, null on the last. An older release ignores the query
+   * and answers the open list, without `suite`.
+   */
+  private async historiqueAlertes(apres: string | undefined): Promise<{ alertes: Array<AlerteVue & Partial<AlerteAck>>; suite: string | null }> {
+    const lignes: Array<[string, AlerteStockee]> = [];
+    for (const prefix of [ALERTE_ACK_PREFIX, ALERTE_PREFIX]) {
+      if (prefix === ALERTE_ACK_PREFIX && apres?.startsWith(ALERTE_PREFIX) === true) continue;
+      const lot = await this.state.storage.list<AlerteStockee>({
+        prefix,
+        ...(apres?.startsWith(prefix) === true ? { startAfter: apres } : {}),
+        limit: HISTORIQUE_ALERTES_PAGE + 1 - lignes.length,
+      });
+      lignes.push(...lot.entries());
+      if (lignes.length > HISTORIQUE_ALERTES_PAGE) break;
+    }
+    const page = lignes.slice(0, HISTORIQUE_ALERTES_PAGE);
+    return {
+      alertes: page.map(([, { recuAt: _recu, ...alerte }]) => alerte),
+      suite: lignes.length > HISTORIQUE_ALERTES_PAGE ? page[page.length - 1]![0] : null,
+    };
+  }
+
+  /**
    * Custody began on EVERY article of the course that has not already ended
    * on it: each one's last word names a courier or the customer, or the
    * course settled it (delivered, home, lost, left at the stall). A package
@@ -1334,7 +1371,7 @@ export class LogisticsDO {
     this.readinessFacts = projections?.readiness ?? {};
     this.colisDe = projections?.colis ?? {};
     this.retires = projections?.retires ?? {};
-    this.retiresEntiers = projections?.retiresEntiers ?? {};
+    await this.froidPourChaqueRetire(Object.keys(projections?.retiresEntiers ?? {}));
     this.colisCourses = (stored.get(SNAP_COLIS_COURSES) as Record<string, ColisCourse> | undefined) ?? {};
     this.briefs = (stored.get(SNAP_BRIEFS) as Record<string, CourseBrief> | undefined) ?? {};
     this.ramassage = (stored.get(SNAP_RAMASSAGE) as Record<string, { code: string; confirmeAt?: string }> | undefined) ?? {};
@@ -1389,7 +1426,7 @@ export class LogisticsDO {
       [SNAP_BOOK]: this.book.snapshot(),
       [SNAP_LEASE]: this.leaseState,
       [SNAP_WITNESS]: this.witness.snapshot(),
-      [SNAP_PROJECTIONS]: { funding: this.fundingFacts, readiness: this.readinessFacts, colis: this.colisDe, retires: this.retires, retiresEntiers: this.retiresEntiers },
+      [SNAP_PROJECTIONS]: { funding: this.fundingFacts, readiness: this.readinessFacts, colis: this.colisDe, retires: this.retires },
       [SNAP_BRIEFS]: this.briefs,
       [SNAP_RAMASSAGE]: this.ramassage,
       [SNAP_CODE_VERIFICATION]: this.codesVerification,
@@ -1492,6 +1529,25 @@ export class LogisticsDO {
     const { chaude, lignes } = scinderAncienne(ancienne, (id) => empreintes.get(id)!);
     for (const ecriture of ecrituresDuDeplacement(SNAP_FLOTTE, chaude, lignes)) await this.state.storage.put(ecriture);
     return chaude;
+  }
+
+  /**
+   * Every whole-order mark an earlier release kept hot gets its cold record:
+   * one written hot alone (an article with nothing left to sweep) is copied
+   * cold, once — its record kept, the mark added, nothing else changed.
+   */
+  private async froidPourChaqueRetire(ids: readonly string[]): Promise<void> {
+    const at = new Date().toISOString();
+    for (let k = 0; k < ids.length; k += 128) {
+      const cles = ids.slice(k, k + 128).map((id) => `${RETRAIT_COMMANDE_PREFIX}${id}`);
+      const froids = await this.state.storage.get<RetraitCommande>(cles);
+      const manquants: Record<string, RetraitCommande> = {};
+      for (const cle of cles) {
+        const froid = froids.get(cle);
+        if (froid?.entier !== true) manquants[cle] = retraitEntier(cle.slice(RETRAIT_COMMANDE_PREFIX.length), froid?.at ?? at, froid);
+      }
+      if (Object.keys(manquants).length > 0) await this.state.storage.put(manquants);
+    }
   }
 
   /** One fleet row, as this request may already have written it. */
@@ -4155,7 +4211,12 @@ export class LogisticsDO {
           for (const orderId of aRetirer) {
             delete this.colisDe[orderId];
             delete this.retires[orderId];
-            if (quelqueChose) this.retiresEntiers[orderId] = true;
+            if (!quelqueChose) continue;
+            // Its cold record says « whole » — an article retired alone
+            // before, or with nothing left to sweep, as much as the others.
+            const cleRetrait = `${RETRAIT_COMMANDE_PREFIX}${orderId}`;
+            const deja = (this.aEcrire[cleRetrait] as RetraitCommande | undefined) ?? (await this.state.storage.get<RetraitCommande>(cleRetrait));
+            if (deja?.entier !== true) this.aEcrire[cleRetrait] = retraitEntier(orderId, now, deja);
           }
         }
         if (!quelqueChose) return Response.json({ ok: true, status: 'inconnu' });
@@ -4554,6 +4615,18 @@ export class LogisticsDO {
     }
 
     if (request.method === 'GET' && pathname === '/ops/alertes') {
+      // The whole history behind `?tout=1`, a page at a time from `&apres=`.
+      const query = new URL(request.url).searchParams;
+      if (query.get('tout') === '1') {
+        const apres = query.get('apres') ?? undefined;
+        if (
+          apres !== undefined &&
+          (apres.length > ALERTE_ACK_PREFIX.length + 1024 || !(apres.startsWith(ALERTE_ACK_PREFIX) || apres.startsWith(ALERTE_PREFIX)))
+        ) {
+          return malformed('apres');
+        }
+        return Response.json({ ok: true, ...(await this.historiqueAlertes(apres)) });
+      }
       return Response.json({ ok: true, alertes: await this.alertesOuvertes() });
     }
 
@@ -4772,7 +4845,7 @@ export class LogisticsDO {
       const active = this.courseDe(orderId);
       if (active === undefined) {
         if ((await this.archiveDe(orderId)) !== undefined) return Response.json({ ok: true, status: 'aucune_course' });
-        if (this.retiresEntiers[orderId] === true || this.retires[orderId] === true) return Response.json({ ok: true, status: 'aucune_course' });
+        if (this.retires[orderId] === true) return Response.json({ ok: true, status: 'aucune_course' });
         const retrait = (this.aEcrire[`${RETRAIT_COMMANDE_PREFIX}${orderId}`] as RetraitCommande | undefined) ?? (await this.state.storage.get<RetraitCommande>(`${RETRAIT_COMMANDE_PREFIX}${orderId}`));
         if (retrait?.entier === true) return Response.json({ ok: true, status: 'aucune_course' });
         return Response.json({ ok: false, reason: 'aucune_course' }, { status: 409 });
@@ -5353,6 +5426,9 @@ export class LogisticsDO {
      * to the return road, and everything from there is RETOUR-VIVANT-1's:
      * the seal, the two keys, custody courier → seller on the ledger's word.
      *
+     * A cancelled order's sealed parcel goes home on its own road (below,
+     * `/return/annulee`): no refusal, no outcome, no fee.
+     *
      * Refuse-closed by state: no live acknowledged course; a course custody
      * never rescheduled (no open reschedule, first passage) — custody would
      * refuse `no_reschedule_to_return` anyway, said here first in the
@@ -5380,10 +5456,74 @@ export class LogisticsDO {
       if (this.retours[active.assignmentId] !== undefined && (!enColis || this.horsDuSac(active).length === 0)) {
         return Response.json({ ok: false, reason: 'retour_deja_ouvert' }, { status: 409 });
       }
+      /**
+       * Founder choice 4 (card 2026-12-08) — « Renvoyer au vendeur » takes
+       * home the sealed parcel of an order Shop+ cancelled. Only when EVERY
+       * article the rider still carries undecided is cancelled: each goes to
+       * custody's `/return/annulee`, which opens its return with no refusal,
+       * no outcome and no fee (the cancel already settled the money), and
+       * moves nothing — the parcel is the rider's until the two keys at the
+       * stall. A bag with one live article keeps the answers below; so does a
+       * course already on the desk for a missed delivery (her refusal is on
+       * the ledger, and the return goes on that road as before).
+       */
       const passage = this.reschedules.priorTaskIdsOf(active.taskId).length + 1;
-      if (passage < 2 && this.reschedules.openFor(orderId) === undefined) {
-        return Response.json({ ok: false, reason: 'course_non_reprogrammee' }, { status: 409 });
+      const reprogrammee = passage >= 2 || this.reschedules.openFor(orderId) !== undefined;
+      const enRoute = this.horsDuSac(active);
+      if (!reprogrammee && enRoute.length > 0 && enRoute.every((id) => this.fundingFacts[id]?.status === 'cancelled')) {
+        const custodyRetour = this.env.CUSTODY;
+        const cleRetour = this.env.SERA_PRODUCE_SECRET ?? '';
+        if (custodyRetour === undefined || cleRetour === '') return Response.json({ ok: false, reason: 'custody_non_relie' }, { status: 503 });
+        const reglement = this.colisCourses[active.assignmentId]?.reglement ?? {};
+        const termines: { orderId: string; fin: Reglement | 'en_retour' }[] = this.ordresDeCourse(active)
+          .filter((id) => !enRoute.includes(id))
+          .map((id) => ({ orderId: id, fin: reglement[id] ?? 'en_retour' }));
+        const renvoyes: string[] = [];
+        // The first order's ledger last, as the rescheduled road does.
+        for (const id of [...enRoute.filter((o) => o !== orderId), ...enRoute.filter((o) => o === orderId)]) {
+          let res: Response;
+          try {
+            res = await custodyRetour.fetch(new Request('https://custody/produce/return/annulee', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cleRetour}` },
+              body: JSON.stringify({ orderId: id, command_id: `retour-decide-${commandId}`, at: now }),
+            }));
+          } catch {
+            return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
+          }
+          const reponse = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+          if (res.status >= 500) return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
+          if (res.ok) {
+            renvoyes.push(id);
+          } else if (enColis && reponse?.['reason'] === 'return_in_progress') {
+            termines.push({ orderId: id, fin: 'en_retour' });
+          } else if (enColis && reponse?.['reason'] === 'order_already_delivered') {
+            termines.push({ orderId: id, fin: 'livree' });
+          } else if (enColis && reponse?.['reason'] === 'colis_declare_perdu') {
+            // An article custody holds as lost has ended, as on the rescheduled road.
+            termines.push({ orderId: id, fin: 'perdue' });
+          } else {
+            return Response.json({ ok: false, reason: 'custody_refused', detail: typeof reponse?.['reason'] === 'string' ? reponse['reason'] : 'refused' }, { status: 409 });
+          }
+        }
+        if (renvoyes.length === 0) return Response.json({ ok: false, reason: 'retour_deja_ouvert' }, { status: 409 });
+        if (this.courseDe(orderId)?.assignmentId !== active.assignmentId) {
+          return Response.json({ ok: false, reason: 'no_active_course' }, { status: 409 });
+        }
+        this.retourDecide[active.assignmentId] = { orderId, decideAt: now };
+        this.reschedules.forgetOrder(orderId);
+        if (!enColis) return Response.json({ ok: true, status: 'retour_decide', decideAt: now, outcome: null });
+        const ordre = this.ordresDeCourse(active);
+        return Response.json({
+          ok: true,
+          status: 'retour_decide',
+          decideAt: now,
+          outcome: null,
+          renvoyes: ordre.filter((id) => renvoyes.includes(id)),
+          termines: ordre.flatMap((id) => termines.filter((t) => t.orderId === id)),
+        });
       }
+      if (!reprogrammee) return Response.json({ ok: false, reason: 'course_non_reprogrammee' }, { status: 409 });
       const custody = this.env.CUSTODY;
       const key = this.env.SERA_PRODUCE_SECRET ?? '';
       if (custody === undefined || key === '') return Response.json({ ok: false, reason: 'custody_non_relie' }, { status: 503 });
@@ -5507,7 +5647,7 @@ export class LogisticsDO {
       const incident = unnamedFromBody(await request.json().catch(() => null), now);
       if (incident === null) return malformed();
       // The caller as Cloudflare names it, IPv6 by its /48 (`limite.ts`).
-      const outcome = await raiseUnnamed(this.sosStore, incident, cleAppelant(request, 3));
+      const outcome = await raiseUnnamed(this.sosStore, incident, cleAppelant(request));
       if (!outcome.ok) return Response.json(outcome, { status: 429 });
       return Response.json({ ok: true, duplicate: outcome.duplicate });
     }

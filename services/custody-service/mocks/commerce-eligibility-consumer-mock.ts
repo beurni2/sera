@@ -1,5 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
-import { PlatformEventSchema, type PlatformEvent } from '@platform/contracts';
+import { DeliveryValidatedEventSchema, PlatformEventSchema, type PlatformEvent } from '@platform/contracts';
 import {
   DOMAIN_PAYLOAD_SCHEMAS,
   MockTimeoutError,
@@ -50,6 +50,8 @@ export class CommerceEligibilityConsumerMock implements MockAdapter {
 
   private readonly consumedCommandIds = new Set<string>();
   private readonly eligibleOrders = new Set<string>();
+  /** Shop+'s order book as its door sees it: the orders it knows, by correlation. */
+  private readonly commandes = new Map<string, { correlationId: string; rembourse: boolean; vus: Set<string> }>();
 
   async emit(seed: string, controls: EmissionControls): Promise<EmissionResult> {
     if (controls.timeout) {
@@ -124,6 +126,10 @@ export class CommerceEligibilityConsumerMock implements MockAdapter {
     for (const key of Object.keys(p)) {
       if (/amount|fcfa|net|fee|payout/i.test(key)) return { accepted: false, reason: 'amount_bearing_signal_refused' };
     }
+    // Then Shop+'s own door, in its two stages: what it reads first, then the canon shape.
+    if (champsDeLaPorte(p) !== null || !DeliveryValidatedEventSchema.safeParse(raw).success) {
+      return { accepted: false, reason: 'event_not_canonical' };
+    }
     if (this.consumedCommandIds.has(event.envelope.command_id)) {
       return { accepted: true, duplicate: true };
     }
@@ -135,4 +141,93 @@ export class CommerceEligibilityConsumerMock implements MockAdapter {
   eligibleCount(orderId: string): number {
     return this.eligibleOrders.has(orderId) ? 1 : 0;
   }
+
+  /** An order Shop+ holds, under its own correlation. */
+  connaitre(orderId: string, correlationId: string): void {
+    this.commandes.set(orderId, { correlationId, rembourse: false, vus: new Set() });
+  }
+
+  /** The buyer was refunded on Shop+'s side. */
+  rembourser(orderId: string): void {
+    const commande = this.commandes.get(orderId);
+    if (commande === undefined) throw new Error(`stand-in: ${orderId} is not a known order`);
+    commande.rembourse = true;
+  }
+
+  /**
+   * Shop+'s POST /fulfillment/progress for Séra's delivery mark, in the real
+   * door's order: who writes (401, 403), the fields the door reads (400), the
+   * canon shape (400 naming the field), then the order: unknown (404), another
+   * correlation (409), the same command or an order already recorded (200
+   * duplicate — the ledger replays), refunded (409), else recorded with the
+   * two lines copied from the quote. The door's other events (Boutik+'s
+   * preparation facts, Séra's refusal and lost-parcel marks) go to other
+   * entries this stand-in does not hold; sending one here is a test's mistake.
+   */
+  porte(raw: unknown, writer: 'sera' | 'boutik' | null): { status: number; json: Record<string, unknown> } {
+    if (writer === null) return { status: 401, json: { error: 'unauthorized' } };
+    const event = PlatformEventSchema.safeParse(raw);
+    if (event.success && AILLEURS.has(event.data.name)) {
+      throw new Error(`stand-in: ${event.data.name} goes to another entry of Shop+'s door`);
+    }
+    if (!event.success || event.data.name !== 'delivery.validated.v1') {
+      return { status: 400, json: { ok: false, reason: 'event_not_canonical' } };
+    }
+    if (writer === 'boutik') return { status: 403, json: { ok: false, reason: 'wrong_writer' } };
+    const p = event.data.payload as Record<string, unknown>;
+    if (champsDeLaPorte(p) !== null) return { status: 400, json: { ok: false, reason: 'event_not_canonical' } };
+    const canon = DeliveryValidatedEventSchema.safeParse(raw);
+    if (!canon.success) {
+      return { status: 400, json: { ok: false, reason: 'event_not_canonical', field: champRefuse(canon.error.issues) } };
+    }
+    const orderId = p['order_id'] as string;
+    const commande = this.commandes.get(orderId);
+    if (commande === undefined) return { status: 404, json: { ok: false, reason: 'unknown_order' } };
+    if (event.data.envelope.correlation_id !== commande.correlationId) {
+      return { status: 409, json: { ok: false, reason: 'wrong_correlation' } };
+    }
+    if (commande.vus.has(event.data.envelope.command_id) || this.eligibleOrders.has(orderId)) {
+      return { status: 200, json: { ok: true, status: 'duplicate' } };
+    }
+    if (commande.rembourse) return { status: 409, json: { ok: false, reason: 'eligibility_after_refund' } };
+    commande.vus.add(event.data.envelope.command_id);
+    this.eligibleOrders.add(orderId);
+    return { status: 200, json: { ok: true, status: 'recorded', obligations: 2 } };
+  }
 }
+
+const AILLEURS = new Set(['fulfillment.accepted.v1', 'fulfillment.ready.v1', 'fulfillment.rejected.v1', 'delivery.refused.v1', 'package.lost.v1']);
+
+/** The fields Shop+'s door reads before the canon shape: a refusal names none of them. */
+function champsDeLaPorte(p: Record<string, unknown>): 'refuse' | null {
+  const orderId = p['order_id'];
+  if (typeof orderId !== 'string' || orderId === '' || orderId.length > 256) return 'refuse';
+  if (p['result'] !== 'validated' || p['settlement_eligibility'] !== true) return 'refuse';
+  if (typeof p['supplier_ref'] !== 'string' || p['supplier_ref'] === '') return 'refuse';
+  return null;
+}
+
+/**
+ * The field Shop+'s door names when the canon shape refuses: a key the shape
+ * does not know, by its full path, else the first field found wrong, a union
+ * read through its closest form (Shop+'s own rule, copied).
+ */
+interface Ecart {
+  readonly code: string;
+  readonly path: readonly PropertyKey[];
+  readonly keys?: readonly string[];
+  readonly errors?: readonly (readonly Ecart[])[];
+}
+function cheminRefuse(ecarts: readonly Ecart[], base: readonly PropertyKey[]): readonly PropertyKey[] {
+  const inconnu = ecarts.find((e) => e.code === 'unrecognized_keys' && e.keys !== undefined && e.keys.length > 0);
+  if (inconnu !== undefined) return [...base, ...inconnu.path, inconnu.keys![0]!];
+  const premier = ecarts[0];
+  if (premier === undefined) return base;
+  const formes = premier.errors ?? [];
+  if (formes.length > 0) {
+    const proche = formes.reduce((a, b) => (b.length < a.length ? b : a));
+    return cheminRefuse(proche, [...base, ...premier.path]);
+  }
+  return [...base, ...premier.path];
+}
+const champRefuse = (ecarts: readonly Ecart[]): string => cheminRefuse(ecarts, []).map(String).join('.');

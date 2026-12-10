@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
+import { affectation, moi } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — A COURSE THAT LEAVES THE SCREEN SAYS WHY, AND WHAT TO DO ═══
@@ -112,14 +113,10 @@ function logistics(m: Monde): Route {
               { stopId: 'livraison-as-fermee', kind: 'livraison', assignmentId: 'as-fermee', taskId: TASK, orderId: ORDER },
             ];
       const inventaire = tenu ? [PKG] : [];
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: m.qui, displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: m.shift },
-            manifest: {
+      return moi({
+        riderId: m.qui,
+        shift: m.shift,
+        manifest: {
               id: `man-${m.qui}`, riderId: m.qui, version: tenu ? 2 : 1,
               status: stops.length === 0 && inventaire.length === 0 ? 'closed' : 'active',
               orderedStops: stops.map((s) => s.stopId),
@@ -128,28 +125,20 @@ function logistics(m: Monde): Route {
               currentStop: stops[0] ?? null,
               custodyReadings: [{ orderId: ORDER, reading: m.gardien === null ? 'inconnue' : tenu ? 'coursier' : 'ailleurs', asOf: '2026-12-03T09:00:00.000Z' }],
             },
-            finDeServiceAutorisee: tenu && m.finAutorisee,
-            assignment: !m.course
-              ? null
-              : {
-                  assignmentId: 'as-fermee', taskId: TASK, orderId: ORDER, status: 'acknowledged',
-                  ackDeadline: null,
-                  location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-                  preuvePhotoRefs: [], repereAudioRef: null,
-                  codeRamassage: 'ABC-DEF',
-                  ramassageConfirmeAt: '2026-12-03T08:00:00.000Z',
-                  codeVerification: PICKUP,
-                  codeScelle: SEAL,
-                  codeScelleRetour: null,
-                  paymentMode: 'FULL_PREPAY',
-                  codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null,
-                  passage: 1, window: null,
-                  chaine: { taskId: TASK, packageId: PKG },
-                  retourDecideAt: null,
-                },
-          },
-        },
-      };
+        finDeServiceAutorisee: tenu && m.finAutorisee,
+        assignment: !m.course ? null : affectation({
+          assignmentId: 'as-fermee',
+          taskId: TASK,
+          orderId: ORDER,
+          status: 'acknowledged',
+          codeRamassage: 'ABC-DEF',
+          ramassageConfirmeAt: '2026-12-03T08:00:00.000Z',
+          codeVerification: PICKUP,
+          codeScelle: SEAL,
+          paymentMode: 'FULL_PREPAY',
+          chaine: { taskId: TASK, packageId: PKG },
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') return { status: 200, json: { ok: true, status: 'acknowledged', pending: false, anchored: true, duplicate: true } };
     if (path === '/rider/shift/end') {

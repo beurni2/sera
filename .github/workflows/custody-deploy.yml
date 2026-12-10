@@ -51,8 +51,10 @@ permissions:
   actions: read
   pull-requests: read
 
+# One queue per service: this release, the rollback and the data rewind of
+# custody-service wait in the same group, one run at a time, never cancelling.
 concurrency:
-  group: custody-deploy
+  group: release-custody-service
   cancel-in-progress: false
 
 jobs:
@@ -63,8 +65,11 @@ jobs:
     steps:
       # Every action pinned to a commit SHA, the tag it resolves from kept
       # beside it (the same pins Shop+ and Boutik+ run): a moving tag is code
-      # nobody here reviewed.
+      # nobody here reviewed. The whole history: the guard checks that a pull
+      # request's head contains main's newest commit.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
       # Only a commit ci has passed — and whose newest finished ci run is
       # green — can go live. The reasons are in the script's header.
       - name: Only a commit green in ci can go live

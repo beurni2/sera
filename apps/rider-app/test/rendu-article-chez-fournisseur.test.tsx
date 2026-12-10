@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen, type Wire } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
+import { affectation, moi, scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — AN ARTICLE OF THE BAG LEFT AT ITS SUPPLIER ═══
@@ -58,31 +59,30 @@ function logistics(m: Monde): Route {
   return (path) => {
     if (path === '/rider/moi') {
       const acc = m.acceptee;
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: 'rider-four', displayName: 'Boss', certified: true, privacyAckOk: true, shift: { status: 'on_shift' },
-            assignment: m.livree ? null : {
-              assignmentId: 'as-four-1', taskId: TASK, orderId: A, status: acc ? 'acknowledged' : 'active_unacknowledged', ackDeadline: null,
-              location: acc ? { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' } : { zone: 'Gounghin, Ouagadougou' },
-              preuvePhotoRefs: [], repereAudioRef: null,
-              codeRamassage: acc ? 'ABC-DEF' : null, ramassageConfirmeAt: '2026-12-06T08:00:00.000Z',
-              codeVerification: acc ? PICKUP : null, codeScelle: acc ? SEAL : null, codeScelleRetour: null,
-              paymentMode: 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR', codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null,
-              passage: 1, window: null, chaine: { taskId: TASK, packageId: `pkg-${A}` }, retourDecideAt: null,
-              colis: {
-                packageId: 'col-four-1',
-                articles: [
-                  { orderId: A, libelle: 'Le pagne wax', chaine: { taskId: TASK, packageId: `pkg-${A}` }, etat: 'en_cours' },
-                  { orderId: B, libelle: 'Les sandales', chaine: { taskId: TASK, packageId: `pkg-${B}` }, etat: 'non_enlevee' },
-                ],
-              },
-            },
+      return moi({
+        riderId: 'rider-four',
+        assignment: m.livree ? null : affectation({
+          assignmentId: 'as-four-1',
+          taskId: TASK,
+          orderId: A,
+          status: acc ? 'acknowledged' : 'active_unacknowledged',
+          location: acc ? { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' } : { zone: 'Gounghin, Ouagadougou' },
+          codeRamassage: acc ? 'ABC-DEF' : null,
+          // The supplier confirms the stall code he is given once he accepted (logistics' rule).
+          ramassageConfirmeAt: acc ? '2026-12-06T08:00:00.000Z' : null,
+          codeVerification: acc ? PICKUP : null,
+          codeScelle: acc ? SEAL : null,
+          paymentMode: 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR',
+          chaine: { taskId: TASK, packageId: `pkg-${A}` },
+          colis: {
+            packageId: 'col-four-1',
+            articles: [
+              { orderId: A, libelle: 'Le pagne wax', chaine: { taskId: TASK, packageId: `pkg-${A}` }, etat: 'en_cours' },
+              { orderId: B, libelle: 'Les sandales', chaine: { taskId: TASK, packageId: `pkg-${B}` }, etat: 'non_enlevee' },
+            ],
           },
-        },
-      };
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') {
       m.acceptee = true;
@@ -97,9 +97,9 @@ function custody(m: Monde): Route {
   return (path, body) => {
     const o = String(body?.['orderId'] ?? (body?.['bundle'] as Record<string, unknown> | undefined)?.['orderId'] ?? '');
     if (path === '/rider/verification') return r(200, { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true });
-    if (path === '/rider/custody/begin') return r(200, { ok: true, status: 'custody_with_courier', chain: { task_id: TASK, package_id: `pkg-${o}` } });
-    if (path === '/rider/transit/depart') return r(200, { ok: true, status: 'departed' });
-    if (path === '/rider/transit/arrive') return r(200, { ok: true, status: 'arrived' });
+    if (path === '/rider/custody/begin') return scelle({ taskId: TASK, packageId: `pkg-${o}` });
+    if (path === '/rider/transit/depart') return trajet('departed');
+    if (path === '/rider/transit/arrive') return trajet('arrived');
     if (path === '/rider/delivery/evidence') return r(200, { ok: true, status: 'evidence_recorded' });
     if (path === '/rider/door/inspection') {
       m.accords.add(o);

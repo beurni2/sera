@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
+import { affectation, moi } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — THE SAME ORDER, GIVEN AGAIN AFTER « LE COURSIER NE REVIENT PAS » ═══
@@ -77,14 +78,9 @@ function logistics(m: Monde): Route {
                 { stopId: `livraison-${as}`, kind: 'livraison', assignmentId: as, taskId: TASK, orderId: ORDER },
               ];
       const inventaire = tenu ? [PKG] : [];
-      return {
-        status: 200,
-        json: {
-          ok: true,
-          rider: {
-            riderId: RIDER, displayName: 'Boss', certified: true, privacyAckOk: true,
-            shift: { status: 'on_shift' },
-            manifest: {
+      return moi({
+        riderId: RIDER,
+        manifest: {
               id: `man-${RIDER}`, riderId: RIDER, version: tenu ? 2 : 1,
               status: stops.length === 0 && inventaire.length === 0 ? 'closed' : 'active',
               orderedStops: stops.map((s) => s.stopId),
@@ -93,29 +89,20 @@ function logistics(m: Monde): Route {
               currentStop: stops[0] ?? null,
               custodyReadings: [{ orderId: ORDER, reading: m.gardien === null ? 'inconnue' : tenu ? 'coursier' : 'ailleurs', asOf: '2026-12-06T09:00:00.000Z' }],
             },
-            finDeServiceAutorisee: false,
-            assignment:
-              as === null
-                ? null
-                : {
-                    assignmentId: as, taskId: TASK, orderId: ORDER, status: 'acknowledged',
-                    ackDeadline: null,
-                    location: { landmark: 'La pharmacie du marché', directions: 'Après le carrefour', zone: 'Gounghin, Ouagadougou' },
-                    preuvePhotoRefs: [], repereAudioRef: null,
-                    codeRamassage: 'ABC-DEF',
-                    ramassageConfirmeAt: '2026-12-06T08:00:00.000Z',
-                    codeVerification: m.pickup,
-                    codeScelle: SEAL,
-                    codeScelleRetour: null,
-                    paymentMode: 'FULL_PREPAY',
-                    codeRetour: null, retourConfirmeAt: null, codeRetourFournisseur: null,
-                    passage: 1, window: null,
-                    chaine: { taskId: TASK, packageId: PKG },
-                    retourDecideAt: null,
-                  },
-          },
-        },
-      };
+        finDeServiceAutorisee: false,
+        assignment: as === null ? null : affectation({
+          assignmentId: as,
+          taskId: TASK,
+          orderId: ORDER,
+          status: 'acknowledged',
+          codeRamassage: 'ABC-DEF',
+          ramassageConfirmeAt: '2026-12-06T08:00:00.000Z',
+          codeVerification: m.pickup,
+          codeScelle: SEAL,
+          paymentMode: 'FULL_PREPAY',
+          chaine: { taskId: TASK, packageId: PKG },
+        }),
+      });
     }
     if (path === '/rider/assignment/ack') return { status: 200, json: { ok: true, status: 'acknowledged', pending: false, anchored: true, duplicate: true } };
     return null;

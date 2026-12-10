@@ -76,7 +76,7 @@ entrypoint = "AudioRead"
 
 # PORTE-TABLEAU-1 — A CEILING ON THE RIDER DOOR, PER ADDRESS (worker/limite.ts
 # has the why). Cloudflare's Rate Limiting binding: a per-colo count keyed by
-# the caller's address (an IPv6 caller by its /64), nothing stored by us,
+# the caller's address (an IPv6 caller by its /48), nothing stored by us,
 # asked before the book hashes a personal code. It bounds the work one address
 # makes the book do. Only the SOS act (POST /rider/sos) stays outside it.
 # Many riders sit behind ONE carrier address, so the number is for a busy

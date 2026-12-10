@@ -31,10 +31,11 @@ export function cleAppelant(request: Request): string {
 }
 
 /**
- * An IPv6 client owns a whole /64, so keyed on the full address a deliberate
- * caller would never meet the ceiling; keyed on the /64 it is one caller.
- * IPv4 — every Burkina mobile network today, behind carrier NAT — is the
- * address itself.
+ * An IPv6 client can take a new address inside his network's block at will,
+ * so keyed on the full address a deliberate caller would never meet the
+ * ceiling; keyed on its first 48 bits it is one caller (founder's card
+ * 2026-12-09, as logistics' SOS count). IPv4 — every Burkina mobile network
+ * today, behind carrier NAT — is the address itself.
  */
 export function cleAdresse(adresse: string): string {
   if (!adresse.includes(':') || adresse.includes('.')) return adresse;
@@ -43,9 +44,9 @@ export function cleAdresse(adresse: string): string {
   const droite = queue === '' ? [] : queue.split(':');
   const zeros = Array.from({ length: Math.max(8 - gauche.length - droite.length, 0) }, () => '0');
   return [...gauche, ...zeros, ...droite]
-    .slice(0, 4)
+    .slice(0, 3)
     .map((g) => g.toLowerCase().replace(/^0+(?=.)/, ''))
-    .join(':') + '::/64';
+    .join(':') + '::/48';
 }
 
 /** Is this request within the ceiling? Open when no ceiling exists or it cannot be asked. */

@@ -3,6 +3,7 @@ import { mountRider, wire, wiredEnv, type Route, type Screen, type Wire } from '
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
+import { fenetreOuverte, scelle, trajet } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — AT A PAY-AT-DOOR, HER ACCORD COMES BEFORE THE MONEY REASONS ═══
@@ -57,7 +58,7 @@ function course(order: string, mode: string): Route {
     const r = inner(path, body);
     if (r !== null && path === '/rider/moi') {
       const a = (r.json['rider'] as { assignment: Record<string, unknown> }).assignment;
-      Object.assign(a, { paymentMode: mode, chaine: { taskId: `task-${order}`, packageId: `pkg-${order}` }, passage: 1, window: null });
+      Object.assign(a, { paymentMode: mode, chaine: { taskId: `task-${order}`, packageId: `pkg-${order}` }, passage: 1 });
     }
     return r;
   };
@@ -68,17 +69,14 @@ function custody(): Route {
   return (path, body) => {
     const o = String(body?.['orderId'] ?? (body?.['bundle'] as Record<string, unknown> | undefined)?.['orderId'] ?? '');
     if (path === '/rider/verification') return r(200, { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true });
-    if (path === '/rider/custody/begin') return r(200, { ok: true, status: 'custody_with_courier', chain: { task_id: `task-${o}`, package_id: `pkg-${o}` } });
-    if (path === '/rider/transit/depart') return r(200, { ok: true, status: 'departed' });
-    if (path === '/rider/transit/arrive') return r(200, { ok: true, status: 'arrived' });
+    if (path === '/rider/custody/begin') return scelle({ taskId: `task-${o}`, packageId: `pkg-${o}` });
+    if (path === '/rider/transit/depart') return trajet('departed');
+    if (path === '/rider/transit/arrive') return trajet('arrived');
     if (path === '/rider/delivery/evidence') return r(200, { ok: true, status: 'evidence_recorded' });
     if (path === '/rider/door/inspection') return r(200, { ok: true, kind: 'accepted' });
     if (path === '/rider/door/refusal') {
       const reason = String(body?.['reasonCode']);
-      return r(200, {
-        ok: true, kind: 'window_opened',
-        outcome: { family: 'retry', reasonCode: reason, faultClass: reason === 'provider_failure' ? 'payment_provider' : 'buyer', attempt: { number: 1, windowExpiresAt: WINDOW_END } },
-      });
+      return fenetreOuverte({ taskId: `task-${o}`, orderId: o, family: 'retry', reasonCode: reason, faultClass: reason === 'provider_failure' ? 'payment_provider' : 'buyer', number: 1, windowExpiresAt: WINDOW_END });
     }
     return null;
   };

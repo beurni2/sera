@@ -51,6 +51,8 @@ Shop+ sends each of these once. After the rewind the book no longer has them, so
 
 All three acts are the same workflow: on GitHub, **Actions → restauration → Run workflow**, on the branch **main**. Pick the **worker** (`custody-service` or `logistics-service`), the **classe** (`CUSTODY` on custody-service, `LOGISTICS` on logistics-service), paste the **nom**, then pick the **action**. You approve the run (it waits for you, like every release).
 
+One run per service at a time. A waiting run replaced by a newer one shows « cancelled »: start it again. A release, a rollback and a rewind of the same service wait for each other. A rewind starts only from main's newest commit, once ci is green on it: after a merge, wait for ci to finish.
+
 **Never press « Re-run » on a restauration run: start a new one.** « Re-run » replays the same choices, so a `restaurer` run would rewind again to the same old bookmark. The run refuses a Re-run of `restaurer`.
 
 **How long a run takes.** Once you approve it, the run installs its tools and puts its key on the service. Then it waits at most 90 seconds for the door to open to its key (one last try can add 20 seconds). Each call to the book waits at most 30 seconds. After a restart, it waits at most 60 seconds for the book to answer a look (one last try can add 30 seconds). So the waiting inside a run is at most about 2½ minutes for `regarder` or `redemarrer`, and about 4½ minutes for `restaurer`. Installing, and putting the key on and taking it off, come on top.

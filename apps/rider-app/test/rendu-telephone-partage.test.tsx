@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wiredEnv, type Screen } from './rendu';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse, type CourseState } from './doubles/logistique-course';
+import { alerte, moi, scelle } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — ONE PHONE, TWO RIDERS: THE FIRST LEAVES NOTHING UNDER THE SECOND ═══
@@ -85,7 +86,8 @@ function brancher(m: Monde): void {
       const id = String(body?.['command_id'] ?? '');
       const duplicate = nommees.has(id);
       nommees.add(id);
-      return json(200, { ok: true, duplicate, incident: { commandId: id, state: 'open' }, event: 'safety.sos_created.v1' });
+      const a = alerte({ commandId: id, duplicate, riderId: code === CODE_B ? 'rider-b' : 'rider-rendu' });
+      return json(a.status, a.json);
     }
     if (path === '/rider/verification') {
       if (m.nonComptes.has(code)) return json(403, { ok: false, reason: 'rider_not_assigned' });
@@ -94,11 +96,13 @@ function brancher(m: Monde): void {
       return json(200, { ok: true, kind: refused ? 'refused' : 'accepted', ledgerSeq: 1, chainValid: true });
     }
     if (path === '/rider/custody/begin') {
-      return json(200, { ok: true, status: 'custody_with_courier', chain: { task_id: 'task-1', package_id: 'pkg-1' } });
+      const a = scelle({ riderId: code === CODE_B ? 'rider-b' : 'rider-rendu', taskId: 'task-1', packageId: 'pkg-1' });
+      return json(a.status, a.json);
     }
     if (code === CODE_B && !m.coursePourB) {
       if (path === '/rider/moi') {
-        return json(200, { ok: true, rider: { riderId: 'rider-b', displayName: 'Boureima', certified: true, privacyAckOk: true, shift: { status: 'on_shift' }, assignment: null } });
+        const a = moi({ riderId: 'rider-b', displayName: 'Boureima', assignment: null });
+        return json(a.status, a.json);
       }
       return json(404, { error: 'no_route', path });
     }
@@ -108,7 +112,9 @@ function brancher(m: Monde): void {
       return json(200, { ...r.json, rider: { ...(r.json['rider'] as Record<string, unknown>), riderId: 'rider-b', displayName: 'Boureima' } });
     }
     if (m.annulee && path === '/rider/moi') {
-      return json(200, { ...r.json, rider: { ...(r.json['rider'] as Record<string, unknown>), assignment: null } });
+      const rider = r.json['rider'] as Record<string, unknown>;
+      const a = moi({ riderId: String(rider['riderId']), displayName: String(rider['displayName']), shift: m.course.shift, assignment: null });
+      return json(a.status, a.json);
     }
     return json(r.status, r.json);
   };
