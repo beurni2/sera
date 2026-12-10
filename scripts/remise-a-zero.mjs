@@ -9,8 +9,8 @@
 // Cloudflare is asked which objects exist (a Worker cannot list its own
 // objects): the account's Durable Object namespaces, kept only where both
 // the Worker's name and the class match, then every object of each, page by
-// page. Each object is emptied through the Worker's own door, then
-// restarted. An object id is never printed: only counts are.
+// page. Each object is restarted, emptied through the Worker's own door, then
+// restarted again (so nothing running or held in memory writes back). An object id is never printed: only counts are.
 //
 // Needs: CLOUDFLARE_API_TOKEN · WORKER_SCRIPT (the Worker's name) · CLASSES
 // (JSON, binding → class, e.g. {"FONDS":"FondsDO"}; {} for a Worker with photos only) · BASE (the Worker's
@@ -103,11 +103,12 @@ async function objets(compteId, nsId) {
   let curseur = '';
   for (let tour = 0; tour < 10_000; tour += 1) {
     const r = await cf(`/accounts/${compteId}/workers/durable_objects/namespaces/${nsId}/objects?limit=${PAGE}${curseur ? `&cursor=${encodeURIComponent(curseur)}` : ''}`);
-    for (const o of Array.isArray(r.result) ? r.result : []) {
+    const lot = Array.isArray(r.result) ? r.result : [];
+    for (const o of lot) {
       if (typeof o?.id === 'string' && /^[0-9a-f]{64}$/.test(o.id)) out.push({ id: o.id, donnees: o.hasStoredData !== false });
     }
     curseur = typeof r.result_info?.cursor === 'string' ? r.result_info.cursor : '';
-    if (curseur === '') return out;
+    if (curseur === '' || lot.length === 0) return out;
   }
   fin('the object list never ended. Nothing more was changed.');
 }
@@ -176,7 +177,10 @@ let refus = 0;
 for (const [binding, liste] of Object.entries(avant)) {
   let vides = 0;
   for (const o of liste) {
-    const e = await porte({ classe: binding, id: o.id, action: 'effacer' });
+    // Restarted first, so no job the object is running (a timer waiting on another
+    // service) can write after the erase; the erase then takes its timer off.
+    const d = await porte({ classe: binding, id: o.id, action: 'redemarrer' });
+    const e = d.status === 202 && d.b.redemarre === true ? await porte({ classe: binding, id: o.id, action: 'effacer' }) : d;
     const r = e.status === 200 && e.b.efface === true ? await porte({ classe: binding, id: o.id, action: 'redemarrer' }) : e;
     if (e.status === 200 && e.b.efface === true && r.status === 202 && r.b.redemarre === true) vides += 1;
     else {
