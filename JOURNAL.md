@@ -3,6 +3,20 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-10 · Batch 25 on Séra — DEPLOYED, MERGED, rider app published
+
+**Founder.** His card « Yes, release batch 25 » (2026-12-10 02:03 UTC), after he checked the two Boutik+ founder keys (« yes keys are 32 characters or longer », 02:06 UTC): release batch 25 in the report's order, Séra first after the rule book (canon PR #19 merged as `13c859d`). Each deploy waited for his approval in the `production` environment.
+
+**Before the deploy.** Main merged into the branch first (`d253475`, no file changes). The pull request's ci then went red in one suite file: the test that builds the live custody release (`51ba827`, custody-deploy 45) from git, to prove it reads what this release writes, could not find that commit, because ci checked out the newest commit only. A one-commit clone reproduced it (« could not get object info »); the full history has the commit. `97ee09a`: ci checks out the whole history, as the release and the live watch already do. Nothing else changed; the release-chain gate and the rollback workflow test passed on it, and the pull request's ci went green.
+
+**Deployed from the designated branch at `97ee09a`, before the merge.** custody-deploy 46 green at 05:02 UTC: « PROVENANCE OK — live custody Worker is 97ee09a… speaking canon 3.40.0. » logistics-deploy 61 green at 05:36 UTC: « PROVENANCE OK — live logistics Worker is 97ee09a… speaking canon 3.40.0. » Custody went first, as the rollback runbook says.
+
+**Merge.** PR #33 merged as `1f57de5` (merge commit) at 05:36 UTC. On main: ci 296 green. expo-preview 203 green at 05:58 UTC: « publish allowed — 1f57de5… is main's newest commit and ci is green on it », the rider app update was published. The dispatch console's changes arrived with the merge.
+
+**Live check.** live-watch 17, dispatched on main after the release, green: custody and logistics each « canon=3.40.0 live=97ee09a main=1f57de5 — OK: live runs main », the rider app « live=1f57de5 main=1f57de5 — OK ». Rollback floors now custody-deploy 45 and logistics-deploy 60. Batch 25 is fully released on Séra.
+
+---
+
 ## 2026-12-09 · Batch 25 on Séra — canon 3.40.0, the founder sends a cancelled order's sealed parcel home, a parcel with no course goes to the base or another rider, rider doors count IPv6 by /48, the alert history in pages, the retire record kept cold alone, rider walks judged against the real doors, floors 45 and 60, the release chain read whole · lane S48 + coordinator · on the branch, NOT merged, NOT deployed
 
 **Founder.** His card « Yes, start batch 25 » (2026-12-09 16:21 UTC) = build batch 25, the last audit batch. His card « Yes, all of them » (18:02 UTC): the six batch 25 choices and nine lines of words. For Séra: (1) both rider doors count an IPv6 caller by its /48; (3) the rollback floors move to custody-deploy 45 and logistics-deploy 60; (6) a parcel a rider holds with no course goes to the Séra base or another rider (the send-home of a cancelled order's parcel with no course stays open; see below). Build only: nothing merges or deploys before his word on the batch report.
