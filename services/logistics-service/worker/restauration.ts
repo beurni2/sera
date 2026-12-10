@@ -92,7 +92,7 @@ interface Demande {
 const champInvalide = (champ: string): Response => Response.json({ ok: false, raison: 'champ_invalide', champ }, { status: 400 });
 
 /** SHA-256 of `<classe>:<nom>` in UTF-8, lowercase hex: the same object always gives the same value, and the value never gives the name back. */
-async function empreinteDe(classe: string, nom: string): Promise<string> {
+export async function empreinteDe(classe: string, nom: string): Promise<string> {
   const octets = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${classe}:${nom}`)));
   return Array.from(octets, (o) => o.toString(16).padStart(2, '0')).join('');
 }
