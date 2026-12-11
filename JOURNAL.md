@@ -3,6 +3,16 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-11 · The fresh start: a key that has not reached every Cloudflare place yet is asked again, so the custody step no longer stops the logistics step
+
+**Why.** The Séra erase (2026-12-11 00:49 UTC) put its one-time key, saw the door accept it once, then listed the books and began. The first 5 custody objects, asked within 3 seconds of that, answered 401: Cloudflare places not yet told the new key. They changed nothing; the other 12 custody and 7 parcel objects were emptied. The 5 counted as refusals, the custody step went red, and the logistics step after it was skipped. (Shop+ and Boutik+ list far more before starting, which gave the key time to spread.)
+
+**What changed (`scripts/remise-a-zero.mjs`, the same file in all four repos).** Once the door has accepted the run's key, a 401 on an object or photo action is asked again every 2 s for up to a minute (`ATTENTE_CLE_MS`) before it counts. A 401 changed nothing, so asking again is safe. The first wait for the door (a wrong key stops the run) is unchanged.
+
+**Evidence.** Red first in the fund desk's e2e: a stand-in in front of the real door answers 401 to the first two object asks; the old driver refused (one ask), the new one empties the book (asked of the book). Mutation (the retry removed) caught, anchor matched once, restored. Driver e2e green in every repo: fund desk 9/9, offer 9/9, media 8/8, custody 9/9, logistics 8/8, storefront 9/9; fund desk gate board green. No service code changed; nothing to deploy.
+
+---
+
 ## 2026-12-10 · The fresh start: an erase run trusts each object's own answer, so the logistics step is not skipped
 
 **Why.** The first two erase runs (Shop+ 2026-12-10 22:51 UTC, Boutik+ 23:09 UTC) emptied every object through the door: 378 of 378 and 50 of 50 answered « emptied and restarted », none refused, Shop+ photos 25 to 0. Yet Cloudflare's own object list, read right after, still marked almost every emptied object as holding data (Boutik+ 50 of 50, Shop+ 338 of 378), and the driver ended the step red on that list alone. In Boutik+ that red skipped the photo step after it; Séra has the same two steps. No object writes on start (constructors read nothing, write nothing), so the list is behind the objects.

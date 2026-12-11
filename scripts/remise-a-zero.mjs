@@ -130,11 +130,24 @@ async function porte(corps) {
   return { status: 0, b: {} };
 }
 
+/** The door said yes to this run's key once (attendrePorte), but a key just put
+ * reaches some Cloudflare places before others: a 401 now is a place not yet
+ * told (seen live on Séra, 2026-12-11). Asked again for up to a minute before
+ * the answer counts. A 401 changed nothing, so asking again is safe. */
+async function porteCle(corps) {
+  const limite = Date.now() + Number(process.env.ATTENTE_CLE_MS ?? 60_000);
+  for (;;) {
+    const r = await porte(corps);
+    if (r.status !== 401 || Date.now() >= limite) return r;
+    await new Promise((ok) => setTimeout(ok, 2_000));
+  }
+}
+
 async function photos(vider) {
   let total = 0;
   let curseur;
   for (let tour = 0; tour < 100_000; tour += 1) {
-    const { status, b } = await porte({ action: vider ? 'vider-photos' : 'compter-photos', ...(curseur ? { curseur } : {}) });
+    const { status, b } = await porteCle({ action: vider ? 'vider-photos' : 'compter-photos', ...(curseur ? { curseur } : {}) });
     if (status !== 200 || b.ok !== true || !Number.isInteger(b.nombre)) fin(`the photo store answered ${status} ${typeof b.raison === 'string' ? b.raison : ''}. Re-run to finish: emptying again is safe.`);
     total += b.nombre;
     if (vider ? b.reste !== true : typeof b.curseur !== 'string') return total;
@@ -181,9 +194,9 @@ for (const [binding, liste] of Object.entries(avant)) {
   for (const o of liste) {
     // Restarted first, so no job the object is running (a timer waiting on another
     // service) can write after the erase; the erase then takes its timer off.
-    const d = await porte({ classe: binding, id: o.id, action: 'redemarrer' });
-    const e = d.status === 202 && d.b.redemarre === true ? await porte({ classe: binding, id: o.id, action: 'effacer' }) : d;
-    const r = e.status === 200 && e.b.efface === true ? await porte({ classe: binding, id: o.id, action: 'redemarrer' }) : e;
+    const d = await porteCle({ classe: binding, id: o.id, action: 'redemarrer' });
+    const e = d.status === 202 && d.b.redemarre === true ? await porteCle({ classe: binding, id: o.id, action: 'effacer' }) : d;
+    const r = e.status === 200 && e.b.efface === true ? await porteCle({ classe: binding, id: o.id, action: 'redemarrer' }) : e;
     if (e.status === 200 && e.b.efface === true && r.status === 202 && r.b.redemarre === true) {
       vides += 1;
       confirmes.add(`${binding}:${o.id}`);
