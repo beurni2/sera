@@ -8,7 +8,10 @@ name: remise-a-zero
 # founder approved, for test data only. It changes no other app; each app
 # has its own run.
 #
-#   · compter → counts each book's objects and those holding data. Changes nothing.
+#   · compter → counts each book's objects and those holding data, and on
+#               custody-service asks each file the list marks what it holds
+#               (read only, through the same door: Cloudflare's list kept
+#               marking emptied files for hours, seen 2026-12-11). Changes nothing.
 #   · effacer → counts, empties every object of every book through its
 #               Worker's door POST /ops/remise-a-zero and restarts it, then
 #               counts again. Needs « confirmation » to be EFFACER TOUT.
@@ -22,7 +25,8 @@ name: remise-a-zero
 #
 # Only from main's newest commit with a green ci push run on it (the rewind
 # guard), and only once the founder approves the run (`production`). Each
-# effacer run writes two versions of each live Worker with the same code (the
+# run (the count too: it puts custody-service's key to ask the files) writes
+# two versions of each Worker it puts a key on, with the same code (the
 # key put, the key taken off): right after it, « the version before the
 # current one » in the rollback workflow is this run's, not the previous
 # release.
@@ -104,7 +108,7 @@ jobs:
           pnpm install --frozen-lockfile
       # The key is a shell variable of this one step: it never crosses steps,
       # and reaches the driver through its environment, never an argument.
-      - name: custody-service — count, and for effacer put a key for this run and empty every file
+      - name: custody-service — put a key for this run, count (asking each marked file), and for effacer empty every file
         id: custody
         working-directory: services/custody-service
         env:
@@ -117,16 +121,12 @@ jobs:
         run: |
           set -euo pipefail
           echo "### remise-a-zero: $ACTION on custody-service" >> "$GITHUB_STEP_SUMMARY"
-          if [ "$ACTION" = "compter" ]; then
-            node ../../scripts/remise-a-zero.mjs compter
-            exit 0
-          fi
           export BASE="${BASE_0%/}"
           [ -n "$BASE" ] || { echo "::error::CUSTODY_BASE is empty: the Worker's address is unknown. Nothing was changed."; exit 1; }
           CLE="$(openssl rand -hex 32)"
           echo "::add-mask::$CLE"
           printf '%s' "$CLE" | pnpm exec wrangler secret put REMISE_A_ZERO_CLE || { echo "::error title=The key could not be put::Nothing was changed. While a rolled-back version is live Cloudflare refuses to change a key: release the fix from main first, then start a new run."; exit 1; }
-          CLE="$CLE" node ../../scripts/remise-a-zero.mjs effacer
+          CLE="$CLE" node ../../scripts/remise-a-zero.mjs "$ACTION"
       - name: logistics-service — count, and for effacer put a key for this run and empty the book
         id: logistics
         working-directory: services/logistics-service
@@ -158,12 +158,11 @@ jobs:
         working-directory: services/custody-service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          ACTION: ${{ inputs.action }}
           ETAPE: ${{ steps.custody.outcome }}
         run: |
           set -uo pipefail
-          # Only an effacer act that started can have put the key; before it, the deploy tool may not even be installed.
-          if [ "$ACTION" != "effacer" ] || [ "$ETAPE" = "skipped" ] || [ "$ETAPE" = "" ]; then
+          # Only an act that started can have put the key (compter puts one here too); before it, the deploy tool may not even be installed.
+          if [ "$ETAPE" = "skipped" ] || [ "$ETAPE" = "" ]; then
             echo "This run never put the key on custody-service. Nothing to take off."
             exit 0
           fi

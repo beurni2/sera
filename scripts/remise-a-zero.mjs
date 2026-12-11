@@ -1,7 +1,10 @@
 #!/usr/bin/env node
 // THE FRESH START — the driver the remise-a-zero workflow runs for ONE Worker.
 //
-//   node scripts/remise-a-zero.mjs compter   counts, changes nothing
+//   node scripts/remise-a-zero.mjs compter   counts, changes nothing; with the
+//                                            run's key, also asks every object
+//                                            Cloudflare's list marks what it
+//                                            holds (read only)
 //   node scripts/remise-a-zero.mjs effacer   counts, empties every object of
 //                                            every listed book (and the photo
 //                                            store, where there is one), counts again
@@ -15,7 +18,7 @@
 // Needs: CLOUDFLARE_API_TOKEN · WORKER_SCRIPT (the Worker's name) · CLASSES
 // (JSON, binding → class, e.g. {"FONDS":"FondsDO"}; {} for a Worker with photos only) · BASE (the Worker's
 // address) and CLE (the run's door key) for effacer, or for compter when
-// PHOTOS=1. Optional: CLOUDFLARE_ACCOUNT_ID (otherwise the token must reach
+// PHOTOS=1 (a compter given them also asks the marked objects). Optional: CLOUDFLARE_ACCOUNT_ID (otherwise the token must reach
 // exactly one account) · PHOTOS=1 (the Worker holds a photo store) ·
 // CF_API_BASE (tests only).
 
@@ -184,7 +187,54 @@ async function etat(quand) {
 }
 
 const avant = await etat('before');
-if (action === 'compter') process.exit(0);
+
+/** compter with the run's key: every object the list marks is asked, read only,
+ * what it holds now. Seen live on 2026-12-11: the list kept marking emptied
+ * objects for hours, so only the object's own answer says it is empty. */
+async function lire(parLivre) {
+  let pleins = 0;
+  let illisibles = 0;
+  for (const [binding, liste] of Object.entries(parLivre)) {
+    const marques = liste.filter((o) => o.donnees);
+    if (marques.length === 0) continue;
+    let vides = 0;
+    let minuteries = 0;
+    let entretien = 0;
+    let avecEntrees = 0;
+    let entrees = 0;
+    let auMoins = false;
+    let rates = 0;
+    for (const o of marques) {
+      const { status, b } = await porteCle({ classe: binding, id: o.id, action: 'lire' });
+      if (status !== 200 || b.lu !== true || typeof b.cles !== 'number' || typeof b.entretien !== 'number') {
+        rates += 1;
+        console.log(`::warning title=One object not read::${binding}: answered ${status} ${typeof b.raison === 'string' ? b.raison : ''}`);
+      } else if (b.cles === 0 && b.alarme !== true) vides += 1;
+      // A timer with nothing written is not empty: it can wake the object and write.
+      else if (b.cles === 0) minuteries += 1;
+      else if (b.cles === b.entretien && b.plus !== true) entretien += 1;
+      else {
+        avecEntrees += 1;
+        entrees += b.cles - b.entretien;
+        // The object answered only the first names: it holds more than this.
+        if (b.plus === true) auMoins = true;
+      }
+    }
+    pleins += avecEntrees + minuteries;
+    illisibles += rates;
+    dire(
+      `${SCRIPT} · ${binding} asked one by one: of ${marques.length} marked, ${vides} hold nothing, ${minuteries > 0 ? `${minuteries} hold only a timer, ` : ''}${entretien} hold only their own housekeeping, ${avecEntrees} hold entries (${auMoins ? 'at least ' : ''}${entrees} in all)${rates > 0 ? `, ${rates} could not be read` : ''}`,
+    );
+  }
+  if (illisibles > 0) fin(`${illisibles} object(s) could not be read, so this count is not complete. Nothing was changed: run compter again.`);
+  // Entries are what a count before an erase expects to find; after one, effacer empties them again (safe).
+  if (pleins > 0) console.log(`::notice title=Objects still hold entries::${pleins} object(s) the list marks still hold entries or a timer. effacer empties them (emptying again is safe).`);
+}
+
+if (action === 'compter') {
+  if (CLE !== '' && BASE !== '') await lire(avant);
+  process.exit(0);
+}
 
 let refus = 0;
 /** Every object that answered, through the door, that it was emptied and restarted. */

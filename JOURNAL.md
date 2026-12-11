@@ -3,6 +3,21 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-11 · The fresh start: a count asks each custody file Cloudflare's list still marks what it holds, read only
+
+**Why.** Every erase run answered « emptied » for every file (custody 17 of 17, parcel claims 7 of 7, logistics 1 of 1). Yet the count run 2026-12-11 16:00 UTC still found Cloudflare's list marking 3 custody files as holding data, 12 hours after the erase. Across all four apps the list had stopped catching up, and no object count had grown, so nothing new was made. His card « Yes, check inside them » (17:04 UTC): add a read-only count to the door, release it, then ask each marked file.
+
+**What changed.**
+- *The custody door* (`POST /ops/remise-a-zero`, same one-run key) takes a third action, `lire`. The file lists its own key names (up to 1000) and whether it keeps a timer. Only the door sees the names: it answers counts and the fingerprint. It writes nothing and empties nothing. A custody file keeps no housekeeping of its own, so every name counts as an entry. Logistics is unchanged.
+- *The driver* `scripts/remise-a-zero.mjs` (the same file in all four repos): `compter` with the run's key asks every marked object. It prints, per book, how many hold nothing, only a timer, only their own housekeeping, or entries. Entries or a timer are a notice: effacer empties them. An object it cannot read turns the count red.
+- *The workflow*: custody's `compter` now also puts the one-run key (and takes it off), so a count writes two custody-service versions too. It needs `CUSTODY_BASE`, already set for effacer. Logistics' count runs without a key, as before.
+
+**Evidence.** Red first: 2 of 9 failed on the old code. Custody fresh-start e2e 11/11 after the review fixes, logistics 8/8. Custody typecheck and the Séra gate board green. Mutation caught, with its anchor matched and the code restored: the name count forced to 0. A full file and its claim answer their entries and stay as they were; read again, they answer the same counts. Once emptied, and after the founder's read of the empty file and a claim read, each answers nothing. The ONE fresh-context verifier (four repos, read-only) found no blocker. Its points were handled once (see the platform journal); here the header now says every run writes two versions.
+
+**Still open.** Release custody (his tap), count with the key, erase again where entries show. Then remove the door and workflow in a follow-up.
+
+---
+
 ## 2026-12-11 · The fresh start: a key that has not reached every Cloudflare place yet is asked again, so the custody step no longer stops the logistics step
 
 **Why.** The Séra erase (2026-12-11 00:49 UTC) put its one-time key, saw the door accept it once, then listed the books and began. The first 5 custody objects, asked within 3 seconds of that, answered 401: Cloudflare places not yet told the new key. They changed nothing; the other 12 custody and 7 parcel objects were emptied. The 5 counted as refusals, the custody step went red, and the logistics step after it was skipped. (Shop+ and Boutik+ list far more before starting, which gave the key time to spread.)
