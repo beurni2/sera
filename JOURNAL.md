@@ -3,6 +3,16 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-11 · A logistics test's Worker start moved into its setup, so a loaded runner cannot time out its first test
+
+**Why.** main ci on the fresh-start merge (2026-12-11 18:06 UTC) went red on one test: the first one in the logistics door file timed out at 5 s. The same test passed later in the same job in 1.1 s, and it passed on the pull request. The Worker was started in the setup without waiting for it, so its start was charged to the first test's 5 s, which a loaded runner can exceed. No logistics code changed in that merge.
+
+**What changed.** Test only (`services/logistics-service/test/logistics-door.e2e.test.ts`): the setup now waits for the Worker to be up, with a minute for it, before any test runs.
+
+**Evidence.** Locally, the first test took 469 ms before (the start counted inside it) and 21 ms after; the file passes 41/41. No service code, rule or shape changed; nothing to deploy for logistics.
+
+---
+
 ## 2026-12-11 · The fresh start: a count asks each custody file Cloudflare's list still marks what it holds, read only
 
 **Why.** Every erase run answered « emptied » for every file (custody 17 of 17, parcel claims 7 of 7, logistics 1 of 1). Yet the count run 2026-12-11 16:00 UTC still found Cloudflare's list marking 3 custody files as holding data, 12 hours after the erase. Across all four apps the list had stopped catching up, and no object count had grown, so nothing new was made. His card « Yes, check inside them » (17:04 UTC): add a read-only count to the door, release it, then ask each marked file.
