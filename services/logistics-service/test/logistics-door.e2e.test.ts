@@ -37,9 +37,12 @@ const boot = (persist?: string) =>
 
 let mf: Miniflare;
 
-beforeAll(() => {
+beforeAll(async () => {
   mf = boot(mkdtempSync(join(tmpdir(), 'logistics-door-')));
-});
+  // The Worker starts here, inside the setup's own minute, not inside the first
+  // test's 5 s: on a loaded runner the start alone ran past 5 s (main ci, 2026-12-11).
+  await mf.ready;
+}, 60_000);
 afterAll(() => mf.dispose());
 
 type Json = Record<string, unknown>;
