@@ -15,12 +15,16 @@
  *     its integrity check. `effacer` reads the object's bookmark (the moment
  *     just before), takes off its alarm and erases all of its storage;
  *     `redemarrer` restarts it, so nothing it still holds in memory can be
- *     written back.
+ *     written back; `lire` changes nothing and says what the object holds
+ *     now (its keys and whether a timer is set), because Cloudflare's own
+ *     list kept marking emptied files for hours (seen 2026-12-11) and only
+ *     the file itself can say it is empty.
  *   · THE DOOR (`porteRemise`) — `POST /ops/remise-a-zero` on this Worker,
  *     behind `REMISE_A_ZERO_CLE`, checked by the router before it gets here.
  *     The object is named by its Cloudflare id (the workflow lists them),
  *     never by a name; every field is checked before any object is touched,
- *     and the line and every 2xx answer carry its fingerprint alone.
+ *     and the line and every 2xx answer carry its fingerprint alone. What
+ *     `lire` found leaves the Worker as counts only, never a key's name.
  *
  * It never changes one custody fact: it empties a whole file.
  */
@@ -38,7 +42,9 @@ export const PREFIXE_REMISE = '/__remise-a-zero/';
 export const CLASSES_REMISE = ['CUSTODY', 'PACKAGE_CLAIM'] as const;
 type Classe = (typeof CLASSES_REMISE)[number];
 
-const ACTES = ['effacer', 'redemarrer'] as const;
+const ACTES = ['effacer', 'redemarrer', 'lire'] as const;
+/** `lire` reads at most this many keys: enough to tell an empty file from one still holding entries. */
+const LIRE_MAX = 1000;
 const CHAMPS: readonly string[] = ['classe', 'id', 'action'];
 /** A Durable Object id as Cloudflare writes it: 64 lowercase hex. */
 const FORME_ID = /^[0-9a-f]{64}$/;
@@ -55,6 +61,12 @@ export async function repondreRemise(state: DurableObjectState, request: Request
     state.abort(RAISON_REDEMARRAGE);
     // abort() does not return; if it ever did, nothing restarted, and the answer must not say so.
     return Response.json({ ok: false, raison: 'redemarrage_non_fait' }, { status: 500 });
+  }
+  if (acte === 'lire') {
+    // Read only: nothing here writes. The names go back to the door alone, which answers counts.
+    const cles = [...(await state.storage.list({ limit: LIRE_MAX + 1 })).keys()];
+    const alarme = (await state.storage.getAlarm()) !== null;
+    return Response.json({ ok: true, cles, alarme });
   }
   // The moment just before, for the run's record. Local storage has none to give.
   let avant: string | undefined;
@@ -77,6 +89,20 @@ export function cheminRemise(pathname: string): boolean {
     // Not decodable, so no layer below decodes it either: the raw form was the whole question.
     return false;
   }
+}
+
+/**
+ * What `lire` found, as counts: never a key's name. No custody class writes a
+ * key by itself on waking, so `entretien` (keys a file writes for its own
+ * housekeeping, never a custody fact) is always 0 here; the field keeps the
+ * answer the same in every app. Undefined when the object's answer is not one
+ * `lire` gives.
+ */
+function resumerLecture(corps: unknown): { cles: number; entretien: number; plus: boolean; alarme: boolean } | undefined {
+  if (typeof corps !== 'object' || corps === null) return undefined;
+  const { cles, alarme } = corps as { cles?: unknown; alarme?: unknown };
+  if (!Array.isArray(cles) || !cles.every((k) => typeof k === 'string') || typeof alarme !== 'boolean') return undefined;
+  return { cles: Math.min(cles.length, LIRE_MAX), entretien: 0, plus: cles.length > LIRE_MAX, alarme };
 }
 
 /** The stub call failing because the object aborted itself for this door. */
@@ -127,6 +153,11 @@ export async function porteRemise(
   try {
     const res = await ns.get(objetId).fetch(interne);
     if (!res.ok) return res;
+    if (action === 'lire') {
+      const resume = resumerLecture(await res.json().catch(() => undefined));
+      if (resume === undefined) return Response.json({ ok: false, raison: 'lecture_illisible' }, { status: 502 });
+      return Response.json({ ok: true, lu: true, ...resume, empreinte });
+    }
     return Response.json({ ...((await res.json()) as Record<string, unknown>), empreinte }, { status: res.status });
   } catch (e) {
     if (action === 'redemarrer') {

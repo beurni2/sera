@@ -193,7 +193,7 @@ describe('the door opens only with its own key, and reaches nothing otherwise', 
       const ids = { CUSTODY: await idDe(s, 'CUSTODY', 'ord-x'), PACKAGE_CLAIM: await idDe(s, 'PACKAGE_CLAIM', 'pkg-ord-x') };
       for (const cle of [null, AUTRE, '', ...AUTRES_CLES, ...(montage.cle === CLE ? [] : [CLE])]) {
         for (const classe of ['CUSTODY', 'PACKAGE_CLAIM'] as const) {
-          for (const action of ['effacer', 'redemarrer']) {
+          for (const action of ['effacer', 'redemarrer', 'lire']) {
             expect(await porte(s, cle, { classe, id: ids[classe], action }), `${JSON.stringify(montage)} ${String(cle)} ${classe} ${action}`).toEqual({ status: 401, json: REFUS });
           }
         }
@@ -279,6 +279,45 @@ describe('the door opens only with its own key, and reaches nothing otherwise', 
   }, LIMITE);
 });
 
+describe('lire changes nothing and says, as counts only, what a file holds', () => {
+  it('a full custody file and its claim answer their entries and stay as they were; once emptied each answers nothing, and the founder’s read of the empty file writes nothing back', async () => {
+    const s = boot(cles(CLE));
+    const O = 'ord-remise-lire';
+    expect((await ouvrir(s, O)).status).toBe(200);
+    expect((await appel(s, 'POST', '/produce/secrets/arm', PRODUCE, { orderId: O, command_id: `arm-${O}`, kind: 'pickup_verification_code', secret: 'PICKUP-LIRE-1' })).status).toBe(200);
+    const ids = { CUSTODY: await idDe(s, 'CUSTODY', O), PACKAGE_CLAIM: await idDe(s, 'PACKAGE_CLAIM', `pkg-${O}`) };
+
+    for (const classe of ['CUSTODY', 'PACKAGE_CLAIM'] as const) {
+      const plein = await porte(s, CLE, { classe, id: ids[classe], action: 'lire' });
+      expect(plein.status, JSON.stringify(plein.json)).toBe(200);
+      expect(Object.keys(plein.json).sort()).toEqual(['alarme', 'cles', 'empreinte', 'entretien', 'lu', 'ok', 'plus']);
+      expect(plein.json).toMatchObject({ ok: true, lu: true, entretien: 0, plus: false, empreinte: empreinte(classe, ids[classe]) });
+      expect(typeof plein.json['alarme']).toBe('boolean');
+      expect(plein.json['cles'] as number, `${classe} holds entries`).toBeGreaterThan(0);
+      // Counts and the fingerprint only: no string in the answer but the one the door makes.
+      expect(Object.values(plein.json).filter((v) => typeof v === 'string')).toEqual([empreinte(classe, ids[classe])]);
+      // Asked again, the file answers the same counts: the first read added and removed nothing.
+      expect(await porte(s, CLE, { classe, id: ids[classe], action: 'lire' })).toEqual(plein);
+    }
+    expect(await dossierOuvert(s, O), 'lire changed nothing').toBe(true);
+    expect(await reclame(s, `pkg-${O}`)).toBe(true);
+
+    for (const classe of ['CUSTODY', 'PACKAGE_CLAIM'] as const) {
+      expect((await porte(s, CLE, { classe, id: ids[classe], action: 'effacer' })).status).toBe(200);
+      expect((await porte(s, CLE, { classe, id: ids[classe], action: 'redemarrer' })).status).toBe(202);
+    }
+    // The founder opens the emptied file, and the claim is read: neither read writes anything back.
+    expect(await dossierOuvert(s, O)).toBe(false);
+    expect(await reclame(s, `pkg-${O}`)).toBe(false);
+    for (const classe of ['CUSTODY', 'PACKAGE_CLAIM'] as const) {
+      expect(await porte(s, CLE, { classe, id: ids[classe], action: 'lire' })).toEqual({
+        status: 200,
+        json: { ok: true, lu: true, cles: 0, entretien: 0, plus: false, alarme: false, empreinte: empreinte(classe, ids[classe]) },
+      });
+    }
+  }, LIMITE);
+});
+
 describe('effacer then redemarrer empties a real object of each class', () => {
   it('CUSTODY: the file is gone from the founder’s read, its fingerprint is in both answers, and the order opens fresh', async () => {
     const s = boot(cles(CLE));
@@ -335,7 +374,7 @@ interface Stand {
 }
 
 /** Cloudflare's three reads, as the driver makes them (see the bounds above). */
-async function standIn(s: Service, objets: { CUSTODY: Map<string, string>; PACKAGE_CLAIM: Map<string, string> }): Promise<Stand> {
+async function standIn(s: Service, objets: { CUSTODY: Map<string, string>; PACKAGE_CLAIM: Map<string, string> }, figee = false): Promise<Stand> {
   const stand: Stand = { url: '', comptes: 1, lus: [] };
   const espaces: Record<string, 'CUSTODY' | 'PACKAGE_CLAIM'> = { 'ns-custody': 'CUSTODY', 'ns-claim': 'PACKAGE_CLAIM' };
   const serveur = createServer((req, res) => {
@@ -366,7 +405,8 @@ async function standIn(s: Service, objets: { CUSTODY: Map<string, string>; PACKA
         // Paged one at a time, so the cursor road is walked.
         const a = Number(u.searchParams.get('cursor') ?? '0');
         const page = await Promise.all(
-          liste.slice(a, a + 1).map(async ([id, nom]) => ({ id, hasStoredData: classe === 'CUSTODY' ? await dossierOuvert(s, nom) : await reclame(s, nom) })),
+          // Frozen: as the live list behaved for hours on 2026-12-11, still marking every emptied file.
+          liste.slice(a, a + 1).map(async ([id, nom]) => ({ id, hasStoredData: figee || (classe === 'CUSTODY' ? await dossierOuvert(s, nom) : await reclame(s, nom)) })),
         );
         return envoyer({ success: true, result: page, result_info: { count: page.length, cursor: a + 1 < liste.length ? String(a + 1) : '' } });
       }
@@ -432,6 +472,33 @@ describe('end to end: the workflow’s driver empties every custody file and cla
     expect(await dossierOuvert(s, 'ord-e2e-1')).toBe(false);
     // A fresh book takes a new file as its first, over the same package.
     expect((await ouvrir(s, 'ord-e2e-1')).status).toBe(200);
+  }, LIMITE);
+
+  it('compter with the run’s key asks every file the list marks: it says which still hold entries and changes nothing; after effacer the same marks read as holding nothing', async () => {
+    const s = boot(cles(CLE));
+    const ordres = ['ord-lire-1', 'ord-lire-2'];
+    for (const o of ordres) expect((await ouvrir(s, o)).status).toBe(200);
+    const objets = {
+      CUSTODY: new Map(await Promise.all([...ordres, 'ord-lire-jamais'].map(async (o) => [await idDe(s, 'CUSTODY', o), o] as [string, string]))),
+      PACKAGE_CLAIM: new Map(await Promise.all(ordres.map(async (o) => [await idDe(s, 'PACKAGE_CLAIM', `pkg-${o}`), `pkg-${o}`] as [string, string]))),
+    };
+    const stand = await standIn(s, objets, true);
+    const base = (await s.mf.ready).toString().replace(/\/$/, '');
+    const env = { CLOUDFLARE_API_TOKEN: 'test-cf-token', CF_API_BASE: stand.url, WORKER_SCRIPT: 'custody-service', CLASSES, BASE: base, CLE };
+
+    const plein = await conduire('compter', env);
+    expect(plein.code, plein.out).toBe(0);
+    expect(plein.out).toMatch(/CUSTODY asked one by one: of 3 marked, 1 hold nothing, 0 hold only their own housekeeping, 2 hold entries \([1-9][0-9]* in all\)/);
+    expect(plein.out).toMatch(/PACKAGE_CLAIM asked one by one: of 2 marked, 0 hold nothing, 0 hold only their own housekeeping, 2 hold entries \([1-9][0-9]* in all\)/);
+    expect(plein.out).toContain('4 object(s) the list marks still hold entries');
+    for (const id of [...objets.CUSTODY.keys(), ...objets.PACKAGE_CLAIM.keys()]) expect(plein.out, 'no object id is printed').not.toContain(id);
+    for (const o of ordres) expect(await dossierOuvert(s, o), 'compter changed nothing').toBe(true);
+
+    expect((await conduire('effacer', env)).code).toBe(0);
+    const vide = await conduire('compter', env);
+    expect(vide.code, vide.out).toBe(0);
+    expect(vide.out).toContain('CUSTODY asked one by one: of 3 marked, 3 hold nothing, 0 hold only their own housekeeping, 0 hold entries (0 in all)');
+    expect(vide.out).toContain('PACKAGE_CLAIM asked one by one: of 2 marked, 2 hold nothing, 0 hold only their own housekeeping, 0 hold entries (0 in all)');
   }, LIMITE);
 
   it('a wrong door key, a key that reaches two accounts or a missing book stop the run before anything is emptied', async () => {
