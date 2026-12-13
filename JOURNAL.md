@@ -3,6 +3,14 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-13 · The rider app moves to Expo SDK 58, so it opens in today's Expo Go
+
+**Why.** His iPhone Expo Go is 58.0.8 and opens only SDK 58 projects; every published rider update said « Not compatible with this version of Expo Go ». His card (2026-12-13 17:12 UTC): « Yes, move all three to 58 ».
+
+**What changed.** `apps/rider-app/package.json`: every Expo module, React 19.3.0, React Native 0.88.2 and react-native-svg 15.16.0 at the pins `expo@58.1.2/bundledNativeModules.json` names (expo ~58.1.2, babel-preset-expo ~58.0.29, @types/react ~19.3.0, react-test-renderer 19.3.0). No dependency added or removed. `App.tsx`: RN 0.88 makes ScrollView a function component, so the scroll ref is `useRef<ScrollViewInstance>` (type only). Lockfile: the stale optional peer `@expo/dom-webview` 57 entry was dropped so pnpm resolves 58.0.2 as `@expo/log-box` 58 asks. The dependency allow-list test (`grand-teint`) pins the SDK 58 values; PREVIEW.md says SDK 58; the native doubles' bounds were re-read on the 58 sources (same behaviour) and relabelled.
+
+**Evidence.** Rider app 96 files / 809 tests (the screen walks included) and typecheck clean; `expo export` for Android and iOS bundles (904/905 modules), `expo config` sdkVersion 58.0.0, runtime policy unchanged (sdkVersion). Gate board (TURBO_FORCE, CI=true): 15/15 test tasks (custody 74 files, logistics 121 files / 1011 tests, console 15, rider 96), typecheck 11/11, every gate green except the console Playwright gate, which could not launch its browser in this sandbox (pinned headless shell 1228 absent); re-run with PW_EXECUTABLE on the sandbox's 1243 shell: 64/64. The ONE fresh-context verifier (three repos, diffs + pins + DoD): no blocker; its points (stale comment labels on the doubles and two scroll-regex notes) fixed once. Its open point: an Android Expo Go still on SDK 57 would refuse the app; Expo Go follows the newest SDK on both stores.
+
 ## 2026-12-11 · A logistics test's Worker start moved into its setup, so a loaded runner cannot time out its first test
 
 **Why.** main ci on the fresh-start merge (2026-12-11 18:06 UTC) went red on one test: the first one in the logistics door file timed out at 5 s. The same test passed later in the same job in 1.1 s, and it passed on the pull request. The Worker was started in the setup without waiting for it, so its start was charged to the first test's 5 s, which a loaded runner can exceed. No logistics code changed in that merge.

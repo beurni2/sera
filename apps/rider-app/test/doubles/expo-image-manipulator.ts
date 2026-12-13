@@ -25,7 +25,7 @@ import { File } from './expo-file-system';
  *   `release` on a context, `saveAsync` and `release` on a rendered image. Any
  *   other verb is absent, so a call to it throws the TypeError a missing
  *   method throws.
- * · RESIZE IS ANDROID'S ARITHMETIC (`ResizeTransformer.kt` l.17-23 in 57.0.16):
+ * · RESIZE IS ANDROID'S ARITHMETIC (`ResizeTransformer.kt` l.15-27 in 58.0.16):
  *   the named side is taken as asked and the other is `(side / ratio).toInt()`
  *   — truncated, never rounded up.
  * · A RELEASED IMAGE OR CONTEXT IS DEAD, as a native SharedObject is: every

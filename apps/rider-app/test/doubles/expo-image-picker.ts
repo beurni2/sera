@@ -8,7 +8,7 @@ import { File } from './expo-file-system';
  * ═══ BOUNDS (stated per the standing order — this double may NEVER exceed them) ═══
  *
  * · NO CAMERA AND NO PIXELS. It hands back what the system sheet hands back
- *   in expo-image-picker 57.0.16 — `{ canceled: false, assets: [asset] }` or
+ *   in expo-image-picker 58.0.10 (same shape as 57.0.16) — `{ canceled: false, assets: [asset] }` or
  *   `{ canceled: true, assets: null }` (`ImagePicker.types.d.ts` l.334-359) —
  *   with an asset carrying a file uri and the shot's own width and height.
  *   The picture behind that uri is the manipulator double's to price.

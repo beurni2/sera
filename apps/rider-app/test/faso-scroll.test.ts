@@ -28,7 +28,7 @@ describe('WO-FP-SERA — the screen is a full-bleed scroll surface (R5 can compl
     expect(app).toMatch(/<ScrollView\s/);
     // Exactly one scroll SURFACE; no nested FlatList (the R2 list is a map).
     // ⚠ `\s`, not `\b`: `<ScrollView` also matches the TYPE argument in
-    // `useRef<ScrollView>` — whose next character is `>` — and reading a type
+    // `useRef<ScrollView>` (today `useRef<ScrollViewInstance>`) — whose next character is not a space — and reading a type
     // as a scroll container is the kind of false red that gets a true pin
     // deleted. Counting the CLOSING tag instead would have been weaker still:
     // a self-closing `<ScrollView horizontal />` would sail through it.
