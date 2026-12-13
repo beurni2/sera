@@ -142,8 +142,7 @@ const CONFIG = {
     "logistics-deploy.yml"
   ],
   "rewinds": [
-    "restauration.yml",
-    "remise-a-zero.yml"
+    "restauration.yml"
   ],
   "rewindGuard": "bash scripts/release-guard.sh rewind",
   "queues": {
