@@ -11,6 +11,41 @@ Format per entry:
 
 **Evidence.** Rider app 96 files / 809 tests (the screen walks included) and typecheck clean; `expo export` for Android and iOS bundles (904/905 modules), `expo config` sdkVersion 58.0.0, runtime policy unchanged (sdkVersion). Gate board (TURBO_FORCE, CI=true): 15/15 test tasks (custody 74 files, logistics 121 files / 1011 tests, console 15, rider 96), typecheck 11/11, every gate green except the console Playwright gate, which could not launch its browser in this sandbox (pinned headless shell 1228 absent); re-run with PW_EXECUTABLE on the sandbox's 1243 shell: 64/64. The ONE fresh-context verifier (three repos, diffs + pins + DoD): no blocker; its points (stale comment labels on the doubles and two scroll-regex notes) fixed once. Its open point: an Android Expo Go still on SDK 57 would refuse the app; Expo Go follows the newest SDK on both stores.
 
+## 2026-12-13 · The fresh start is over: the erase door, its run and its driver are removed; an old flaky « no fee » check fixed
+
+**Why.** The fresh start ended 2026-12-13 00:14 UTC. The last count (2026-12-12) found the 3 custody files Cloudflare's list still marked holding nothing. The delivery book was marked again; the door had no read there, and this is likely its visit counter. His card « Yes, remove them » (2026-12-13 16:25 UTC): take the door and its run out of all four apps, then merge and release with his taps.
+
+**What changed.**
+- Removed from both Workers:
+  - the door `POST /ops/remise-a-zero`, and the internal path in the custody file, the parcel claim and the delivery book;
+  - both `worker/remise-a-zero.ts` and their tests;
+  - the workflow and the driver.
+- `restauration.ts` (custody and logistics) no longer exports the fingerprint helper the door borrowed. The deploy-chain gate's rewind list is back to `restauration.yml` alone.
+- Every reverted file is byte for byte what it was at 1f57de5, before the door. The one other change in that window is kept: the logistics test fix c3401f8.
+- New tests `test/remise-a-zero-retiree.e2e.test.ts` in custody and logistics, against the real bundles. The old one-run key is still set on the Worker.
+  - Every action at the old address answers exactly what an address that never existed answers. This holds with every key the Worker knows: custody ops, produce, Shop+ arm and restore; logistics ops, intake (shared, Shop+ and Boutik+), rider check, course delivered and restore.
+  - The same holds under each route prefix.
+  - Each object, asked directly at the path the door used inside it, answers like a path that never existed.
+  - The file, its claim and the rider stay.
+  - The workflow and driver are gone.
+- Flaky test fixed (his rule: fix, never re-run). `retour-annulee-ecrit` checked « no fee on what the decision wrote » by scanning the whole record as text, including the chain's two 64-character hex codes. Those codes change every run (29d7eb… in the failing run, 35b880… in the next), and they can hold the letters « fee » by chance. It went red once in the full suite at 16:37 UTC, on code the door never touched. It now checks field names and words only, and skips the 64-hex codes.
+
+**Evidence.**
+- Red first: on the door code the old key opened both doors. After the removal the tests pass.
+- Mutations, all caught, each with its anchor matched once and the code restored. A door handler was put back inside one object only, for one action:
+  - the delivery book (`lire`);
+  - the custody file (`redemarrer`);
+  - the parcel claim (`effacer`).
+- The fee check: a hash holding « fee » is ignored. A `delivery_fee` field, a `return_with_fee` word and a nested « Fee kept » are each caught. The file passes 4/4.
+- Suites: logistics 121 files, 1005 tests green. Custody's first full run was 691/692, the one being the flaky test above, now fixed. The whole workspace is green inside the gate board run (15 of 15 packages). Typecheck is green.
+- The ONE fresh-context verifier (four repos, read only) found no blocker and nothing of the door left. Its points were handled once and never re-inspected:
+  - the internal paths were not really reached through the Worker, so each object is now asked directly;
+  - some keys were missing from the sweep, and every key is now in it.
+
+**Still open.** Merge, then custody-deploy and logistics-deploy from main (his taps). The one-run key was taken off both Workers at the end of every run.
+
+---
+
 ## 2026-12-11 · A logistics test's Worker start moved into its setup, so a loaded runner cannot time out its first test
 
 **Why.** main ci on the fresh-start merge (2026-12-11 18:06 UTC) went red on one test: the first one in the logistics door file timed out at 5 s. The same test passed later in the same job in 1.1 s, and it passed on the pull request. The Worker was started in the setup without waiting for it, so its start was charged to the first test's 5 s, which a loaded runner can exceed. No logistics code changed in that merge.

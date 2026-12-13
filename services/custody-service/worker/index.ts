@@ -3,7 +3,6 @@ import { CORRELATION_HEADER, correlationIdFrom, createLogger } from '@sera/obser
 import { CustodyDO, idJournal, nomErreur } from './custody-do.js';
 import { PackageClaimDO } from './package-claim-do.js';
 import { cheminRestauration, porteRestauration } from './restauration.js';
-import { cheminRemise, porteRemise } from './remise-a-zero.js';
 import { admis, refusLimite, type Limiteur } from '../src/limite.js';
 
 export { CustodyDO, PackageClaimDO };
@@ -105,13 +104,6 @@ export interface Env {
    * could only ever be a standing door someone forgot to take off.
    */
   readonly RESTAURATION_CLE?: string;
-  /**
-   * REMISE À ZÉRO — the key to `POST /ops/remise-a-zero` (the fresh start,
-   * founder's card 2026-12-10), put on this Worker by the remise-a-zero
-   * workflow for ONE run and always taken off at its end; unset, the door
-   * refuses everything with the one 401. No `_NEXT` twin, like RESTAURATION_CLE.
-   */
-  readonly REMISE_A_ZERO_CLE?: string;
   /** PORTE-FICHIER-1 — the rider door's ceiling per address (wrangler.toml
    *  `[[ratelimits]]`); absent ⇒ open. */
   readonly LIMITE_PORTE_LIVREUR?: Limiteur;
@@ -360,7 +352,6 @@ const cheminsDe = (routes: ReadonlySet<string>): string[] => [...routes].map((r)
 const ROUTES: ReadonlySet<string> = new Set([
   '/health',
   '/ops/restauration',
-  '/ops/remise-a-zero',
   ...ROUTES_OBJET.map((r) => `/ops${r}`),
   ...cheminsDe(RIDER_ROUTES).map((r) => `/rider${r}`),
   ...cheminsDe(PRODUCE_ROUTES).map((r) => `/produce${r}`),
@@ -543,8 +534,7 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
     // RESTAURATION — the object side is reached through the door below and
     // nothing else: `/ops/*` strips its prefix and forwards the rest, so a
     // path holding the object's prefix anywhere is closed before any key.
-    // REMISE À ZÉRO — the same closure for the fresh start's object side.
-    if (cheminRestauration(url.pathname) || cheminRemise(url.pathname)) {
+    if (cheminRestauration(url.pathname)) {
       return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
     }
 
@@ -564,12 +554,6 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
       if (!(await authorized(request, env.RESTAURATION_CLE, undefined))) return unauthorized();
       if (request.method !== 'POST') return Response.json({ ok: false, reason: 'not_found' }, { status: 404 });
       return porteRestauration(request, env, resolu);
-    }
-
-    if (url.pathname === '/ops/remise-a-zero') {
-      // ONE key and no next value: see `REMISE_A_ZERO_CLE`.
-      if (!(await authorized(request, env.REMISE_A_ZERO_CLE, undefined))) return unauthorized();
-      return porteRemise(request, env, resolu);
     }
 
     /**

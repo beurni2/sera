@@ -150,7 +150,11 @@ describe('the founder\'s return of a cancelled order — its own producer door',
     expect(apres.registre.custodian, 'the decision moves nothing').toBe(`courier:${RIDER}`);
     expect(apres.evenements.map((e) => e.name), 'no refusal is told to Shop+').not.toContain('delivery.refused.v1');
     expect(apres.evenements.at(-1)).toMatchObject({ name: 'return.logistics_requested.v1', payload: { order_id: O } });
-    expect(JSON.stringify([apres.registre.entries.at(-1), apres.evenements.at(-1)]), 'no fee on what the decision wrote').not.toMatch(/fee/i);
+    // Field names and words only: the chain's hex codes change every run and can hold the letters « fee » by chance.
+    const mots = (v: unknown): string[] => v !== null && typeof v === 'object'
+      ? Object.entries(v).flatMap(([k, x]) => [k, ...mots(x)])
+      : typeof v === 'string' && !/^[0-9a-f]{64}$/.test(v) ? [v] : [];
+    expect(mots([apres.registre.entries.at(-1), apres.evenements.at(-1)]).filter((m) => /fee/i.test(m)), 'no fee on what the decision wrote').toEqual([]);
 
     expect(await renvoi(ici, O, 'rae-1'), 'the same id: its recorded answer, said again').toEqual({ status: 200, json: { ...ouvert.json, duplicate: true } });
     expect(await renvoi(ici, O, 'rae-1-encore'), 'a fresh id after a lost answer: the decision already on the file')
