@@ -7,7 +7,7 @@
  * §9.8 failure. Writes persist for the life of the test process and read back.
  *
  * ⚠ ITS BOUNDS ARE THE INSTALLED NATIVE CODE'S (expo-file-system 57.0.6,
- * Android, `FileSystemFile.kt`, `FileSystemPath.kt`, `fsops/CopyMoveStrategy.kt`),
+ * re-read on 58.0.18 for SDK 58: the same behaviour, Android, `FileSystemFile.kt`, `FileSystemPath.kt`, `fsops/CopyMoveStrategy.kt`),
  * and it is never kinder than that code:
  *
  *   · `write` TRUNCATES FIRST, then writes (`outputStream(append = false)`):

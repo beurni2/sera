@@ -12,6 +12,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type ScrollViewInstance,
 } from 'react-native';
 import { seraTheme, spacing, radius, touch, type as typo, interaction, money } from '@platform/ui-tokens/legacy';
 import {
@@ -3066,7 +3067,7 @@ export default function App() {
    * code card is the LAST content in the scroll, so its end is where the field
    * is — no measuring, and nothing to drift when a screen above it changes.
    */
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   /**
    * ⚠ THE SCROLL HAPPENS WHEN THE KEYBOARD IS UP, NOT WHEN THE FIELD IS TAPPED.
    * `onFocus` fires before the `KeyboardAvoidingView` has taken the keyboard's
