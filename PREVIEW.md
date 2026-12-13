@@ -33,8 +33,8 @@ téléphone. Deux postures existent, choisies par la variable `EXPO_PUBLIC_PROFI
 
 ## Version du SDK
 
-Cette application est sur **Expo SDK 57** (la version stable courante au registre npm,
-juillet 2026 — mise à niveau WO-4.0b). **L'Expo Go du Play Store est la voie normale** :
+Cette application est sur **Expo SDK 58** (mise à niveau du 2026-12-13 : l'Expo Go
+de l'iPhone du fondateur est en 58 et n'ouvre que le SDK 58). **L'Expo Go du Play Store est la voie normale** :
 installez-le, scannez le QR, l'aperçu s'ouvre directement.
 
 ## Aperçu sur iPhone (Expo Go iOS)
