@@ -84,7 +84,7 @@ describe('WO-FP-SERA — R1\'s old skeleton is dead (views 4–13 pass)', () => 
     }
     // and the app composes the Faso chrome + views
     expect(app).toContain('<FasoHeader');
-    expect(app).toContain('<FasoTabBar');
+    expect(app).toContain('<FasoCourierDock');
     expect(app).toContain('<FasoCelebration');
   });
 });

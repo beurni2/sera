@@ -188,14 +188,16 @@ describe('WO-6.1 Grand Teint visual layer (rider-app)', () => {
     }
   });
 
-  it('the permanent brand strip — WO-FP-SERA: the Faso woven band replaces the Grand Teint theme strip in the App shell', () => {
-    // KIT-SWEEP: the Grand Teint ThemeStrip went with the kit. The App shell's
-    // permanent mark is the Faso monogram header carrying the woven band (planche l.33).
+  it('the permanent header — Séra R4: wordmark, 56 dp floor, no decorative band or monogram', () => {
+    // The R4 pack (02 § Application shell, 08 § motion: no decorative
+    // illustration) retired the woven band and the « S » monogram (phase 1).
     const app = read('App.tsx');
     expect(app).toMatch(/<FasoHeader/);
     const fasoKit = read('src/ui/faso-kit.tsx');
     expect(fasoKit).toMatch(/export function FasoHeader/);
-    expect(fasoKit).toMatch(/<WovenBand \/>/); // the band rides at the top of the header
+    expect(fasoKit).not.toMatch(/<WovenBand/);
+    expect(fasoKit).not.toMatch(/styles\.monogram\b|monogram: \{/);
+    expect(fasoKit).toMatch(/header: \{[^}]*minHeight: L\.headerMinDp/);
   });
 
   it('navigation chrome: header everywhere, hubs = Service·Courses, tabs are waypoint RESETS (never edges, never go())', () => {
@@ -212,8 +214,8 @@ describe('WO-6.1 Grand Teint visual layer (rider-app)', () => {
      * grew a back arrow while the content never changed. The invariant is
      * unchanged — hubs-only, and the tabs below are still RESETS, never edges.
      */
-    expect(app).toMatch(/\{!WIRED && HUBS\.includes\(screen\) && \(\s*<FasoTabBar/);
-    const tabBlock = app.slice(app.indexOf('<FasoTabBar'), app.indexOf('{/* R14'));
+    expect(app).toMatch(/<FasoCourierDock\s+items=\{!WIRED && HUBS\.includes\(screen\) \? \[/);
+    const tabBlock = app.slice(app.indexOf('<FasoCourierDock'), app.indexOf('sos={<SosButton'));
     expect(tabBlock).toMatch(/key: 'service'[^\n]*setStack\(\[START\]\)/);
     expect(tabBlock).toMatch(/key: 'courses'[^\n]*toCourses\(\)/);
     expect(tabBlock).not.toMatch(/go\(/);

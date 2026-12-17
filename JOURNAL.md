@@ -3,6 +3,29 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-17 · Séra R4 redesign, phase 1: the rider app takes the pack's Slate & Cobalt colours and its frame (header, dock with SOS in its own region)
+
+**Why.** The founder sent the Séra UI/UX refinement pack R4 (2026-12-17 18:08 UTC, « now open another thread lane for sera redesign »). His cards 18:19 UTC: « Yes, cobalt as in the pack » and « Keep it, rider app only » (the dispatch console stays live and untouched). Plan: nine phases, one PR each, merge on his « go ».
+
+**What changed.**
+- Canon pin 3.40.0 → 3.42.0 (`d1665df`, new `@platform/ui-tokens/sera-r4`); `docs/PERF-BUDGETS.md` copied byte for byte.
+- `src/ui/faso.ts`: the one colour seam `C` now resolves every role to the R4 token with the same job (pack 08): cobalt for actions and selection, green only for recorded success, amber for awaited, red for danger; `controlBorder` for essential edges; `dim` a pale fill. `DARK` (relay band, SOS sheet, celebration scrim) is the pack's slate ink until each of those screens is redrawn. New `L` = the pack's courier layout floors.
+- Header (pack 02): « Séra » wordmark (cobalt, as the pack's own drawings show), 56 dp floor, back control 48 dp; the woven band, its component and the « S » monogram are gone (no decorative illustration).
+- `CourierDock` replaces the demo tab bar and the floating SOS disc: the two destinations on the left where the world has them, SOS in its own ≥64 dp right region behind a boundary on every screen, including signed out. Tabs keep their handlers (resets, never a send).
+- Awaited outcome chips (`waiting`, « attente vendeur ») are amber, no longer the action colour. The App stylesheet's last Grand Teint colours moved to the bridge. `app.json` launch ground = the R4 canvas.
+
+**Evidence.**
+- Rider app 97 files / 812 tests, typecheck clean; gate board (CI=true, TURBO_FORCE) ALL GATES GREEN on the pre-review tree (rider, custody 74 files, logistics 121, console 15); rider suite re-run green after the review fixes (only rider files changed). `expo export` Android bundles (905 modules).
+- Screen walk `test/rendu-dock.test.tsx`: demo Service ↔ Courses, SOS opens and cancels from both; live signed-out build shows no tabs, SOS opens the sheet and sends nothing. SOS on a live course stays walked by `rendu-sos`.
+- Contrast gate now reads the bridge (14 pairs incl. every dark-ground pair) plus a source law: styles drawn on the slate sheet/scrim may name only light roles.
+- Mutations, each anchor matched once and restored: okFg→successSoft (contrast red); SOS removed from the dock (walk red, 2/2); Courses tab inert (walk red); SOS awaited title back to cobalt (red); celebration line back to cobalt (red); `dim` back to a text colour (red).
+- The ONE fresh-context verifier (spec 02/08 + tokens, both diffs, DoD): 1 blocker, 4 major, 5 minor, handled once and not re-inspected. Fixed: cobalt titles on the dark SOS sheet (2.66:1) → light amber; celebration line/rule/seal cobalt on slate → pale green; `dim`/track fills pale again; waiting chips amber; contrast gate blind to dark grounds; dead `alpha` import, `WovenBand` and `C.gold` removed; stale comments; back control 48 dp; walk now opens SOS from both tabs and proves Service by its own control; `wo6-invariants` empty anchor (pre-existing) repointed to the dock.
+- Journalled, not changed: the wordmark stays cobalt (the pack's own drawings draw it so); the dock's bottom pad is fixed (no safe-area library in the app and no dependency added; iOS SafeAreaView as before); SOS behind the keyboard is unchanged from the floating disc; the 48 dp « Moi » account target arrives with the account sheet (phase 8).
+
+**Still open.** Canon PR (3.42.0) merges first, then this PR; merge publishes the rider app preview. No service changed, nothing to deploy.
+
+---
+
 ## 2026-12-13 · The rider app moves to Expo SDK 58, so it opens in today's Expo Go
 
 **Why.** His iPhone Expo Go is 58.0.8 and opens only SDK 58 projects; every published rider update said « Not compatible with this version of Expo Go ». His card (2026-12-13 17:12 UTC): « Yes, move all three to 58 ».

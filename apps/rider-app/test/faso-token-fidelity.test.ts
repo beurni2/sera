@@ -73,7 +73,8 @@ describe('GARDE-LISIBLE — the proof line never draws dark-band text on a light
   it('proofText reads in card ink, and the pairing clears AA in the contrast gate beside this one', () => {
     const style = /proofText:\s*\{([^}]*)\}/.exec(appSrc())?.[1] ?? 'STYLE NOT FOUND';
     expect(style).not.toBe('STYLE NOT FOUND');
-    expect(style.includes('C.ink'), 'proofText must read in C.ink — the card body ink').toBe(true);
+    // Since the R4 phase 1 the app stylesheet draws through the bridge (FASO = faso.ts C).
+    expect(style.includes('FASO.ink'), 'proofText must read in FASO.ink — the card body ink').toBe(true);
   });
 });
 

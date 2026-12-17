@@ -79,7 +79,10 @@ onlyBuiltDependencies:
 # a parcel held with no course goes to the Séra base or another rider; Shop+'s
 # daily ceiling on new reseller accounts), and the answers Séra recorded for the
 # rider's doors, the readiness door and the founder's send-home.
+# CANON 3.42.0 (Séra redesign, sha d1665df) — the Séra R4 « Slate & Cobalt »
+# tokens at @platform/ui-tokens/sera-r4 (plus 3.41.0's Shop+/Boutik+ packs and
+# the buyer-site size line in the rule book). Faso Premium unchanged.
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#49b4d4b1344268c107d5b88694a40f9022d6d843&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#49b4d4b1344268c107d5b88694a40f9022d6d843&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#49b4d4b1344268c107d5b88694a40f9022d6d843&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#d1665dfcbc7943366626f3057316eeb78fd5a7b3&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#d1665dfcbc7943366626f3057316eeb78fd5a7b3&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#d1665dfcbc7943366626f3057316eeb78fd5a7b3&path:packages/ui-tokens"

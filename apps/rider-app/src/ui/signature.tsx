@@ -141,26 +141,6 @@ export function useShake(): { shakeX: Animated.Value; fire: () => void } {
   return { shakeX, fire };
 }
 
-/* ── 1 · the woven band ─────────────────────────────────────────────────────── */
-/** README § Signature 1 — 6px strip: accent 0-18 · paper 18-24 · gold 24-32 ·
- * paper 32-38, tiled. Séra gold is the third colour (#C2571B via C.gold). */
-export function WovenBand() {
-  const tile = 38;
-  return (
-    <Svg width="100%" height={6} accessibilityElementsHidden>
-      <Defs>
-        <Pattern id="weave" patternUnits="userSpaceOnUse" width={tile} height={6}>
-          <Rect x={0} y={0} width={18} height={6} fill={C.accent} />
-          <Rect x={18} y={0} width={6} height={6} fill={C.paper} />
-          <Rect x={24} y={0} width={8} height={6} fill={C.gold} />
-          <Rect x={32} y={0} width={6} height={6} fill={C.paper} />
-        </Pattern>
-      </Defs>
-      <Rect x={0} y={0} width="100%" height={6} fill="url(#weave)" />
-    </Svg>
-  );
-}
-
 /* ── 2 · the hero ledger band ───────────────────────────────────────────────── */
 /** README § Signature 2 — full-width accent card, weave overlay, caps label +
  * 36–38px tnum amount + hairline divider row. Money is Bricolage (display),
@@ -269,7 +249,7 @@ export function QuoteRule({ children, accent }: { children: React.ReactNode; acc
 
 const TICK = 13; // README § Signature 5: 12–14px — pixel-source midpoint (local)
 const styles = StyleSheet.create({
-  barTrack: { height: 3, backgroundColor: C.hairlineStrong, overflow: 'hidden', borderRadius: rad('pill') },
+  barTrack: { height: 3, backgroundColor: C.hairline, overflow: 'hidden', borderRadius: rad('pill') },
   barFill: { position: 'absolute', top: 0, bottom: 0, width: '40%', backgroundColor: C.accent },
   pulseDot: { width: 8, height: 8, borderRadius: rad('pill') },
   shimmer: { backgroundColor: C.hairline, borderRadius: rad('tile') },
