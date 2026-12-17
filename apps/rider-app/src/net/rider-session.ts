@@ -328,6 +328,10 @@ export interface RiderManifest {
   readonly currentStop: { readonly kind: EtapeKind; readonly orderId: string } | null;
   readonly stopsCount: number;
   readonly custodyCount: number;
+  /** Logistics could not get custody's word for at least one package it reads
+   *  (`custodyReadings[].reading === 'inconnue'`): the count above may be
+   *  short, and the screen must say « à vérifier », never « aucun colis ». */
+  readonly custodyInconnue: boolean;
   readonly finDeServiceAutorisee: boolean;
 }
 
@@ -342,6 +346,7 @@ export function riderManifestFromBody(rider: Record<string, unknown>): RiderMani
   const orderId = s?.['orderId'];
   const stops = m['stops'];
   const inventory = m['custodyInventory'];
+  const lectures = m['custodyReadings'];
   return {
     currentStop:
       s !== null && typeof kind === 'string' && (ETAPE_KINDS as readonly string[]).includes(kind) && typeof orderId === 'string' && orderId !== ''
@@ -349,6 +354,12 @@ export function riderManifestFromBody(rider: Record<string, unknown>): RiderMani
         : null,
     stopsCount: Array.isArray(stops) ? stops.length : 0,
     custodyCount: Array.isArray(inventory) ? inventory.length : 0,
+    // A manifest that did not arrive, or arrived unreadable (no inventory or
+    // no readings), is a read Séra could not give — never « nothing in his hands ».
+    custodyInconnue:
+      !Array.isArray(inventory) ||
+      !Array.isArray(lectures) ||
+      lectures.some((l) => l !== null && typeof l === 'object' && (l as Record<string, unknown>)['reading'] === 'inconnue'),
     finDeServiceAutorisee: rider['finDeServiceAutorisee'] === true,
   };
 }
@@ -363,6 +374,14 @@ export function etapeKey(kind: EtapeKind): string {
     case 'retour':
       return 'manifeste.etape_retour';
   }
+}
+
+/** The privacy notice's version number as the rider reads it (« 1 » for
+ *  `privacy-notice.v1`), or null when the version is not in that form — never
+ *  the server's raw token on screen. */
+export function numeroNotice(version: string): string | null {
+  const m = /^privacy-notice\.v(\d+)$/.exec(version);
+  return m === null ? null : m[1]!;
 }
 
 /**

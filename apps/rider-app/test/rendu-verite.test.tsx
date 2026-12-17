@@ -191,7 +191,9 @@ function verrou(): { release: Promise<void>; open: () => void } {
 
 async function signIn(s: Screen, code: string): Promise<void> {
   await s.type(code);
-  await s.press('Entrer');
+  // Séra R4 (pack R67): after a code that was signed in is refused, the
+  // action reads « Me reconnecter »; the first time, « Me connecter ».
+  await s.press(s.canPress('Me reconnecter') ? 'Me reconnecter' : 'Me connecter');
 }
 
 async function verifier(s: Screen): Promise<void> {
@@ -393,7 +395,7 @@ describe('a late answer under a replaced code changes nothing', () => {
     lent.open();
     for (let i = 0; i < 4; i += 1) await s.settle();
     expect(fields(s), `a late read under a dead code signed him back in. On screen: ${JSON.stringify(s.texts())}`).toBe(1);
-    expect(s.shows('Ce code ne marche pas.')).toBe(true);
+    expect(s.shows('Accès expiré ou révoqué.')).toBe(true);
     s.unmount();
   }, 20_000);
 
@@ -486,8 +488,8 @@ describe('a new code from the founder mid-course can be typed, and the course go
     expect(gate.sent.filter((c) => c.path === '/rider/custody/begin' && c.code === CODE_A), 'the automatic seal under A').toHaveLength(1);
     expect(s.texts().length, 'the tree survived').toBeGreaterThan(0);
     expect(fields(s), `a field to type the new code. On screen: ${JSON.stringify(s.texts())}`).toBe(1);
-    expect(s.shows('Ce code ne marche pas.')).toBe(true);
-    expect(s.shows('Demandez un nouveau code à Séra.')).toBe(true);
+    expect(s.shows('Accès expiré ou révoqué.')).toBe(true);
+    expect(s.shows('Rien ne change pour les colis que vous portez.')).toBe(true);
 
     await signIn(s, CODE_B);
     await s.settle();
@@ -572,7 +574,7 @@ describe('a new code from the founder mid-course can be typed, and the course go
     sosDown = false;
     await s.poll(1);
     expect(fields(s), `a 401 on the session read returns him to the code field. On screen: ${JSON.stringify(s.texts())}`).toBe(1);
-    expect(s.shows('Ce code ne marche pas.')).toBe(true);
+    expect(s.shows('Accès expiré ou révoqué.')).toBe(true);
     expect(sos, 'nothing goes out under a dead code').toHaveLength(0);
     expect(sansNom, 'signed out, the owed alert knocked at the door for alerts with no name and found it full').toBeGreaterThan(0);
 
@@ -599,7 +601,7 @@ describe('a 401 on « Accepter » is left to the next session read, which return
     expect(state.status, 'the dead code accepted nothing').toBe('active_unacknowledged');
     await s.poll(1);
     expect(fields(s), JSON.stringify(s.texts())).toBe(1);
-    expect(s.shows('Ce code ne marche pas.')).toBe(true);
+    expect(s.shows('Accès expiré ou révoqué.')).toBe(true);
     await signIn(s, CODE_B);
     await s.press('Accepter la course');
     expect(state.status).toBe('acknowledged');

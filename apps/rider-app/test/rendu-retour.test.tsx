@@ -337,7 +337,7 @@ async function toTheDoor(routes: readonly Route[]) {
   const w = wire(routes);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   await s.press('Accepter la course');
   await s.press('Oui', 2);
   await s.press('Oui', 1);
@@ -515,7 +515,7 @@ async function relaunch(s: Awaited<ReturnType<typeof mountRider>>, routes: reado
   const w = wire(routes);
   const s2 = await mountRider();
   await s2.type(CODE);
-  await s2.press('Entrer');
+  await s2.press('Me connecter');
   return { s: s2, w };
 }
 

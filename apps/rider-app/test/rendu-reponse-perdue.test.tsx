@@ -108,9 +108,9 @@ function perdre(path: string): void {
 
 async function ouvrir(): Promise<Screen> {
   const s = await mountRider();
-  if (s.canPress('Entrer')) {
+  if (s.canPress('Me connecter')) {
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
   }
   return s;
 }

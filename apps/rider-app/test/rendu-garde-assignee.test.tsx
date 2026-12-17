@@ -77,7 +77,7 @@ describe('the course is taken back while the rider stands at the stall', () => {
     const w = wire([logistics(course, etat), custody(etat)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);
@@ -96,7 +96,7 @@ describe('the course is taken back while the rider stands at the stall', () => {
     expect(s.shows('Séra a refusé.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     await s.poll();
-    expect(s.shows('Pas de course pour vous'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows("En attente d'une course"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('Envoyer la vérification'), 'the stall is gone with the course').toBe(false);
   });
 });

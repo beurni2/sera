@@ -187,7 +187,7 @@ async function aLaPorte(m: Monde) {
   const w = wire([logistics(m), custody(m)]);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   await s.press('Oui', 2);
   await s.press('Oui', 1);
   await s.press('Oui', 0);

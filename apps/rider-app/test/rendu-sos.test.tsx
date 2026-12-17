@@ -95,7 +95,7 @@ async function onCourse(routes: readonly Route[], around?: (inner: typeof fetch)
   if (around !== undefined) (globalThis as { fetch: unknown }).fetch = around(globalThis.fetch);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   await s.press('Accepter la course');
   expect(s.shows('Vérifier le colis'), JSON.stringify(s.texts())).toBe(true);
   return { s, w };

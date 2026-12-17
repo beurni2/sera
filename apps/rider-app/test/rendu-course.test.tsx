@@ -82,7 +82,7 @@ async function signedIn(routes: readonly Route[]) {
   const w = wire(routes);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   return { s, w };
 }
 
@@ -446,7 +446,7 @@ describe('⚠ PORTE-SANS-PHOTO — arrival goes straight to the buyer’s code',
     };
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);
@@ -457,11 +457,11 @@ describe('⚠ PORTE-SANS-PHOTO — arrival goes straight to the buyer’s code',
 
     // The door's evidence went by itself under the old code and was refused.
     expect(sent.filter((c) => c.path === '/rider/delivery/evidence' && c.code === CODE)).toHaveLength(1);
-    expect(s.shows('Ce code ne marche pas.')).toBe(true);
+    expect(s.shows('Accès expiré ou révoqué.')).toBe(true);
     expect(s.tree.root.findAllByType('TextInput' as never), `a field for the new code. On screen: ${JSON.stringify(s.texts())}`).toHaveLength(1);
 
     await s.type(NEW_CODE);
-    await s.press('Entrer');
+    await s.press('Me reconnecter');
     expect(sent.filter((c) => c.path === '/rider/delivery/evidence' && c.code === NEW_CODE), 'the evidence goes once under the new code').toHaveLength(1);
     expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.type(DROP);

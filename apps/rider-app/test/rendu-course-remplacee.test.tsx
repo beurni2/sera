@@ -173,7 +173,7 @@ async function ouvrir(m: Monde) {
   const w = wire([logistics(m), custody(m)]);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
   return { s, w };
 }
@@ -231,7 +231,7 @@ describe('a course taken back and replaced before the phone reads again', () => 
     wire([logistics(m), custody(m)]);
     const s2 = await mountRider();
     await s2.type(CODE);
-    await s2.press('Entrer');
+    await s2.press('Me connecter');
     expect(s2.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
     expect(s2.shows(REPRISE), `the new course's record outlived « Fermer »: ${ecran(s2)}`).toBe(true);
     expect(s2.shows(AIDE), ecran(s2)).toBe(true);

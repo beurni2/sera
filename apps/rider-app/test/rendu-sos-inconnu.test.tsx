@@ -175,7 +175,7 @@ describe('before the hold, the sheet promises only what the app does', () => {
     wire([logistiqueCourse(freshCourse(), ORDER)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     expect(s.shows('Vérifier le colis'), JSON.stringify(s.texts())).toBe(true);
     const words = await sheetWords(s);
@@ -190,7 +190,7 @@ describe('signed out, network up: the alert reaches Séra with no name', () => {
     const board: UnnamedBoard = { incidents: new Map() };
     const w = wire([porteSansNom(board)]);
     const s = await mountRider();
-    expect(s.shows('Entrer'), 'he is on the sign-in screen, with no code').toBe(true);
+    expect(s.shows('Me connecter'), 'he is on the sign-in screen, with no code').toBe(true);
 
     await s.press('SOS');
     await holdSos(s);
@@ -227,7 +227,7 @@ describe('signed in, the SOS is as before', () => {
     const w = wire([logistiqueCourse(freshCourse(), ORDER), porteCoursier(named), porteSansNom({ incidents: new Map() })]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('SOS');
     expect(holdReady(s)).toBe(true);
@@ -246,7 +246,7 @@ describe('signed in, the SOS is as before', () => {
     const w = wire([logistiqueCourse(freshCourse(), ORDER), porteCoursier(new Set(), true), porteSansNom(board)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('SOS');
     await holdSos(s);
@@ -257,7 +257,7 @@ describe('signed in, the SOS is as before', () => {
     expect(board.incidents.size).toBe(1);
     expect(s.shows(RECEIVED), JSON.stringify(s.texts())).toBe(true);
     await s.press('Fermer');
-    expect(s.canPress('Entrer'), 'he is back on the code field, and it answers').toBe(true);
+    expect(s.canPress('Me reconnecter'), 'he is back on the code field, and it answers').toBe(true);
   }, 20_000);
 });
 
@@ -275,7 +275,7 @@ describe('signed out: the alert leaves under the phone’s own id', () => {
     expect(s.shows(RECEIVED)).toBe(true);
     await s.press('Fermer');
     expect(s.shows(RECEIVED)).toBe(false);
-    expect(s.canPress('Entrer')).toBe(true);
+    expect(s.canPress('Me connecter')).toBe(true);
     expect(s.texts().length, 'the tree survived').toBeGreaterThan(0);
   }, 20_000);
 
@@ -317,7 +317,7 @@ describe('signed out: the alert leaves under the phone’s own id', () => {
 
     await s.press('Fermer');
     expect(s.shows(FULL), 'the sheet did not close').toBe(false);
-    expect(s.canPress('Entrer')).toBe(true);
+    expect(s.canPress('Me connecter')).toBe(true);
 
     // The founder answers one; the next time the phone reaches Séra, the alert goes.
     board.incidents.get('cmd-other-0')!.state = 'acknowledged';
@@ -341,7 +341,7 @@ describe('signed out: the alert leaves under the phone’s own id', () => {
     expect(s.shows(NOT_RECEIVED)).toBe(true);
     expect(s.shows(NETWORK_WAIT), 'the network works; it is not the cause').toBe(false);
     await s.press('Fermer');
-    expect(s.canPress('Entrer')).toBe(true);
+    expect(s.canPress('Me connecter')).toBe(true);
   }, 20_000);
 
   it('no answer comes back: then, and only then, the sheet says it leaves when the network returns', async () => {
@@ -358,7 +358,7 @@ describe('signed out: the alert leaves under the phone’s own id', () => {
     expect(s.shows(NETWORK_WAIT)).toBe(true);
     expect(s.shows(NOT_RECEIVED)).toBe(false);
     await s.press('Fermer');
-    expect(s.canPress('Entrer')).toBe(true);
+    expect(s.canPress('Me connecter')).toBe(true);
   }, 20_000);
 
   it('offline: nothing leaves and the sheet says it waits for the network; when the network returns the SAME alert goes, once', async () => {
@@ -402,7 +402,7 @@ describe('signed out: the alert leaves under the phone’s own id', () => {
     expect(s.shows(QUEUED_HINT)).toBe(false);
     await s.press('Fermer');
     expect(s.shows(RECEIVED), 'the sheet did not close').toBe(false);
-    expect(s.canPress('Entrer')).toBe(true);
+    expect(s.canPress('Me connecter')).toBe(true);
   }, 20_000);
 
   it('pressed offline, the sheet left open: when the network returns to a full door, the sheet says to call Séra now — never that it waits for the network', async () => {
@@ -427,6 +427,6 @@ describe('signed out: the alert leaves under the phone’s own id', () => {
     expect(disk.__files()['sera-outbox.json'], 'the refused alert left the phone').toContain(id);
     await s.press('Fermer');
     expect(s.shows(FULL), 'the sheet did not close').toBe(false);
-    expect(s.canPress('Entrer')).toBe(true);
+    expect(s.canPress('Me connecter')).toBe(true);
   }, 20_000);
 });

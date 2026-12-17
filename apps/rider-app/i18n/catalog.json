@@ -559,7 +559,7 @@
   },
   {
     "key": "service.off_title",
-    "fr": "Hors ligne.",
+    "fr": "Vous êtes hors ligne.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -688,6 +688,180 @@
     "fr": "Si vous avez encore le colis, gardez-le et appelez Séra.",
     "register": "neutral",
     "screenClass": "instruction"
+  },
+  {
+    "key": "service.titre_certif",
+    "fr": "Certification requise",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "service.certif_requise",
+    "fr": "Votre certification est requise pour passer en ligne.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.indisponible",
+    "fr": "Service indisponible",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "service.titre_hors",
+    "fr": "Passer en ligne",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "service.acces_ok",
+    "fr": "Accès confirmé",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "service.certifie_par",
+    "fr": "Certifié par Séra",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.demarrage_attente",
+    "fr": "En attente de Séra. Vous restez hors ligne jusqu'à sa réponse.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.hors_reseau",
+    "fr": "Pas de réseau. Rien n'a changé. Réessayez quand le réseau revient.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.titre_incertain",
+    "fr": "Réponse non confirmée",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "service.incertain",
+    "fr": "Séra n'a pas confirmé. Actualisez avant de réessayer.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.a_verifier",
+    "fr": "État à vérifier",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "service.rien_confirme",
+    "fr": "Rien n'est confirmé pour l'instant.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.relire_echec",
+    "fr": "Pas de réponse de Séra. Réessayez dans un moment.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.relire_hors_reseau",
+    "fr": "Pas de réseau. Actualisez quand le réseau revient.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.incertain_start",
+    "fr": "Votre passage en ligne n'est pas confirmé.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.incertain_end",
+    "fr": "Votre passage hors ligne n'est pas confirmé.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.garde_titre",
+    "fr": "Vos colis",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "service.titre_attente",
+    "fr": "En attente d'une course",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "service.en_ligne_ok",
+    "fr": "En ligne · confirmé par Séra",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.prochaine",
+    "fr": "Votre course suivante va venir ici.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.garde_aucun",
+    "fr": "Aucun colis sous votre garde.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.garde_inconnue",
+    "fr": "Séra n'a pas pu vérifier vos colis pour l'instant.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.titre_fin",
+    "fr": "Passer hors ligne ?",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "service.en_ligne",
+    "fr": "Vous êtes en ligne.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.fin_consequence",
+    "fr": "Vous ne recevrez plus de course. Votre position ne sera plus suivie.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "service.rester",
+    "fr": "Rester en ligne",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "service.fin_attente",
+    "fr": "En attente de Séra. Vous restez en ligne jusqu'à sa réponse.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.titre_bloque",
+    "fr": "Vous restez en ligne",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "service.fin_ok",
+    "fr": "Vous êtes hors ligne. Votre position n'est plus suivie.",
+    "register": "neutral",
+    "screenClass": "status"
   },
   {
     "key": "courses.overline",
@@ -1033,25 +1207,25 @@
   },
   {
     "key": "signin.title",
-    "fr": "Votre code",
+    "fr": "Connexion",
     "register": "neutral",
     "screenClass": "label"
   },
   {
     "key": "signin.hint",
-    "fr": "Le code que Séra vous a donné.",
+    "fr": "Entrez le code remis par Séra.",
     "register": "neutral",
     "screenClass": "instruction"
   },
   {
     "key": "signin.action",
-    "fr": "Entrer",
+    "fr": "Me connecter",
     "register": "neutral",
     "screenClass": "label"
   },
   {
     "key": "signin.working",
-    "fr": "Un instant…",
+    "fr": "Séra vérifie votre code…",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -1128,16 +1302,40 @@
     "screenClass": "label"
   },
   {
-    "key": "assignment.none_title",
-    "fr": "Pas de course pour vous",
+    "key": "signin.field_label",
+    "fr": "Code d'accès coursier",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "signin.confidentiel",
+    "fr": "Gardez ce code pour vous. Ne le donnez à personne.",
     "register": "neutral",
     "screenClass": "status"
   },
   {
-    "key": "assignment.none_hint",
-    "fr": "Séra vous appelle dès qu'il y a une course.",
+    "key": "signin.revoked",
+    "fr": "Accès expiré ou révoqué.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "signin.revoked_hint",
+    "fr": "Rien ne change pour les colis que vous portez. Entrez le nouveau code de Séra, ou appelez Séra.",
     "register": "neutral",
     "screenClass": "instruction"
+  },
+  {
+    "key": "signin.reconnect",
+    "fr": "Me reconnecter",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "signin.dock",
+    "fr": "Accès coursier",
+    "register": "neutral",
+    "screenClass": "label"
   },
   {
     "key": "sos.not_wired",
@@ -1597,7 +1795,7 @@
   },
   {
     "key": "privacy.title",
-    "fr": "Avant de prendre la route",
+    "fr": "Vos données pendant le service",
     "register": "neutral",
     "screenClass": "general"
   },
@@ -1609,9 +1807,33 @@
   },
   {
     "key": "privacy.accept",
-    "fr": "J'accepte et je continue",
+    "fr": "Accepter les conditions",
     "register": "neutral",
     "screenClass": "label"
+  },
+  {
+    "key": "privacy.version",
+    "fr": "Version de la notice :",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "privacy.titre_echec",
+    "fr": "Conditions non enregistrées",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "privacy.echec",
+    "fr": "Votre accord n'est pas encore enregistré. Vous ne pouvez pas passer en ligne avant.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "privacy.echec_incertain",
+    "fr": "Séra n'a pas confirmé votre accord. Vous ne pouvez pas passer en ligne avant.",
+    "register": "neutral",
+    "screenClass": "status"
   },
   {
     "key": "course.proposee_titre",

@@ -348,7 +348,7 @@ describe('« Renvoyer au vendeur » reaches the article still with the rider', (
     const w = wire([logistics(state), custody(world)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);

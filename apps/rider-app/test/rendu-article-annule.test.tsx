@@ -165,7 +165,7 @@ describe('one article of the bag cancelled at the stall', () => {
     const w = wire([logistics(m), custody(m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     for (let i = 0; i < 4; i += 1) await s.settle();
     expect(s.shows(MOT_I), `the stall says to leave the cancelled article: ${ecran(s)}`).toBe(true);
@@ -187,7 +187,7 @@ describe('one article of the bag cancelled at the stall', () => {
     const w = wire([logistics(m), custody(m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     for (let i = 2; i >= 0; i -= 1) await s.press('Oui', i);
     await s.press('Envoyer la vérification');
@@ -221,7 +221,7 @@ describe('one article of the bag cancelled at the stall', () => {
     const w = wire([logistics(m), custody(m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     for (let i = 0; i < 2; i += 1) await s.settle();
     const compte = (): { juste: boolean; pluriel: boolean } => ({
       juste: s.texts().includes('Un colis de 1 article'),

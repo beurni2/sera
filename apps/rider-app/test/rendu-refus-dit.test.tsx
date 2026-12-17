@@ -67,7 +67,7 @@ describe('a refusal custody names says what to do next', () => {
     const w = wire([logistiqueCourse(state, ORDER), custody]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);
@@ -91,7 +91,7 @@ describe('a refusal custody names says what to do next', () => {
     const w = wire([logistiqueCourse(state, ORDER), custodyALaPorte]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);

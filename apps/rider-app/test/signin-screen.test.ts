@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { seraR4CourierLayout } from '@platform/ui-tokens/sera-r4';
 
 /**
  * SE-LIVE-4c-ii · the sign-in screen's disciplines, scanned in source — the
@@ -91,7 +92,9 @@ describe('the field is built for a credential read off paper', () => {
   });
 
   it('meets the ≥44px touch target and centres the code', () => {
-    expect(src).toMatch(/minHeight:\s*(4[4-9]|[5-9]\d|\d{3,})/);
+    // Séra R4: the field takes the pack's primary height token (56 dp).
+    expect(src).toMatch(/minHeight:\s*L\.primaryMinDp/);
+    expect(seraR4CourierLayout.primaryMinDp).toBeGreaterThanOrEqual(44);
     expect(src).toMatch(/textAlign:\s*'center'/);
   });
 });

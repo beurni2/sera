@@ -31,6 +31,7 @@ const PAIRINGS: ReadonlyArray<readonly [string, string, string]> = [
   [C.onAccent, C.accentDeep, 'pressed primary text'],
   [C.accent, C.card, 'cobalt link / selected label on a white card'],
   [C.accentDeepAlt, C.accentSoft, 'info chip text on the soft blue ground'],
+  [C.sub, C.tintCard, 'info notice text on the soft blue ground (« Vous êtes hors ligne. »)'],
   [C.ink, C.paper, 'body ink on the canvas'],
   // GARDE-LISIBLE (founder, 2026-08-14): the proof line must stay ink on the
   // card; the source law in faso-token-fidelity keeps App.tsx off onInk.

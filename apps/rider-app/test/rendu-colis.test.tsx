@@ -394,7 +394,7 @@ async function toTheDoor(state: CourseState, world: World) {
   const w = wire([logistics(state), custody(world, state.paymentMode)]);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   // One course, one bag, said on the proposal itself.
   expect(s.shows('Un colis de 2 articles'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   await s.press('Accepter la course');
@@ -703,7 +703,7 @@ describe('PICKUP-REFUS — the rider refuses the bag at the stall', () => {
     const w = wire([logistics(state), custody(world, state.paymentMode)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);
@@ -728,7 +728,7 @@ describe('PICKUP-REFUS — the rider refuses the bag at the stall', () => {
     // The founder clears the course from his console: the rider is free.
     state.closed = true;
     await s.poll();
-    expect(s.shows('Pas de course pour vous'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows("En attente d'une course"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });
 
   /** Verifier MAJOR 1 — the dead link on the second article, then a retry that is NOT the same attempt. */
@@ -738,7 +738,7 @@ describe('PICKUP-REFUS — the rider refuses the bag at the stall', () => {
     const w = wire([logistics(state), custody(world, state.paymentMode)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);

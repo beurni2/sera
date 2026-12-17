@@ -60,7 +60,7 @@ async function aLEtal(custody: Route) {
   const w = wire([logistiqueCourse(state, ORDER), custody]);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   await s.press('Accepter la course');
   await s.press('Oui', 2);
   await s.press('Oui', 1);

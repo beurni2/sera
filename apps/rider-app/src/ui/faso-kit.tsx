@@ -46,9 +46,20 @@ export function FasoHeader({
  * boundary — always present, never a third tab. With no tabs to show (signed
  * out, or a live build with no second destination yet) the left region is
  * empty and SOS keeps its place. Switching a tab never submits anything. */
-export function CourierDock({ items, sos }: { items?: readonly TabItem[] | undefined; sos: React.ReactNode }) {
+export function CourierDock({
+  items, caption, sos,
+}: {
+  items?: readonly TabItem[] | undefined;
+  /** What the left region says while there are no tabs (pack R01–R08: « Accès
+   *  coursier » before the rider may reach any destination). Never pressable. */
+  caption?: string | undefined;
+  sos: React.ReactNode;
+}) {
   return (
     <View style={styles.dock}>
+      {(items ?? []).length === 0 && caption !== undefined ? (
+        <Text style={styles.dockCaption} numberOfLines={2}>{caption}</Text>
+      ) : (
       <View style={styles.dockNav} accessibilityRole="tablist">
         {(items ?? []).map((it) => (
           <Pressable
@@ -63,6 +74,7 @@ export function CourierDock({ items, sos }: { items?: readonly TabItem[] | undef
           </Pressable>
         ))}
       </View>
+      )}
       <View style={styles.dockSafety}>{sos}</View>
     </View>
   );
@@ -104,6 +116,40 @@ export function DangerButton({ label, onPress }: { label: string; onPress: () =>
     <Pressable style={({ pressed }) => [styles.danger, pressed && styles.pressed]} onPress={onPress} accessibilityRole="button">
       <Text style={styles.dangerText}>{label}</Text>
     </Pressable>
+  );
+}
+
+/** The R4 authority notice (pack 08 § Status): the ONE line saying what Séra
+ * has actually recorded — or not — on a tinted ground, above the facts and the
+ * action. Its tone follows the record, never the hope: `ok` only for what the
+ * server confirmed, `warn` for refused, unconfirmed or unread, `info` for a
+ * plain state. Never a modal, never an alert. */
+export type NoticeTone = 'info' | 'ok' | 'warn' | 'bad';
+const NOTICE: Record<NoticeTone, { bg: string; fg: string }> = {
+  info: { bg: C.tintCard, fg: C.sub },
+  ok: { bg: C.okBg, fg: C.okFg },
+  warn: { bg: C.warnBg, fg: C.warnFg },
+  bad: { bg: C.dangerBg, fg: C.dangerFg },
+};
+export function Notice({ tone, lines, live }: { tone: NoticeTone; lines: readonly string[]; live?: boolean | undefined }) {
+  const c = NOTICE[tone];
+  return (
+    // `live` for a notice that answers what he just did, so a screen reader
+    // says it without a search; a standing state is read in order.
+    <View style={[styles.notice, { backgroundColor: c.bg }]} accessibilityLiveRegion={live === true ? 'polite' : 'none'}>
+      {lines.map((line) => <Text key={line} style={[styles.noticeText, { color: c.fg }]}>{line}</Text>)}
+    </View>
+  );
+}
+
+/** A fact card (pack R06/R09/R11/R12): a bold heading and the plain lines that
+ * back it — the access, the custody read, what is still unknown. */
+export function FactCard({ title, lines }: { title: string; lines: readonly string[] }) {
+  return (
+    <View style={styles.surface}>
+      <Text style={styles.factTitle}>{title}</Text>
+      {lines.map((line) => <Text key={line} style={styles.factLine}>{line}</Text>)}
+    </View>
   );
 }
 
@@ -707,6 +753,11 @@ const styles = StyleSheet.create({
   dockIndicatorOn: { backgroundColor: C.accent },
   dockLabel: { fontFamily: textFace(600), fontSize: 14, fontWeight: '600', color: C.sub, textAlign: 'center' },
   dockLabelOn: { fontFamily: textFace(700), fontWeight: '700', color: C.accent },
+  dockCaption: { flex: 1, alignSelf: 'center', paddingHorizontal: L.outerInsetDp, fontFamily: textFace(400), fontSize: 14, fontWeight: '400', color: C.sub },
+  notice: { borderRadius: rad('card'), paddingVertical: 14, paddingHorizontal: L.outerInsetDp, gap: 6 },
+  noticeText: { ...ty('body', 'max') },
+  factTitle: { ...ty('body', 'max'), fontFamily: textFace(700), fontWeight: '700', color: C.ink },
+  factLine: { ...ty('body', 'max'), color: C.sub },
   dockSafety: { minWidth: L.safetyRegionMinWidthDp, paddingHorizontal: 8, paddingTop: 8, borderLeftWidth: CARD_HAIR, borderLeftColor: C.hairline, alignItems: 'center', justifyContent: 'center' },
   overline: { ...ty('caps'), color: C.sub },
   centerText: { textAlign: 'center' },

@@ -50,7 +50,7 @@ async function signedIn(routes: readonly Route[]) {
   wire(routes);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   return s;
 }
 

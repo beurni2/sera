@@ -70,7 +70,7 @@ describe('the order is cancelled while its course is on his phone', () => {
     const w = wire([logistics(st, m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     expect(s.canPress('Accepter la course'), ecran(s)).toBe(true);
 
     m.annulee = true;
@@ -98,7 +98,7 @@ describe('the order is cancelled while its course is on his phone', () => {
     const w = wire([logistics(st, m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     expect(s.canPress('Accepter la course'), ecran(s)).toBe(true);
 
     m.annulee = true;
@@ -121,7 +121,7 @@ describe('the order is cancelled while its course is on his phone', () => {
     const w = wire([logistics(st, m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     expect(s.shows('Course acceptée'), ecran(s)).toBe(true);
 

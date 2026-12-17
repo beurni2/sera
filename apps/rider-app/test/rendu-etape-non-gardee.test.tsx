@@ -181,7 +181,7 @@ describe('a stage the phone could not keep', () => {
     wire([logistics(m), custody(m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
 
     disk.__refuseWrites('sera-act-memory');

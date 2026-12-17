@@ -329,7 +329,7 @@ async function aLaPorte(routes: readonly Route[], reseau?: () => void) {
   reseau?.();
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   await s.press('Accepter la course');
   await s.press('Oui', 2);
   await s.press('Oui', 1);
@@ -346,7 +346,7 @@ async function relance(s: Screen, routes: readonly Route[]) {
   const w = wire(routes);
   const s2 = await mountRider();
   await s2.type(CODE);
-  await s2.press('Entrer');
+  await s2.press('Me connecter');
   return { s: s2, w };
 }
 
@@ -653,7 +653,7 @@ describe('a door act custody refuses for want of his arrival leaves him the arri
     const envoi = couperEnvoi('/rider/delivery/evidence');
     const s0 = await mountRider();
     await s0.type(CODE);
-    await s0.press('Entrer');
+    await s0.press('Me connecter');
     await s0.press('Accepter la course');
     await s0.press('Oui', 2);
     await s0.press('Oui', 1);

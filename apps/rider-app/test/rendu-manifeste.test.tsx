@@ -101,7 +101,7 @@ async function signedIn(routes: readonly Route[]) {
   const w = wire(routes);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   return { s, w };
 }
 
@@ -138,6 +138,9 @@ describe('MANIFESTE-1 — the one current stop on the course screen', () => {
     expect(s.shows('Séra vous autorise à passer hors ligne avec ce colis.'), JSON.stringify(s.texts())).toBe(true);
     expect(s.canPress('Passer hors ligne')).toBe(true);
     await s.press('Passer hors ligne');
+    // Séra R4 (pack R60): the end is asked once, then confirmed.
+    expect(s.shows('Passer hors ligne ?'), `the end is asked once: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Passer hors ligne');
     await s.settle();
     expect(w.calls.some((c) => c.path === '/rider/shift/end' && c.method === 'POST'), 'the act never reached the door').toBe(true);
     expect(s.texts().length, 'the tree unmounted').toBeGreaterThan(0);
@@ -155,6 +158,9 @@ describe('MANIFESTE-1 — the one current stop on the course screen', () => {
     await s.press('Accepter la course');
     expect(s.canPress('Passer hors ligne')).toBe(true);
     await s.press('Passer hors ligne');
+    // Séra R4 (pack R60): the end is asked once, then confirmed.
+    expect(s.shows('Passer hors ligne ?'), `the end is asked once: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Passer hors ligne');
     await s.settle();
     expect(s.shows("Vous portez encore un colis. Finissez la course d'abord."), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows('Étape en cours : livraison chez la cliente'), 'the course must still be on screen').toBe(true);
@@ -170,6 +176,9 @@ describe('MANIFESTE-1 — the one current stop on the course screen', () => {
     const { s } = await signedIn([logistics(state)]);
     await s.press('Accepter la course');
     expect(s.canPress('Passer hors ligne')).toBe(true);
+    await s.press('Passer hors ligne');
+    // Séra R4 (pack R60): the end is asked once, then confirmed.
+    expect(s.shows('Passer hors ligne ?'), `the end is asked once: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Passer hors ligne');
     await s.settle();
     expect(s.texts().length, 'the tree unmounted').toBeGreaterThan(0);
