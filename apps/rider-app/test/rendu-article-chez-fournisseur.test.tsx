@@ -125,7 +125,7 @@ describe('an article of the bag left at its supplier', () => {
     const w = wire([logistics(m), custody(m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     expect(s.shows('Les sandales'), `the article left at its supplier is not shown: ${ecran(s)}`).toBe(false);
     await s.press('Accepter la course');
     for (let i = 2; i >= 0; i -= 1) await s.press('Oui', i);

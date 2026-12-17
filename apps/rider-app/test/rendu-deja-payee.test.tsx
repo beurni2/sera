@@ -166,7 +166,7 @@ function custody(m: Monde): Route {
 
 async function aLaPorte(s: Screen): Promise<void> {
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   await s.press('Accepter la course');
   for (let i = 2; i >= 0; i -= 1) await s.press('Oui', i);
   await s.press('Envoyer la vérification');
@@ -227,7 +227,7 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     const w = wire([lo, custody(m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     for (let i = 0; i < 4; i += 1) await s.settle();
     expect(s.shows(ARRETE), `relaunch must not land on the road home: ${ecran(s)}`).toBe(false);
     expect(s.shows(PREPARER), ecran(s)).toBe(false);
@@ -255,7 +255,7 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     wire([lo, custody(m)]);
     const second = await mountRider();
     await second.type(CODE);
-    await second.press('Entrer');
+    await second.press('Me connecter');
     for (let i = 0; i < 4; i += 1) await second.settle();
     expect(second.canPress(PREPARER), `the road home, restored: ${ecran(second)}`).toBe(true);
     m.payee = true;
@@ -270,7 +270,7 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     const w = wire([lo, custody(m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     for (let i = 0; i < 4; i += 1) await s.settle();
     expect(s.shows(ARRETE), `relaunch must not land on the road home: ${ecran(s)}`).toBe(false);
     expect(s.shows(PREPARER), ecran(s)).toBe(false);

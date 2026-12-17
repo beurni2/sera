@@ -282,7 +282,7 @@ describe('SAC-RETOUR-1 — the rider’s return screen when the bag grows after 
     const w = wire([logistics(state), custody(world)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);

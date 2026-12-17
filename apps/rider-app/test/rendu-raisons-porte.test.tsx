@@ -84,7 +84,7 @@ function custody(): Route {
 
 async function aLaPorte(s: Screen): Promise<void> {
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   await s.press('Accepter la course');
   for (let i = 2; i >= 0; i -= 1) await s.press('Oui', i);
   await s.press('Envoyer la vérification');

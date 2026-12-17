@@ -144,7 +144,7 @@ describe('the pickup check locks after five wrong checks — the stall, driven',
     const w = wire([logistiqueCourse(state, ORDER), ...lock.routes]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);
@@ -291,7 +291,7 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     const w = wire([logistiqueRetour(state), ...lock.routes]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);
@@ -357,7 +357,7 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     };
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);
@@ -385,7 +385,7 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     const w = wire([logistiqueRetour(state), ...lock.routes]);
     const s2 = await mountRider();
     await s2.type(CODE);
-    await s2.press('Entrer');
+    await s2.press('Me connecter');
     expect(s2.texts().length, 'the tree survived the relaunch').toBeGreaterThan(0);
     expect(s2.canPress('Échanger les deux codes'), `on screen: ${JSON.stringify(s2.texts())}`).toBe(true);
     await s2.press('Échanger les deux codes');
@@ -420,7 +420,7 @@ describe('the rider door\'s ceiling — the buyer\'s door, driven', () => {
     const w = wire([logistiqueCourse(state, ORDER), drop, route(acc)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);

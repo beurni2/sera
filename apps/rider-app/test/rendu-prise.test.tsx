@@ -36,7 +36,7 @@ async function signedIn(routes: readonly Route[]) {
   const w = wire(routes);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   return { s, w };
 }
 
@@ -105,6 +105,9 @@ describe('a shift does not end on a course still in hand', () => {
     expect(s.canPress('Passer hors ligne'), JSON.stringify(s.texts())).toBe(true);
 
     etat.course = true;
+    await s.press('Passer hors ligne');
+    // Séra R4 (pack R60): the end is asked once, then confirmed.
+    expect(s.shows('Passer hors ligne ?'), `the end is asked once: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Passer hors ligne');
     await s.settle();
     expect(w.calls.some((c) => c.path === '/rider/shift/end' && c.method === 'POST'), 'the act never reached the door').toBe(true);

@@ -29,12 +29,22 @@ import type { RiderSession, RiderSessionPort } from './rider-session';
  * to the document store, never logged.
  */
 
+/**
+ * Why the field is shown again. The first four answer a sign-in the rider
+ * just tried. `revoked` is set by the app, never by `submit`: a code that WAS
+ * signed in heard a 401 later (Séra replaced or withdrew it). The code is
+ * dropped from memory with it, and the screen says that nothing changed for
+ * the packages he carries — the field alone would read as « you did
+ * something wrong ».
+ */
+export type Refus = 'unreadable' | 'bad_code' | 'offline' | 'unreachable' | 'revoked';
+
 /** What the screen should show. `working` disables the button — a rider on a
  *  slow network must not be able to fire three sign-ins by tapping twice. */
 export type SignInState =
   | { readonly kind: 'idle' }
   | { readonly kind: 'working' }
-  | { readonly kind: 'refused'; readonly why: 'unreadable' | 'bad_code' | 'offline' | 'unreachable' }
+  | { readonly kind: 'refused'; readonly why: Refus }
   | { readonly kind: 'signed_in'; readonly session: RiderSession; readonly code: string };
 
 export const IDLE: SignInState = { kind: 'idle' };
@@ -62,7 +72,7 @@ export async function submit(port: RiderSessionPort, typed: string): Promise<Sig
 
 /** The catalog keys for a refusal — headline + what to do next. Kept here so
  *  the mapping is pinned by a test rather than living inline in the screen. */
-export function refusalKeys(why: 'unreadable' | 'bad_code' | 'offline' | 'unreachable'): {
+export function refusalKeys(why: Refus): {
   readonly title: string;
   readonly hint: string;
 } {
@@ -75,5 +85,7 @@ export function refusalKeys(why: 'unreadable' | 'bad_code' | 'offline' | 'unreac
       return { title: 'signin.offline', hint: 'signin.offline_hint' };
     case 'unreachable':
       return { title: 'signin.unreachable', hint: 'signin.unreachable_hint' };
+    case 'revoked':
+      return { title: 'signin.revoked', hint: 'signin.revoked_hint' };
   }
 }

@@ -392,7 +392,7 @@ async function relance(s: Awaited<ReturnType<typeof mountRider>>, routes: readon
   const w = wire(routes);
   const s2 = await mountRider();
   await s2.type(CODE);
-  await s2.press('Entrer');
+  await s2.press('Me connecter');
   return { s: s2, w };
 }
 
@@ -413,7 +413,7 @@ async function jusquAuReport(seul: boolean) {
   const w = wire(routes);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   await s.press('Accepter la course');
   await s.press('Oui', 2);
   await s.press('Oui', 1);
@@ -476,7 +476,7 @@ async function jusquALAttente(reseau?: () => void) {
   reseau?.();
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   await s.press('Accepter la course');
   await s.press('Oui', 2);
   await s.press('Oui', 1);
@@ -687,7 +687,7 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     const w = wire([logistics(state), custody(world)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);
@@ -735,7 +735,7 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     const w = wire([logistics(state), custody(world)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Oui', 2);
     await s.press('Oui', 1);

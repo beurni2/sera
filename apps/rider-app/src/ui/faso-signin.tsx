@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { StyleSheet, Text, TextInput, View } from 'react-native';
-import { C, GEO, rad, ty } from './faso';
+import { C, GEO, L, rad, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
-import { Body, Card, PrimaryButton, ScreenTitle } from './faso-kit';
+import { Body, Notice, PrimaryButton, ScreenTitle } from './faso-kit';
 import { normalizeRiderCode } from '../net/rider-code';
 
 /**
@@ -38,6 +38,10 @@ export function FasoSignIn({
   readonly strings: {
     readonly title: string;
     readonly hint: string;
+    /** The field's own persistent label (pack R01: « Code d'accès coursier »). */
+    readonly label: string;
+    /** The confidentiality line under the field. */
+    readonly confidentiel: string;
     readonly action: string;
     readonly working: string;
     readonly placeholder: string;
@@ -55,9 +59,12 @@ export function FasoSignIn({
   return (
     <View style={styles.wrap}>
       <ScreenTitle>{strings.title}</ScreenTitle>
-      <Body>{strings.hint}</Body>
+      <Body style={styles.hint}>{strings.hint}</Body>
 
-      <Card>
+      {/* R4 (pack R01): a persistent label above an outlined field — the
+          placeholder is never the only name the field has. */}
+      <View style={styles.fieldBlock}>
+        <Text style={styles.label}>{strings.label}</Text>
         <TextInput
           style={styles.field}
           /**
@@ -96,11 +103,11 @@ export function FasoSignIn({
           spellCheck={false}
           autoComplete="off"
           editable={!working}
-          accessibilityLabel={strings.title}
+          accessibilityLabel={strings.label}
           returnKeyType="go"
           onSubmitEditing={() => onSubmit(typed)}
         />
-      </Card>
+      </View>
 
       {/* CONFIRMATION, NOT CORRECTION. Once what was typed reads as a code, the
           canonical form is shown BELOW the field so the rider can compare it
@@ -111,13 +118,15 @@ export function FasoSignIn({
       ) : null}
 
       {/* The refusal sits directly under the field, where the eye already is —
-          never a modal, never an alert. Honest states are designed states. */}
-      {refusal !== undefined && !working ? (
-        <View style={styles.refusal} accessibilityLiveRegion="polite">
-          <Text style={styles.refusalTitle}>{refusal.title}</Text>
-          <Text style={styles.refusalHint}>{refusal.hint}</Text>
-        </View>
-      ) : null}
+          never a modal, never an alert. Honest states are designed states.
+          While Séra is asked, the pending line takes its place (pack R04). */}
+      {working ? (
+        <Notice tone="info" live lines={[strings.working]} />
+      ) : refusal !== undefined ? (
+        <Notice tone="warn" live lines={[refusal.title, refusal.hint]} />
+      ) : (
+        <Notice tone="info" lines={[strings.confidentiel]} />
+      )}
 
       <PrimaryButton
         label={working ? strings.working : strings.action}
@@ -132,6 +141,9 @@ export function FasoSignIn({
 
 const styles = StyleSheet.create({
   wrap: { gap: GEO.paddingPx, paddingHorizontal: GEO.paddingPx },
+  hint: { color: C.sub },
+  fieldBlock: { gap: 8 },
+  label: { ...ty('body', 'max'), fontFamily: textFace(700), fontWeight: '700', color: C.ink },
   field: {
     // THE HOUSE TREATMENT FOR A CODE, matched to `sealCode` rather than
     // invented: display face at 800, tabular numerals, .1em tracking. This
@@ -144,15 +156,15 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
     color: C.ink,
     paddingVertical: 12,
+    paddingHorizontal: 12,
     textAlign: 'center',
     // ≥44px touch target by construction — the field is the tap target.
-    minHeight: 56,
-  },
-  refusal: {
-    gap: 4,
-    padding: 12,
+    minHeight: L.primaryMinDp,
+    // An essential boundary: the control border, never the pale decorative one.
+    borderWidth: 1.5,
+    borderColor: C.hairlineInput,
     borderRadius: rad('card'),
-    backgroundColor: C.paper,
+    backgroundColor: C.card,
   },
   confirmed: {
     ...ty('body'),
@@ -161,6 +173,4 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     letterSpacing: 1,
   },
-  refusalTitle: { ...ty('body'), fontFamily: textFace(700), color: C.ink },
-  refusalHint: { ...ty('body', 'min'), fontFamily: textFace(400), color: C.sub },
 });

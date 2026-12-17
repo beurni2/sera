@@ -173,7 +173,7 @@ describe('the same order, given again after « Le coursier ne revient pas »', (
     const w = wire([logistics(m), custody(m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
 
     // He checks; the seal never reaches custody; he leaves.
@@ -210,7 +210,7 @@ describe('the same order, given again after « Le coursier ne revient pas »', (
     wire([logistics(m), custody(m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     m.horsReseau = true;
     await verifier(s);
     expect(m.verifiee).toBe(true);
@@ -223,7 +223,7 @@ describe('the same order, given again after « Le coursier ne revient pas »', (
     const w2 = wire([logistics(m), custody(m)]);
     const s2 = await mountRider();
     await s2.type(CODE);
-    await s2.press('Entrer');
+    await s2.press('Me connecter');
     expect(s2.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
     expect(sceaux(w2.calls, 0), `no seal is sent by itself: ${ecran(s2)}`).toBe(0);
     expect(s2.shows('Vérifier le colis'), ecran(s2)).toBe(true);
@@ -238,7 +238,7 @@ describe('the same order, given again after « Le coursier ne revient pas »', (
     const w = wire([logistics(m), custody(m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     m.horsReseau = true;
     await verifier(s);
     expect(m.verifiee).toBe(true);
@@ -262,7 +262,7 @@ describe('the same order, given again after « Le coursier ne revient pas »', (
     wire([logistics(m), custody(m)]);
     const s = await mountRider();
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     m.horsReseau = true;
     await verifier(s);
     expect(m.verifiee).toBe(true);
@@ -272,7 +272,7 @@ describe('the same order, given again after « Le coursier ne revient pas »', (
     const w2 = wire([logistics(m), custody(m)]);
     const s2 = await mountRider();
     await s2.type(CODE);
-    await s2.press('Entrer');
+    await s2.press('Me connecter');
     expect(s2.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
     expect(w2.calls.some((c) => c.path === '/rider/verification'), 'the spent code is never sent again').toBe(false);
     expect(m.gardien, `the remembered check seals: ${ecran(s2)}`).toBe(`courier:${RIDER}`);

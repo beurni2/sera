@@ -67,7 +67,7 @@ const FERMEE = 'Séra a fermé cette course.';
 const REPRISE = 'Séra a repris cette course.';
 const AIDE = 'Si vous avez encore le colis, gardez-le et appelez Séra.';
 const FIN_AUTORISEE = 'Séra vous autorise à passer hors ligne avec ce colis.';
-const AUCUNE = 'Pas de course pour vous';
+const AUCUNE = "En attente d'une course";
 
 type Answer = { status: number; json: Record<string, unknown> };
 
@@ -226,7 +226,7 @@ async function ouvrir(m: Monde) {
   const w = wire([logistics(m), custody(m)]);
   const s = await mountRider();
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
   expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
   return { s, w };
 }
@@ -273,6 +273,9 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     expect(s.shows(FIN_AUTORISEE), ecran(s)).toBe(true);
     expect(s.canPress('Passer hors ligne'), ecran(s)).toBe(true);
     await s.press('Passer hors ligne');
+    // Séra R4 (pack R60): the end is asked once, then confirmed.
+    expect(s.shows('Passer hors ligne ?'), `the end is asked once: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Passer hors ligne');
     expect(finDeService(w), 'the act reached the door').toBe(1);
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(s.canPress('Passer en ligne'), `off line, with the way back: ${ecran(s)}`).toBe(true);
@@ -302,6 +305,9 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     expect(s.shows(FERMEE), 'the card closed').toBe(false);
     expect(s.shows(AUCUNE), ecran(s)).toBe(true);
     expect(s.canPress('Passer hors ligne'), 'nothing in his hands: the day can end').toBe(true);
+    await s.press('Passer hors ligne');
+    // Séra R4 (pack R60): the end is asked once, then confirmed.
+    expect(s.shows('Passer hors ligne ?'), `the end is asked once: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Passer hors ligne');
     expect(finDeService(w)).toBe(1);
     expect(s.canPress('Passer en ligne'), ecran(s)).toBe(true);
@@ -350,6 +356,9 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     expect(s.shows(FERMEE) || s.shows(REPRISE) || s.shows(GARDE), `no card after his own delivery: ${ecran(s)}`).toBe(false);
     expect(s.canPress('Passer hors ligne')).toBe(true);
     await s.press('Passer hors ligne');
+    // Séra R4 (pack R60): the end is asked once, then confirmed.
+    expect(s.shows('Passer hors ligne ?'), `the end is asked once: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Passer hors ligne');
     expect(finDeService(w)).toBe(1);
     s.unmount();
   });
@@ -368,7 +377,7 @@ describe('the card outlives a kill: the phone remembers the course it last carri
     const w = wire([logistics(m), custody(m)]);
     const s2 = await mountRider();
     await s2.type(code);
-    await s2.press('Entrer');
+    await s2.press('Me connecter');
     return { s: s2, w };
   }
 

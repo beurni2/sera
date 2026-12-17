@@ -68,8 +68,8 @@ import { SosButton, SosSheet, type SosState } from './src/ui/faso-sos';
 import { FasoSignIn } from './src/ui/faso-signin';
 import { IDLE, refusalKeys, submit as submitSignIn, type SignInState } from './src/net/signin-model';
 import { isWired, resolveRiderSession } from './src/net/resolveRiderSession';
-import { assignmentStateKey, etapeKey, fenetreLisible, landmarkLines, onShiftFromSession, pinItineraire } from './src/net/rider-session';
-import { refusServiceKey, resolveShiftActs } from './src/net/shift-acts';
+import { assignmentStateKey, etapeKey, fenetreLisible, landmarkLines, numeroNotice, onShiftFromSession, pinItineraire } from './src/net/rider-session';
+import { refusServiceKey, resolveShiftActs, type RefusService } from './src/net/shift-acts';
 
 /** How often a signed-in wired build re-asks `/rider/moi`. The ack window is
  *  five minutes (logistics `ACK_DEADLINE_MS`) — 20 s keeps a confided course
@@ -206,6 +206,8 @@ import {
   DangerButton as FasoDangerButton,
   GhostButton as FasoGhostButton,
   PendingNotice as FasoPendingNotice,
+  Notice as FasoNotice,
+  FactCard as FasoFactCard,
   OfflineBanner as FasoOfflineBanner,
   InspectionChrono as FasoInspectionChrono,
   RelaisRow as FasoRelaisRow,
@@ -500,7 +502,11 @@ export default function App() {
    * difference photo, and he takes it again under the new code.
    */
   const codeMort = useCallback((code: string) => {
-    setSignInState((prev) => (prev.kind === 'signed_in' && prev.code === code ? { kind: 'refused', why: 'bad_code' } : prev));
+    // Séra R4 (pack R67): a code that WAS signed in and is now refused reads
+    // « accès expiré ou révoqué », with the truth that nothing changed for the
+    // packages he carries — not the « this code does not work » of a code he
+    // just typed wrong.
+    setSignInState((prev) => (prev.kind === 'signed_in' && prev.code === code ? { kind: 'refused', why: 'revoked' } : prev));
   }, []);
   const custodyActs = useMemo((): CustodyActsPort => {
     const port = resolveCustodyActs(net);
@@ -2504,6 +2510,48 @@ export default function App() {
   const [serviceBusy, setServiceBusy] = useState(false);
   const [serviceAvis, setServiceAvis] = useState<string | null>(null);
   /**
+   * Séra R4 (pack R10–R11, R60–R62) — what the service acts left to say,
+   * each the server's word or its silence, never a hope:
+   *  · `serviceIncertain`: a start or end that got NO readable answer. Séra
+   *    may have done it or not, so the act is not offered again until the
+   *    session is read (« Actualiser », or the clock's own read).
+   *  · `finDemandee`: « Passer hors ligne » was tapped; the confirmation with
+   *    the custody read stands until he confirms or stays.
+   *  · `finBloquee`: Séra refused the end, by this name; he is still on line.
+   *    Its custody word is fresher than the manifest the screen last read,
+   *    so it decides what the screen says about his packages.
+   *  · `serviceTermine`: the end the registry confirmed, said once on the
+   *    off-line screen.
+   *  · `privacyEchec`: the acceptance of the notice was not recorded.
+   */
+  const [serviceIncertain, setServiceIncertain] = useState<'start' | 'end' | null>(null);
+  const [finDemandee, setFinDemandee] = useState(false);
+  const [finBloquee, setFinBloquee] = useState<RefusService | null>(null);
+  /** Reads are numbered: a read sent before an act with no answer cannot
+   *  settle it (it may have left before the act reached Séra). */
+  const lectureSeq = useRef(0);
+  const incertainDepuis = useRef(0);
+  const [serviceTermine, setServiceTermine] = useState(false);
+  const [privacyEchec, setPrivacyEchec] = useState<'offline' | 'unreachable' | null>(null);
+  const [relecture, setRelecture] = useState(false);
+  // A new code, or none, is a new session: nothing an act said under the old
+  // one may greet it (a confirmation, a refusal, an unconfirmed answer).
+  useEffect(() => {
+    setServiceAvis(null);
+    setServiceIncertain(null);
+    setFinDemandee(false);
+    setFinBloquee(null);
+    setServiceTermine(false);
+    setPrivacyEchec(null);
+  }, [riderCode]);
+  // A course offered while he was asked « Passer hors ligne ? » is answered
+  // first, and the question is dropped: it is asked again, if ever, from a
+  // screen that shows what he holds then.
+  const propositionId = liveAssignment !== null && liveAssignment.status !== 'acknowledged' ? liveAssignment.assignmentId : null;
+  useEffect(() => {
+    if (propositionId !== null) setFinDemandee(false);
+  }, [propositionId]);
+  /**
    * « Cette course est repartie dans la file » answers a refused « Accepter »
    * before his session is read again. Once that read shows the taken-back
    * card, the card's line is the true one on every road — a cancel sends
@@ -2529,18 +2577,44 @@ export default function App() {
   useEffect(() => {
     if (carteReprise && serviceAvis === 'course.repartie') setServiceAvis(null);
   }, [carteReprise, serviceAvis]);
-  const refreshSession = useCallback(() => {
-    if (riderCode === null) return;
-    void submitSignIn(sessionPort, riderCode).then((next) => {
+  const refreshSession = useCallback((): Promise<'lu' | 'hors_reseau' | 'echec' | 'mort'> => {
+    if (riderCode === null) return Promise.resolve('echec');
+    lectureSeq.current += 1;
+    const numero = lectureSeq.current;
+    return submitSignIn(sessionPort, riderCode).then((next) => {
       // Only a full session replaces the session — offline or Séra down must
       // not sign the rider out mid-repair; the act's own sentence stands.
       // A read that lands after the code changed — refused, or a new one typed
       // — speaks for a code that is no longer his: it changes nothing.
-      if (next.kind === 'signed_in') setSignInState((prev) => (prev.kind === 'signed_in' && prev.code === riderCode ? next : prev));
+      if (next.kind === 'signed_in') {
+        setSignInState((prev) => (prev.kind === 'signed_in' && prev.code === riderCode ? next : prev));
+        // The server's word is in: an act with no answer is now told by the
+        // session itself — if this read left after the act did.
+        if (numero > incertainDepuis.current) setServiceIncertain(null);
+        return 'lu';
+      }
       // …but a 401 is final for this code (see `codeMort`): back to the field.
-      else if (next.kind === 'refused' && next.why === 'bad_code') codeMort(riderCode);
-    }, () => void 0);
+      if (next.kind === 'refused' && next.why === 'bad_code') {
+        codeMort(riderCode);
+        return 'mort';
+      }
+      return next.kind === 'refused' && next.why === 'offline' ? 'hors_reseau' : 'echec';
+    }, () => 'echec' as const);
   }, [sessionPort, riderCode, codeMort]);
+  /** « Actualiser » (pack R06, R11, R12, R61): the session read again, on his
+   *  tap, with the wait said and the failure named — never an act resent. */
+  const relire = useCallback(() => {
+    if (riderCode === null || relecture) return;
+    setRelecture(true);
+    setServiceAvis(null);
+    void refreshSession().then((r) => {
+      setRelecture(false);
+      // He asked for the truth and got it: a refused end gives way to it.
+      if (r === 'lu') setFinBloquee(null);
+      else if (r === 'hors_reseau') setServiceAvis('service.relire_hors_reseau');
+      else if (r === 'echec') setServiceAvis('service.relire_echec');
+    });
+  }, [riderCode, relecture, refreshSession]);
   /**
    * ⚠ FOUNDER REPORT (2026-08-09): « I sent the coursier but nothing shows on
    * the sera app. » The session was fetched ONCE, at sign-in, and never again
@@ -2551,13 +2625,14 @@ export default function App() {
    */
   useEffect(() => {
     if (!WIRED || riderCode === null) return;
-    const timer = setInterval(refreshSession, MOI_POLL_MS);
+    const timer = setInterval(() => void refreshSession(), MOI_POLL_MS);
     return () => clearInterval(timer);
   }, [WIRED, riderCode, refreshSession]);
   const accepterPrivacy = useCallback(() => {
     if (riderCode === null || serviceBusy) return;
     setServiceBusy(true);
     setServiceAvis(null);
+    setPrivacyEchec(null);
     void shiftActs.ackPrivacy(riderCode).then((r) => {
       setServiceBusy(false);
       if (r.ok) {
@@ -2568,14 +2643,21 @@ export default function App() {
         );
         return;
       }
-      setServiceAvis(r.reason === 'offline' ? 'signin.offline' : 'service.act_failed');
+      // A 401 is the code's death, never « no answer » (pack R67).
+      if (r.reason === 'unauthorized') codeMort(riderCode);
+      else setPrivacyEchec(r.reason);
     });
-  }, [shiftActs, riderCode, serviceBusy]);
+  }, [shiftActs, riderCode, serviceBusy, codeMort]);
   const acteService = useCallback(
     (quel: 'start' | 'end') => {
       if (riderCode === null || serviceBusy) return;
       setServiceBusy(true);
       setServiceAvis(null);
+      setServiceIncertain(null);
+      setFinBloquee(null);
+      setServiceTermine(false);
+      // Any read already on its way left before this act.
+      incertainDepuis.current = lectureSeq.current;
       const act = quel === 'start' ? shiftActs.startShift(riderCode) : shiftActs.endShift(riderCode);
       void act.then((r) => {
         setServiceBusy(false);
@@ -2583,19 +2665,39 @@ export default function App() {
           setSignInState((prev) =>
             prev.kind === 'signed_in' ? { ...prev, session: { ...prev.session, shift: r.shift } } : prev,
           );
+          setFinDemandee(false);
+          if (quel === 'end') setServiceTermine(true);
           return;
         }
         if (r.reason === 'refused') {
           setServiceAvis(refusServiceKey(r.refus));
-          // « The screen was stale » — fetch the true state; the sentence
-          // above explains the jump.
-          if (r.refus === 'already_on_shift' || r.refus === 'not_on_shift') refreshSession();
+          setFinDemandee(false);
+          // An end refused by name leaves him on line (pack R61); a stale
+          // screen is not a block — the read below tells the truth.
+          if (quel === 'end' && r.refus !== 'not_on_shift') setFinBloquee(r.refus);
+          // Every refusal means the screen's facts were behind Séra's: read
+          // them again (the sentence above explains any jump).
+          void refreshSession();
           return;
         }
-        setServiceAvis(r.reason === 'offline' ? 'signin.offline' : 'service.act_failed');
+        // A 401 is the code's death, never « no answer » (pack R67).
+        if (r.reason === 'unauthorized') {
+          codeMort(riderCode);
+          return;
+        }
+        // Offline: nothing left the phone, so nothing changed — said, and the
+        // same act may go again from the same screen.
+        if (r.reason === 'offline') {
+          setServiceAvis('service.hors_reseau');
+          return;
+        }
+        // No readable answer: Séra may have done it. Never resent by itself,
+        // never offered again before the session is read (pack R11).
+        setFinDemandee(false);
+        setServiceIncertain(quel);
       });
     },
-    [shiftActs, riderCode, serviceBusy, refreshSession],
+    [shiftActs, riderCode, serviceBusy, refreshSession, codeMort],
   );
   /**
    * SERA-FLOW — the ACCEPT (founder 2026-08-09: « it will tap and accept it »).
@@ -2612,18 +2714,23 @@ export default function App() {
       void shiftActs.accepterCourse(riderCode, assignmentId).then((r) => {
         setServiceBusy(false);
         if (r.ok) {
-          refreshSession();
+          void refreshSession();
           return;
         }
         if (r.reason === 'refused') {
           setServiceAvis('course.repartie');
-          refreshSession();
+          void refreshSession();
+          return;
+        }
+        // A 401 is the code's death, never « no answer » (pack R67).
+        if (r.reason === 'unauthorized') {
+          codeMort(riderCode);
           return;
         }
         setServiceAvis(r.reason === 'offline' ? 'signin.offline' : 'service.act_failed');
       });
     },
-    [shiftActs, riderCode, serviceBusy, refreshSession],
+    [shiftActs, riderCode, serviceBusy, refreshSession, codeMort],
   );
   const screen = stack[stack.length - 1] ?? START;
   const active = world.courses.find((c) => c.id === activeId) ?? null;
@@ -3021,8 +3128,61 @@ export default function App() {
   const wiredOnShift = WIRED
     ? onShiftFromSession(signInState.kind === 'signed_in' ? signInState.session.shift : null)
     : shift === 'on';
+  /**
+   * Séra R4 phase 2 — WHICH access or service state the signed-in rider is in
+   * (pack R06–R12, R60–R62), read from the session and the acts' own answers,
+   * in the ladder's order. `null` is a course on screen (its own arms below).
+   */
+  const ecranService: 'certif' | 'notice' | 'incertain' | 'fin' | 'hors' | 'bloque' | 'attente' | null =
+    liveSession === null
+      ? null
+      : !liveSession.certified
+        ? 'certif'
+        : !liveSession.privacyAckOk
+          ? 'notice'
+          : serviceIncertain !== null
+            ? 'incertain'
+            // A course offered meanwhile is answered first: its deadline runs.
+            : finDemandee && wiredOnShift === true && (liveAssignment === null || liveAssignment.status === 'acknowledged')
+              ? 'fin'
+              : wiredOnShift === false
+                ? 'hors'
+                : liveAssignment !== null || wiredOnShift !== true
+                  ? null
+                  : finBloquee !== null
+                    ? 'bloque'
+                    : 'attente';
+  const titreService: Record<NonNullable<typeof ecranService>, string> = {
+    certif: 'service.titre_certif',
+    notice: privacyEchec !== null ? 'privacy.titre_echec' : 'privacy.title',
+    incertain: 'service.titre_incertain',
+    fin: 'service.titre_fin',
+    hors: 'service.titre_hors',
+    bloque: 'service.titre_bloque',
+    attente: 'service.titre_attente',
+  };
+  /** The custody read in the rider's words (pack R12/R60/R61): a package the
+   *  ledger places with him, none, or a read Séra could not make — never
+   *  « aucun colis » for a read that failed. */
+  const gardeInconnue = liveSession?.manifest.custodyInconnue === true;
+  const lignesGarde: readonly string[] =
+    colisGardes > 0
+      ? [t('service.colis_garde'), t('service.colis_garde_aide'), ...(gardeInconnue ? [t('service.garde_inconnue')] : [])]
+      : [t(gardeInconnue ? 'service.garde_inconnue' : 'service.garde_aucun')];
+  /** R61 — Séra's refusal is its freshest custody word: a package it says he
+   *  holds, or a read it could not make. Never « aucun colis » under it. */
+  const lignesBloque: readonly string[] =
+    finBloquee === 'custody_would_be_orphaned'
+      ? [t('service.colis_garde'), t('service.colis_garde_aide')]
+      : finBloquee === 'custody_unverifiable'
+        ? [t('service.garde_inconnue')]
+        : lignesGarde;
+  // Séra R4: on a wired build the chip says only what the server said about
+  // the shift — « En ligne », « Hors ligne », or nothing at all (signed out,
+  // or a shift it did not name). « Nouvelle course » above the sign-in field
+  // claimed a course nobody had offered.
   const headerChip = WIRED
-    ? (wiredOnShift === true ? t('shift.on') : t('assignment.title'))
+    ? (wiredOnShift === true ? t('shift.on') : wiredOnShift === false ? t('shift.off') : null)
     : screen === 'service'
       ? (shift === 'on' ? t('shift.on') : t('shift.off'))
       : t('assignment.title');
@@ -3140,7 +3300,7 @@ export default function App() {
         }
         backLabel={`‹ ${t('nav.retour')}`}
         onBack={stack.length > 1 ? back : undefined}
-        right={<FasoStatusChip tone={wiredOnShift === true ? 'ok' : 'muted'} label={headerChip} />}
+        right={headerChip === null ? undefined : <FasoStatusChip tone={wiredOnShift === true ? 'ok' : 'muted'} label={headerChip} />}
       />
       {offline && (
         <FasoOfflineBanner
@@ -3202,7 +3362,16 @@ export default function App() {
                 strings={{
                   title: t('signin.title'),
                   hint: t('signin.hint'),
-                  action: t('signin.action'),
+                  label: t('signin.field_label'),
+                  confidentiel: t('signin.confidentiel'),
+                  // Pack R01/R02/R03/R67: the action says what the tap does now.
+                  action: t(
+                    signInState.kind !== 'refused'
+                      ? 'signin.action'
+                      : signInState.why === 'revoked'
+                        ? 'signin.reconnect'
+                        : 'retry.retry_action',
+                  ),
                   working: t('signin.working'),
                   placeholder: t('signin.placeholder'),
                 }}
@@ -3240,7 +3409,7 @@ export default function App() {
              * instead of offering a button that would record nothing.
              */
             <FpIn style={styles.stackGap}>
-              <FasoScreenTitle>{t('signin.greeting')}</FasoScreenTitle>
+              <FasoScreenTitle>{t(ecranService === null ? 'signin.greeting' : titreService[ecranService])}</FasoScreenTitle>
               {/**
                 * ═══ COURSIER-EN-SERVICE (founder report 2026-08-08) ═══
                 *
@@ -3254,40 +3423,118 @@ export default function App() {
                 * rung at a time, one primary action per screen; every state
                 * shown is the SERVER'S answer, never a tap's echo.
                 */}
-              {serviceAvis !== null ? (
-                <FasoCard>
-                  <FasoBody>{t(serviceAvis)}</FasoBody>
-                </FasoCard>
-              ) : null}
-              {liveAssignment !== null ? carteQuittee : null}
-              {liveSession !== null && !liveSession.certified ? (
-                /* Only Séra can certify — honest, with the person to ask. */
-                <FasoCard>
-                  <FasoBody>{t('service.non_certifie')}</FasoBody>
-                </FasoCard>
-              ) : liveSession !== null && !liveSession.privacyAckOk ? (
+              {serviceAvis !== null ? <FasoNotice tone="warn" live lines={[t(serviceAvis)]} /> : null}
+              {liveAssignment !== null && ecranService === null ? carteQuittee : null}
+              {ecranService === 'certif' ? (
+                /* R06 — only Séra can certify: the prerequisite named, the
+                   person to ask, and a read of the session on his tap. */
                 <>
-                  <FasoPosterTitle>{t('privacy.title')}</FasoPosterTitle>
+                  <FasoNotice tone="warn" lines={[t('service.certif_requise')]} />
+                  <FasoFactCard title={t('service.indisponible')} lines={[t('service.non_certifie')]} />
+                  <FasoPrimaryButton
+                    label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                    disabled={relecture}
+                    onPress={relire}
+                  />
+                </>
+              ) : ecranService === 'notice' ? (
+                /* R07 — the notice in full, with its version; R08 — an
+                   acceptance Séra did not record keeps service shut. */
+                <>
+                  {privacyEchec !== null ? (
+                    // Offline: it never left the phone. No answer: Séra may
+                    // have it — said as unconfirmed, and asking again is safe.
+                    <FasoNotice
+                      tone="warn"
+                      live
+                      lines={privacyEchec === 'offline' ? [t('privacy.echec'), t('signin.offline')] : [t('privacy.echec_incertain')]}
+                    />
+                  ) : (
+                    <FasoNotice tone="info" lines={[t('service.location_note')]} />
+                  )}
                   <FasoCard>
                     <FasoBody>{t('privacy.body')}</FasoBody>
+                    {liveSession !== null && numeroNotice(liveSession.noticeVersion) !== null ? (
+                      <FasoBody style={styles.noticeVersion}>{`${t('privacy.version')} ${numeroNotice(liveSession.noticeVersion)}`}</FasoBody>
+                    ) : null}
                   </FasoCard>
                   <FasoPrimaryButton
-                    label={t(serviceBusy ? 'acts.sending' : 'privacy.accept')}
+                    label={t(serviceBusy ? 'acts.sending' : privacyEchec !== null ? 'retry.retry_action' : 'privacy.accept')}
                     disabled={serviceBusy}
                     onPress={accepterPrivacy}
                   />
                 </>
-              ) : liveSession !== null && onShiftFromSession(liveSession.shift) === false ? (
+              ) : ecranService === 'incertain' ? (
+                /* R11 — no readable answer: nothing is claimed, nothing is
+                   resent; the one way on is to read the session. */
                 <>
-                  <FasoPosterTitle>{t('service.off_title')}</FasoPosterTitle>
-                  <FasoBody>{t('service.off_body')}</FasoBody>
+                  <FasoNotice tone="warn" live lines={[t('service.incertain')]} />
+                  <FasoFactCard
+                    title={t('service.a_verifier')}
+                    lines={[t(serviceIncertain === 'end' ? 'service.incertain_end' : 'service.incertain_start'), t('service.rien_confirme')]}
+                  />
+                  <FasoPrimaryButton
+                    label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                    disabled={relecture}
+                    onPress={relire}
+                  />
+                </>
+              ) : ecranService === 'fin' ? (
+                /* R60 — the end asked once, with what he holds and what it
+                   changes; staying is one tap. */
+                <>
+                  <FasoNotice tone="info" lines={[t('service.en_ligne')]} />
+                  <FasoFactCard title={t('service.garde_titre')} lines={lignesGarde} />
+                  {finDeServiceAutorisee && colisGardes > 0 ? (
+                    <FasoCard>
+                      <FasoBody>{t('manifeste.fin_autorisee')}</FasoBody>
+                    </FasoCard>
+                  ) : null}
+                  <FasoBody>{t('service.fin_consequence')}</FasoBody>
+                  {serviceBusy ? <FasoPendingNotice lines={[t('service.fin_attente')]} /> : null}
+                  <FasoPrimaryButton
+                    label={t(serviceBusy ? 'acts.sending' : 'shift.end_action')}
+                    disabled={serviceBusy}
+                    onPress={() => acteService('end')}
+                  />
+                  {serviceBusy ? null : <FasoSecondaryButton label={t('service.rester')} onPress={() => setFinDemandee(false)} />}
+                </>
+              ) : ecranService === 'hors' ? (
+                /* R09 (R10 while Séra is asked, R62 once it confirmed the end). */
+                <>
+                  <FasoNotice
+                    tone={serviceTermine ? 'ok' : 'info'}
+                    live={serviceTermine}
+                    lines={[t(serviceTermine ? 'service.fin_ok' : 'service.off_title')]}
+                  />
+                  <FasoFactCard
+                    title={t('service.acces_ok')}
+                    lines={[...(liveSession !== null && liveSession.displayName !== '' ? [liveSession.displayName] : []), t('service.certifie_par')]}
+                  />
+                  {/* An end Séra allowed with a package in hand: the package is
+                      still his, said here too (pack R62). */}
+                  {colisGardes > 0 ? <FasoFactCard title={t('service.colis_garde')} lines={[t('service.colis_garde_aide')]} /> : null}
                   <FasoCard>
                     <FasoBody>{t('service.location_note')}</FasoBody>
                   </FasoCard>
+                  {/* Only a start waits here: an end still in flight when a
+                      read already said « hors ligne » keeps its own silence. */}
+                  {serviceBusy && !finDemandee ? <FasoPendingNotice lines={[t('service.demarrage_attente')]} /> : null}
                   <FasoPrimaryButton
                     label={t(serviceBusy ? 'acts.sending' : 'shift.start_action')}
                     disabled={serviceBusy}
                     onPress={() => acteService('start')}
+                  />
+                </>
+              ) : ecranService === 'bloque' ? (
+                /* R61 — Séra refused the end (its sentence is above): he is
+                   still on line, still holding what the ledger says. */
+                <>
+                  <FasoFactCard title={t('service.garde_titre')} lines={lignesBloque} />
+                  <FasoPrimaryButton
+                    label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                    disabled={relecture}
+                    onPress={relire}
                   />
                 </>
               ) : liveAssignment !== null && liveAssignment.status !== 'acknowledged' ? (
@@ -3391,10 +3638,7 @@ export default function App() {
                       <FasoCard>
                         <FasoBody>{t('manifeste.fin_autorisee')}</FasoBody>
                       </FasoCard>
-                      <FasoSecondaryButton
-                        label={t(serviceBusy ? 'acts.sending' : 'shift.end_action')}
-                        onPress={() => acteService('end')}
-                      />
+                      <FasoSecondaryButton label={t('shift.end_action')} onPress={() => setFinDemandee(true)} />
                     </>
                   ) : null}
                   {/* REPROGRAMMATION-1 — the 2e passage the founder fixed: said
@@ -4210,9 +4454,12 @@ export default function App() {
                   )}
                 </>
               ) : (
+                /* R12 — on line, waiting: the server's « en ligne », the
+                   custody read as Séra gave it, « Actualiser » first and the
+                   end of the day as the deliberate outlined alternative. */
                 <>
                   {onShiftFromSession(liveSession?.shift ?? null) === true ? (
-                    <FasoStatusChip tone="ok" label={t('shift.on')} />
+                    <FasoNotice tone="ok" lines={[t('service.en_ligne_ok')]} />
                   ) : null}
                   {/* A package custody still places with him outlives its
                       course (SE3.1: a cancelled task can't leave custody
@@ -4225,15 +4472,18 @@ export default function App() {
                   ) : (
                     carteQuittee
                   )}
-                  {/* Honest empty state — encouraging, truthful, never a fake count. */}
-                  <FasoEmptyState
-                    Icon={IconColis}
-                    title={t('assignment.none_title')}
-                    hint={t('assignment.none_hint')}
+                  {/* Honest waiting — no illustration, never a fake count. */}
+                  <FasoFactCard
+                    title={t('service.prochaine')}
+                    lines={colisGardes > 0 ? [] : lignesGarde}
                   />
                   {/* The clock re-asks every 20 s; the button is for the rider
                       who was just TOLD a course is coming and wants it NOW. */}
-                  <FasoGhostButton label={t('service.actualiser')} onPress={refreshSession} />
+                  <FasoPrimaryButton
+                    label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                    disabled={relecture}
+                    onPress={relire}
+                  />
                   {onShiftFromSession(liveSession?.shift ?? null) === true && colisGardes > 0 && finDeServiceAutorisee ? (
                     <FasoCard>
                       <FasoBody>{t('manifeste.fin_autorisee')}</FasoBody>
@@ -4243,11 +4493,8 @@ export default function App() {
                     /* Ending the day is offered only with nothing in hand, or
                        once the desk authorized it (SE3.2) — the registry
                        refuses a custody-holding end anyway; this keeps the
-                       trap off the screen. */
-                    <FasoSecondaryButton
-                      label={t(serviceBusy ? 'acts.sending' : 'shift.end_action')}
-                      onPress={() => acteService('end')}
-                    />
+                       trap off the screen. It opens the confirmation (R60). */
+                    <FasoSecondaryButton label={t('shift.end_action')} onPress={() => setFinDemandee(true)} />
                   ) : null}
                 </>
               )}
@@ -4832,6 +5079,9 @@ export default function App() {
           { key: 'service', label: t('nav.tab_service'), active: screen === 'service', onPress: () => setStack([START]) },
           { key: 'courses', label: t('nav.tab_courses'), active: screen === 'courses', onPress: () => toCourses() },
         ] : undefined}
+        // Pack R01–R08: before he may reach any destination, the left region
+        // names where he is; SOS keeps its own region throughout.
+        caption={WIRED && (signInState.kind !== 'signed_in' || ecranService === 'certif' || ecranService === 'notice') ? t('signin.dock') : undefined}
         sos={<SosButton label={t('sos.label')} onOpen={openSos} />}
       />
       <SosSheet
@@ -4981,6 +5231,8 @@ const styles = StyleSheet.create({
   checkList: { gap: spacing.sm },
   certRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   certText: { flex: 1 },
+  // The notice's version line (pack R07): quieter than the notice itself.
+  noticeVersion: { color: FASO.sub },
   onRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   onDot: { width: spacing.sm, height: spacing.sm, borderRadius: radius.pill, backgroundColor: FASO.okFg },
   photoFrame: {

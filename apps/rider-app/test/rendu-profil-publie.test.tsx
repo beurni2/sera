@@ -84,11 +84,11 @@ describe('PROFIL-PUBLIÉ — the published rider app wears no test banner; a loc
     wire([logistics()]);
     const s = await mountRider();
 
-    expect(s.canPress('Entrer'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.canPress('Me connecter'), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows(BANDEAU), 'the sign-in screen wears the test banner on the live profile').toBe(false);
 
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     expect(s.shows('Une course pour vous'), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows(BANDEAU), 'the course screen wears the test banner on the live profile').toBe(false);
 
@@ -104,7 +104,7 @@ describe('PROFIL-PUBLIÉ — the published rider app wears no test banner; a loc
     const s = await mountRider();
     expect(s.shows(BANDEAU), 'the local default lost its banner — the walk above would measure nothing').toBe(true);
     await s.type(CODE);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     expect(s.shows('Une course pour vous')).toBe(true);
     expect(s.shows(BANDEAU)).toBe(true);
     s.unmount();

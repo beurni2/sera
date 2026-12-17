@@ -162,7 +162,7 @@ function custody(modeDe: (order: string) => string, dossiers: Map<string, Dossie
 
 async function entrer(s: Screen): Promise<void> {
   await s.type(CODE);
-  await s.press('Entrer');
+  await s.press('Me connecter');
 }
 async function repondre(s: Screen, reponses: readonly ('Oui' | 'Non')[] = ['Oui', 'Oui', 'Oui']): Promise<void> {
   // Bottom up, so each « Oui »/« Non » index still names its own question.

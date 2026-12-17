@@ -159,7 +159,7 @@ describe('one phone, two riders in a row', () => {
     brancher(m);
     const a = await mountRider();
     await a.type(CODE_A);
-    await a.press('Entrer');
+    await a.press('Me connecter');
     await a.press('Accepter la course');
     expect(a.shows('Course acceptée'), ecran(a)).toBe(true);
     await act(async () => reseau.__couper());
@@ -178,7 +178,7 @@ describe('one phone, two riders in a row', () => {
     expect(tentatives.length, 'A\'s alert tried the door with no name').toBeGreaterThan(0);
     const alerteA = String(tentatives[0]!.body?.['command_id']);
     await b.type(CODE_B);
-    await b.press('Entrer');
+    await b.press('Me connecter');
     for (let i = 0; i < 6; i += 1) await b.settle();
     expect(b.texts().length, 'the tree survived his sign-in').toBeGreaterThan(0);
 
@@ -212,7 +212,7 @@ describe('one phone, two riders in a row', () => {
     brancher(m);
     const s = await mountRider();
     await s.type(CODE_A);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     m.annulee = true;
     await s.poll();
@@ -223,10 +223,10 @@ describe('one phone, two riders in a row', () => {
     m.morts.add(CODE_A);
     await s.poll();
     for (let i = 0; i < 4; i += 1) await s.settle();
-    expect(s.shows('Entrer'), `back to the sign-in: ${ecran(s)}`).toBe(true);
+    expect(s.shows('Me reconnecter'), `back to the sign-in: ${ecran(s)}`).toBe(true);
 
     await s.type(CODE_B);
-    await s.press('Entrer');
+    await s.press('Me reconnecter');
     for (let i = 0; i < 6; i += 1) await s.settle();
     expect(s.shows('En ligne'), `B is in service: ${ecran(s)}`).toBe(true);
     expect(s.shows(REPRISE), `A's card under B: ${ecran(s)}`).toBe(false);
@@ -245,7 +245,7 @@ describe('one phone, A\'s course moved to B', () => {
     brancher(m);
     const s = await mountRider();
     await s.type(CODE_A);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
 
@@ -255,9 +255,9 @@ describe('one phone, A\'s course moved to B', () => {
     m.course.status = 'active_unacknowledged';
     await s.poll();
     for (let i = 0; i < 4; i += 1) await s.settle();
-    expect(s.shows('Entrer'), `back to the sign-in: ${ecran(s)}`).toBe(true);
+    expect(s.shows('Me reconnecter'), `back to the sign-in: ${ecran(s)}`).toBe(true);
     await s.type(CODE_B);
-    await s.press('Entrer');
+    await s.press('Me reconnecter');
     for (let i = 0; i < 6; i += 1) await s.settle();
     await s.press('Accepter la course');
 
@@ -295,7 +295,7 @@ describe('one rider: « Non » at the stall, then the buyer is refunded', () => 
     brancher(m);
     const s = await mountRider();
     await s.type(CODE_A);
-    await s.press('Entrer');
+    await s.press('Me connecter');
     await s.press('Accepter la course');
     expect(s.shows('La pharmacie du marché'), ecran(s)).toBe(true);
     await s.press('Oui', 2);
