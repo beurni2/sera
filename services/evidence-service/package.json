@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@sera/observability": "workspace:*",
-    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#49b4d4b1344268c107d5b88694a40f9022d6d843&path:packages/contracts"
+    "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#d1665dfcbc7943366626f3057316eeb78fd5a7b3&path:packages/contracts"
   },
   "devDependencies": {
     "typescript": "^5.9.2",
