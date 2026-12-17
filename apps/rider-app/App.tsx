@@ -208,6 +208,7 @@ import {
   PendingNotice as FasoPendingNotice,
   Notice as FasoNotice,
   FactCard as FasoFactCard,
+  StageStrip as FasoStageStrip,
   OfflineBanner as FasoOfflineBanner,
   InspectionChrono as FasoInspectionChrono,
   RelaisRow as FasoRelaisRow,
@@ -1169,6 +1170,33 @@ export default function App() {
   const riderIdSession = liveSession?.riderId ?? null;
   const derniereCourse = useRef<{ code: string; orderId: string; tenue: boolean; finie: boolean } | null>(null);
   const [courseQuittee, setCourseQuittee] = useState<'fermee' | 'reprise' | null>(null);
+  /** R15 — the course offered on screen and its answer-by time (Séra's, never
+   *  a phone timer), and the book's own reason when it refused his accord: a
+   *  course that leaves before he held it is told by its own fact. */
+  const offreVue = useRef<{ id: string; avant: string | null } | null>(null);
+  const refusAccord = useRef<{ id: string; refus: 'unknown_assignment' | 'not_active' | 'autre' } | null>(null);
+  const [raisonIndispo, setRaisonIndispo] = useState<'delai' | 'refus' | 'reprise'>('reprise');
+  /** The card about a course that left, with its reason fixed in the same
+   *  render — the line never changes under his eyes as the clock passes the
+   *  answer-by time later. His accord refused by name for anything but « no
+   *  longer active » means the course is not his to take; past Séra's
+   *  answer-by time (by the phone's clock), it went back by the clock;
+   *  anything else is Séra taking it back. */
+  const quitter = useCallback((k: 'fermee' | 'reprise' | null) => {
+    if (k === 'reprise') {
+      const o = offreVue.current;
+      const r = refusAccord.current;
+      setRaisonIndispo(
+        o !== null && r !== null && r.id === o.id && r.refus !== 'not_active'
+          ? 'refus'
+          : o !== null && o.avant !== null && Date.now() >= Date.parse(o.avant)
+            ? 'delai'
+            : 'reprise',
+      );
+    }
+    setCourseQuittee(k);
+  }, []);
+  const ligneIndispo = t(raisonIndispo === 'refus' ? 'course.plus_pour_vous' : raisonIndispo === 'delai' ? 'course.delai_passe' : 'service.course_reprise');
   // One phone, riders in turn: the card about a course is said to its own
   // rider only. Another rider signing in starts with no card; the same rider
   // signing in again keeps his.
@@ -1185,7 +1213,7 @@ export default function App() {
     let live = true;
     void loadDerniereCourse(derniereCourseStore, riderIdSession).then(
       (course) => {
-        if (live && course !== null && !course.finie) setCourseQuittee(course.tenue ? 'fermee' : 'reprise');
+        if (live && course !== null && !course.finie) quitter(course.tenue ? 'fermee' : 'reprise');
       },
       // Unreadable memory is no memory — never a crash on a rider's launch.
       () => undefined,
@@ -1193,7 +1221,7 @@ export default function App() {
     return () => {
       live = false;
     };
-  }, [connecte, riderIdSession, dwellOrderId, derniereCourseStore]);
+  }, [connecte, riderIdSession, dwellOrderId, derniereCourseStore, quitter]);
   useEffect(() => {
     // A sign-in under way empties the course for a moment: not the course leaving.
     if (riderCode === null || !connecte) return;
@@ -1212,13 +1240,21 @@ export default function App() {
         garderEtape('course', () => rememberDerniereCourse(derniereCourseStore, { orderId: course.orderId, riderId, tenue: course.tenue, finie: course.finie }));
       }
       // Another course in the same read: the one that left unfinished is still said, above the new one.
-      if (!meme) setCourseQuittee(avant !== null && avant.code === riderCode && !avant.finie ? (avant.tenue ? 'fermee' : 'reprise') : null);
+      if (!meme) quitter(avant !== null && avant.code === riderCode && !avant.finie ? (avant.tenue ? 'fermee' : 'reprise') : null);
       return;
     }
     derniereCourse.current = null;
-    if (avant !== null && avant.code === riderCode && !avant.finie) setCourseQuittee(avant.tenue ? 'fermee' : 'reprise');
-  }, [riderCode, connecte, dwellOrderId, courseTenue, courseFinie, riderIdSession, derniereCourseStore, garderEtape]);
+    if (avant !== null && avant.code === riderCode && !avant.finie) quitter(avant.tenue ? 'fermee' : 'reprise');
+  }, [riderCode, connecte, dwellOrderId, courseTenue, courseFinie, riderIdSession, derniereCourseStore, garderEtape, quitter]);
   const colisGardes = liveSession?.manifest.custodyCount ?? 0;
+  useEffect(() => {
+    if (liveAssignment === null) return;
+    offreVue.current = liveAssignment.status === 'acknowledged' ? null : { id: liveAssignment.assignmentId, avant: liveAssignment.ackDeadline };
+  }, [liveAssignment]);
+  /** R16 — « Continuer le ramassage » opens the pickup for this course; until
+   *  then an accepted course whose pickup has not begun shows the way there.
+   *  The screen's choice only: no act, no arrival recorded. */
+  const [ramassageOuvert, setRamassageOuvert] = useState<string | null>(null);
   const finDeServiceAutorisee = liveSession?.manifest.finDeServiceAutorisee === true;
   // After the reset above, so a course that arrives already confirmed keeps its flag.
   const retourConfirmeAt = liveAssignment?.retourConfirmeAt ?? null;
@@ -2509,6 +2545,14 @@ export default function App() {
   const shiftActs = useMemo(() => resolveShiftActs(net), [net]);
   const [serviceBusy, setServiceBusy] = useState(false);
   const [serviceAvis, setServiceAvis] = useState<string | null>(null);
+  // R14 — an accord on its way: said on screen, and no second tap goes.
+  const [accordEnvoi, setAccordEnvoi] = useState(false);
+  /** R14 — an accord with no readable answer, once a read of his session
+   *  landed: the read says whether Séra has it, and the notice follows it. */
+  const [accordRelu, setAccordRelu] = useState<string | null>(null);
+  /** The accord with no readable answer, and the read number it was sent
+   *  after: only a read that left later can settle it. */
+  const accordIncertain = useRef<{ id: string; depuis: number } | null>(null);
   /**
    * Séra R4 (pack R10–R11, R60–R62) — what the service acts left to say,
    * each the server's word or its silence, never a hope:
@@ -2558,24 +2602,22 @@ export default function App() {
    * nothing back to the queue — so the queue sentence goes.
    */
   const carteReprise = colisGardes === 0 && courseQuittee !== null;
+  const fermerCourseQuittee = useCallback(() => {
+    setCourseQuittee(null);
+    // The phone keeps one course: with a new course live, that record is the new course's, and it stays.
+    if (dwellOrderId === null) void forgetDerniereCourse(derniereCourseStore).catch(() => setPersistFailed(true));
+  }, [dwellOrderId, derniereCourseStore]);
   // Said with no course on screen, and above a new course that took its place, until he closes it.
   const carteQuittee =
     courseQuittee === null ? null : (
       <FasoCard>
-        <FasoBody>{t(courseQuittee === 'fermee' ? 'service.course_fermee' : 'service.course_reprise')}</FasoBody>
+        <FasoBody>{courseQuittee === 'fermee' ? t('service.course_fermee') : ligneIndispo}</FasoBody>
         <FasoBody>{t('service.course_aide')}</FasoBody>
-        <FasoGhostButton
-          label={t('sos.close')}
-          onPress={() => {
-            setCourseQuittee(null);
-            // The phone keeps one course: with a new course live, that record is the new course's, and it stays.
-            if (dwellOrderId === null) void forgetDerniereCourse(derniereCourseStore).catch(() => setPersistFailed(true));
-          }}
-        />
+        <FasoGhostButton label={t('sos.close')} onPress={fermerCourseQuittee} />
       </FasoCard>
     );
   useEffect(() => {
-    if (carteReprise && serviceAvis === 'course.repartie') setServiceAvis(null);
+    if (carteReprise && (serviceAvis === 'course.repartie' || serviceAvis === 'course.plus_pour_vous')) setServiceAvis(null);
   }, [carteReprise, serviceAvis]);
   const refreshSession = useCallback((): Promise<'lu' | 'hors_reseau' | 'echec' | 'mort'> => {
     if (riderCode === null) return Promise.resolve('echec');
@@ -2591,6 +2633,11 @@ export default function App() {
         // The server's word is in: an act with no answer is now told by the
         // session itself — if this read left after the act did.
         if (numero > incertainDepuis.current) setServiceIncertain(null);
+        const doute = accordIncertain.current;
+        if (doute !== null && numero > doute.depuis) {
+          accordIncertain.current = null;
+          setAccordRelu(doute.id);
+        }
         return 'lu';
       }
       // …but a 401 is final for this code (see `codeMort`): back to the field.
@@ -2603,18 +2650,29 @@ export default function App() {
   }, [sessionPort, riderCode, codeMort]);
   /** « Actualiser » (pack R06, R11, R12, R61): the session read again, on his
    *  tap, with the wait said and the failure named — never an act resent. */
-  const relire = useCallback(() => {
+  const relireAvec = useCallback((siLu: (() => void) | null) => {
     if (riderCode === null || relecture) return;
     setRelecture(true);
     setServiceAvis(null);
     void refreshSession().then((r) => {
       setRelecture(false);
       // He asked for the truth and got it: a refused end gives way to it.
-      if (r === 'lu') setFinBloquee(null);
-      else if (r === 'hors_reseau') setServiceAvis('service.relire_hors_reseau');
+      if (r === 'lu') {
+        setFinBloquee(null);
+        siLu?.();
+      } else if (r === 'hors_reseau') setServiceAvis('service.relire_hors_reseau');
       else if (r === 'echec') setServiceAvis('service.relire_echec');
     });
   }, [riderCode, relecture, refreshSession]);
+  const relire = useCallback(() => relireAvec(null), [relireAvec]);
+  // R15 is closed by a read that landed — after it renders, so the phone's
+  // record of its course is dropped only when no new course took its place.
+  const [fermerApresLecture, setFermerApresLecture] = useState(false);
+  useEffect(() => {
+    if (!fermerApresLecture) return;
+    setFermerApresLecture(false);
+    fermerCourseQuittee();
+  }, [fermerApresLecture, fermerCourseQuittee]);
   /**
    * ⚠ FOUNDER REPORT (2026-08-09): « I sent the coursier but nothing shows on
    * the sera app. » The session was fetched ONCE, at sign-in, and never again
@@ -2710,28 +2768,57 @@ export default function App() {
     (assignmentId: string) => {
       if (riderCode === null || serviceBusy) return;
       setServiceBusy(true);
+      setAccordEnvoi(true);
       setServiceAvis(null);
       void shiftActs.accepterCourse(riderCode, assignmentId).then((r) => {
-        setServiceBusy(false);
+        // An answer that moves the course is read back before « Accepter »
+        // can show again: until the read lands, the accord is still on its way.
+        const fini = (): void => {
+          setServiceBusy(false);
+          setAccordEnvoi(false);
+        };
         if (r.ok) {
-          void refreshSession();
+          void refreshSession().finally(fini);
           return;
         }
         if (r.reason === 'refused') {
-          setServiceAvis('course.repartie');
-          void refreshSession();
+          // R15: the book said no — the read that follows takes the course
+          // away (or, for a rider Séra no longer counts certified, shows why),
+          // and the screen says why from this answer.
+          refusAccord.current = { id: assignmentId, refus: r.refus };
+          setServiceAvis(r.refus === 'not_active' ? 'course.repartie' : 'course.plus_pour_vous');
+          void refreshSession().finally(fini);
           return;
         }
+        fini();
         // A 401 is the code's death, never « no answer » (pack R67).
         if (r.reason === 'unauthorized') {
           codeMort(riderCode);
           return;
         }
-        setServiceAvis(r.reason === 'offline' ? 'signin.offline' : 'service.act_failed');
+        if (r.reason === 'offline') {
+          setServiceAvis('course.accord_hors_reseau');
+          return;
+        }
+        // No readable answer: the book may have it. « Accepter » waits for a
+        // read sent after it (his own, at once, or the clock's), so a recorded
+        // accord leads on and an unrecorded one may go again — the door
+        // answers a repeated accord as the same one.
+        accordIncertain.current = { id: assignmentId, depuis: lectureSeq.current };
+        setServiceAvis('course.accord_incertain');
+        void refreshSession();
       });
     },
     [shiftActs, riderCode, serviceBusy, refreshSession, codeMort],
   );
+  // The read has landed: the course still offered means Séra has no accord,
+  // and « Accepter » may go again; accepted or gone, the doubt is over.
+  useEffect(() => {
+    if (accordRelu === null) return;
+    setAccordRelu(null);
+    const encoreOfferte = liveAssignment !== null && liveAssignment.assignmentId === accordRelu && liveAssignment.status !== 'acknowledged';
+    setServiceAvis((avant) => (avant !== 'course.accord_incertain' ? avant : encoreOfferte ? 'course.accord_pas_recu' : null));
+  }, [accordRelu, liveAssignment]);
   const screen = stack[stack.length - 1] ?? START;
   const active = world.courses.find((c) => c.id === activeId) ?? null;
   const allChecked = POLICY_CHECK_IDS.every((id) => checks[id] === true);
@@ -3161,6 +3248,29 @@ export default function App() {
     bloque: 'service.titre_bloque',
     attente: 'service.titre_attente',
   };
+  /** R15 — a course that left before he held it: the waiting screen becomes
+   *  « Course non disponible » until he reads the session again. */
+  const coursePerdue = ecranService === 'attente' && courseQuittee === 'reprise' && colisGardes === 0;
+  /** R16 — accepted, on its first passage, the supplier's handover not yet
+   *  confirmed (every later act, and any return, comes after it), and no
+   *  parcel already his to speak of first. */
+  const allerAuRamassage =
+    ecranService === null &&
+    liveAssignment !== null &&
+    liveAssignment.status === 'acknowledged' &&
+    ramassageOuvert !== liveAssignment.assignmentId &&
+    liveAssignment.ramassageConfirmeAt === null &&
+    liveAssignment.passage === 1 &&
+    colisGardes === 0;
+  const titreEcran = coursePerdue
+    ? 'course.titre_indispo'
+    : ecranService !== null
+      ? titreService[ecranService]
+      : liveAssignment !== null && liveAssignment.status !== 'acknowledged'
+        ? (accordEnvoi ? 'course.titre_acceptation' : 'assignment.title')
+        : allerAuRamassage
+          ? 'course.titre_ramassage'
+          : 'signin.greeting';
   /** The custody read in the rider's words (pack R12/R60/R61): a package the
    *  ledger places with him, none, or a read Séra could not make — never
    *  « aucun colis » for a read that failed. */
@@ -3409,7 +3519,8 @@ export default function App() {
              * instead of offering a button that would record nothing.
              */
             <FpIn style={styles.stackGap}>
-              <FasoScreenTitle>{t(ecranService === null ? 'signin.greeting' : titreService[ecranService])}</FasoScreenTitle>
+              {allerAuRamassage ? <FasoStageStrip current="ramassage" /> : null}
+              <FasoScreenTitle>{t(titreEcran)}</FasoScreenTitle>
               {/**
                 * ═══ COURSIER-EN-SERVICE (founder report 2026-08-08) ═══
                 *
@@ -3549,31 +3660,97 @@ export default function App() {
                  * deadline is stated; the one primary action is the
                  * acceptance.
                  */
+                /* R13 « Nouvelle course » (R14 while the accord travels): the
+                   course's scope, then where it goes, then Séra's answer-by
+                   time only when Séra gave one — never a phone timer. */
                 <>
-                  <FasoPosterTitle>{t('course.proposee_titre')}</FasoPosterTitle>
                   {/* COLIS-FOURNISSEUR-1 — one course, one bag, several articles: said first. */}
-                  {colis !== null ? (
-                    <FasoStatusChip tone="accent" label={`${t('colis.un_colis')} ${articlesPortes.length} ${t(articlesPortes.length === 1 ? 'colis.article_un' : 'colis.articles')}`} />
-                  ) : null}
+                  <FasoFactCard
+                    title={t('course.assignee')}
+                    lines={[
+                      ...(colis !== null
+                        ? [`${t('colis.un_colis')} ${articlesPortes.length} ${t(articlesPortes.length === 1 ? 'colis.article_un' : 'colis.articles')}`]
+                        : []),
+                      t('course.ramassage_puis'),
+                    ]}
+                  />
                   {/* Her exact place, her landmark, « Itinéraire » and her voice
                       come with « Accepter » (Séra Build Spec §1: just-in-time
                       access). Before, the area is enough to decide. */}
-                  <FasoCard>
-                    {zoneProposee !== null ? <FasoBody>{zoneProposee}</FasoBody> : null}
-                    <FasoBody>{t('course.lieu_apres_accord')}</FasoBody>
-                  </FasoCard>
+                  <FasoFactCard
+                    title={zoneProposee !== null ? `${t('course.livraison_a')} ${zoneProposee}` : t('course.livraison')}
+                    lines={[t('course.lieu_apres_accord')]}
+                  />
                   <PreuvePhotos />
                   {liveAssignment.ackDeadline !== null ? (
-                    <FasoBody>
-                      {`${t('courses.before')} ${heureOuaga(new Date(liveAssignment.ackDeadline))}`}
-                    </FasoBody>
+                    <FasoNotice
+                      tone="info"
+                      lines={[`${t('course.repondre_avant')} ${heureOuaga(new Date(liveAssignment.ackDeadline))}`, t('course.apres_delai')]}
+                    />
                   ) : null}
-                  <FasoBody>{t('course.proposee_aide')}</FasoBody>
+                  {accordEnvoi ? <FasoNotice tone="info" live lines={[t('course.accord_attente')]} /> : null}
                   <FasoPrimaryButton
                     label={t(serviceBusy ? 'acts.sending' : 'course.accepter')}
-                    disabled={serviceBusy}
+                    disabled={serviceBusy || serviceAvis === 'course.accord_incertain'}
                     onPress={() => accepterCourse(liveAssignment.assignmentId)}
                   />
+                </>
+              ) : allerAuRamassage ? (
+                /* R16 « Aller au ramassage » (R17 when her repère has not
+                   arrived): the pickup first — Séra's course read carries no
+                   supplier place, so none is drawn — then her place, labelled
+                   as the delivery that follows, with her voice. « Continuer
+                   le ramassage » opens the pickup; it records nothing. */
+                <>
+                  <FasoFactCard
+                    title={t('course.chez_fournisseur')}
+                    lines={[
+                      ...(colis !== null
+                        ? [`${t('colis.un_colis')} ${articlesPortes.length} ${t(articlesPortes.length === 1 ? 'colis.article_un' : 'colis.articles')}`]
+                        : []),
+                      t('course.pas_sous_garde'),
+                    ]}
+                  />
+                  {assignmentLines !== null ? (
+                    <>
+                      <FasoBody>{t('course.livraison_ensuite')}</FasoBody>
+                      <FasoLandmarkCard
+                        zone={assignmentLines[2]}
+                        lines={assignmentLines}
+                        repereLabel={t('assignment.landmark_label')}
+                        indicationsLabel={t('repere.indications')}
+                        itineraire={itineraireCourse}
+                      />
+                      {RepereVoix()}
+                      <FasoBody>{t('course.indications_arret')}</FasoBody>
+                    </>
+                  ) : (
+                    <>
+                      <FasoFactCard
+                        title={t('course.indications_indispo')}
+                        lines={[t('course.repere_pas_arrive'), ...(zoneProposee !== null ? [`${t('course.livraison_a')} ${zoneProposee}`] : [])]}
+                      />
+                      {RepereVoix()}
+                      {/* R17: reading her repère again leads; the pickup is
+                          never blocked by it. */}
+                      <FasoPrimaryButton
+                        label={t(relecture ? 'acts.sending' : 'course.actualiser_indications')}
+                        disabled={relecture}
+                        onPress={relire}
+                      />
+                    </>
+                  )}
+                  {assignmentLines !== null ? (
+                    <FasoPrimaryButton
+                      label={t('course.continuer_ramassage')}
+                      onPress={() => setRamassageOuvert(liveAssignment?.assignmentId ?? null)}
+                    />
+                  ) : (
+                    <FasoSecondaryButton
+                      label={t('course.continuer_ramassage')}
+                      onPress={() => setRamassageOuvert(liveAssignment?.assignmentId ?? null)}
+                    />
+                  )}
                 </>
               ) : liveAssignment !== null ? (
                 <>
@@ -4452,6 +4629,20 @@ export default function App() {
                       ) : null}
                     </>
                   )}
+                </>
+              ) : coursePerdue ? (
+                /* R15 « Course non disponible »: what happened to the course,
+                   by its own fact, what to do with a parcel he may still
+                   hold, what Séra places with him, then one way on — the
+                   session read again, which also closes this. */
+                <>
+                  <FasoNotice tone="warn" live lines={[ligneIndispo, t('service.course_aide')]} />
+                  <FasoFactCard title={t('service.garde_titre')} lines={lignesGarde} />
+                  <FasoPrimaryButton
+                    label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                    disabled={relecture}
+                    onPress={() => relireAvec(() => setFermerApresLecture(true))}
+                  />
                 </>
               ) : (
                 /* R12 — on line, waiting: the server's « en ligne », the

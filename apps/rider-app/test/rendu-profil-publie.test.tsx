@@ -89,10 +89,12 @@ describe('PROFIL-PUBLIÉ — the published rider app wears no test banner; a loc
 
     await s.type(CODE);
     await s.press('Me connecter');
-    expect(s.shows('Une course pour vous'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Nouvelle course'), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows(BANDEAU), 'the course screen wears the test banner on the live profile').toBe(false);
 
     await s.press('Accepter la course');
+    expect(s.shows(BANDEAU), 'the way to the pickup wears the test banner on the live profile').toBe(false);
+    await s.press('Continuer le ramassage');
     expect(s.shows('Vérifier le colis'), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows(BANDEAU)).toBe(false);
     s.unmount();
@@ -105,7 +107,7 @@ describe('PROFIL-PUBLIÉ — the published rider app wears no test banner; a loc
     expect(s.shows(BANDEAU), 'the local default lost its banner — the walk above would measure nothing').toBe(true);
     await s.type(CODE);
     await s.press('Me connecter');
-    expect(s.shows('Une course pour vous')).toBe(true);
+    expect(s.shows('Nouvelle course')).toBe(true);
     expect(s.shows(BANDEAU)).toBe(true);
     s.unmount();
   });

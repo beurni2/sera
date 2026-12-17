@@ -235,7 +235,9 @@ describe('a course taken back and replaced before the phone reads again', () => 
     expect(s2.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
     expect(s2.shows(REPRISE), `the new course's record outlived « Fermer »: ${ecran(s2)}`).toBe(true);
     expect(s2.shows(AIDE), ecran(s2)).toBe(true);
-    expect(s2.canPress('Fermer'), ecran(s2)).toBe(true);
+    // R15, with its one way on.
+    expect(s2.shows('Course non disponible'), ecran(s2)).toBe(true);
+    expect(s2.canPress('Actualiser'), ecran(s2)).toBe(true);
     s2.unmount();
   });
 

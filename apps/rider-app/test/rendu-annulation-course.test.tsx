@@ -82,8 +82,11 @@ describe('the order is cancelled while its course is on his phone', () => {
     // The card says what is true; the queue sentence, untrue here, has gone.
     expect(s.shows(FILE), `no « back in the queue » once the card shows: ${ecran(s)}`).toBe(false);
     expect(s.shows('En ligne'), `still in service: ${ecran(s)}`).toBe(true);
-    expect(s.canPress('Fermer'), ecran(s)).toBe(true);
-    await s.press('Fermer');
+    // R15: the one way on is a fresh read; once it lands the card is done.
+    expect(s.canPress('Actualiser'), ecran(s)).toBe(true);
+    expect(s.shows('Fermer'), ecran(s)).toBe(false);
+    await s.press('Actualiser');
+    for (let i = 0; i < 4; i += 1) await s.settle();
     expect(s.shows('Séra a repris cette course.'), ecran(s)).toBe(false);
     expect(s.shows(FILE), ecran(s)).toBe(false);
     expect(s.shows('En ligne'), ecran(s)).toBe(true);
@@ -110,7 +113,8 @@ describe('the order is cancelled while its course is on his phone', () => {
     // No new session, so no card: the refusal's own sentence is what he has.
     expect(s.shows(FILE), ecran(s)).toBe(true);
     expect(s.shows('Séra a repris cette course.'), ecran(s)).toBe(false);
-    expect(s.canPress('Accepter la course') || s.canPress('Fermer'), `a way on stays pressable: ${ecran(s)}`).toBe(true);
+    // His read failed, so the offer is still what Séra last said: « Accepter » is still the way on.
+    expect(s.canPress('Accepter la course'), `a way on stays pressable: ${ecran(s)}`).toBe(true);
     expect(w.calls.some((c) => RIDER_ACTS.includes(c.path)), 'nothing is ever sent to custody').toBe(false);
     s.unmount();
   }, 30_000);
@@ -123,17 +127,20 @@ describe('the order is cancelled while its course is on his phone', () => {
     await s.type(CODE);
     await s.press('Me connecter');
     await s.press('Accepter la course');
-    expect(s.shows('Course acceptée'), ecran(s)).toBe(true);
+    // R16: the accepted course shows the way to the pickup first.
+    expect(s.shows('Aller au ramassage'), ecran(s)).toBe(true);
 
     m.annulee = true;
     await s.poll();
     for (let i = 0; i < 4; i += 1) await s.settle();
     expect(s.texts().length, 'the tree survived the read').toBeGreaterThan(0);
-    expect(s.shows('Course acceptée'), `the course left his screen: ${ecran(s)}`).toBe(false);
+    expect(s.shows('Aller au ramassage'), `the course left his screen: ${ecran(s)}`).toBe(false);
+    expect(s.shows('Continuer le ramassage'), ecran(s)).toBe(false);
     expect(s.shows('Séra a repris cette course.'), ecran(s)).toBe(true);
     expect(s.shows('En ligne'), `still in service: ${ecran(s)}`).toBe(true);
-    expect(s.canPress('Fermer'), ecran(s)).toBe(true);
-    await s.press('Fermer');
+    expect(s.canPress('Actualiser'), ecran(s)).toBe(true);
+    await s.press('Actualiser');
+    for (let i = 0; i < 4; i += 1) await s.settle();
     expect(s.shows('Séra a repris cette course.'), ecran(s)).toBe(false);
     expect(s.shows('En ligne'), ecran(s)).toBe(true);
     expect(w.calls.some((c) => RIDER_ACTS.includes(c.path)), 'nothing is ever sent to custody').toBe(false);

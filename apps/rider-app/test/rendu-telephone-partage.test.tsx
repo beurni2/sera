@@ -161,6 +161,7 @@ describe('one phone, two riders in a row', () => {
     await a.type(CODE_A);
     await a.press('Me connecter');
     await a.press('Accepter la course');
+    await a.press('Continuer le ramassage');
     expect(a.shows('Course acceptée'), ecran(a)).toBe(true);
     await act(async () => reseau.__couper());
     await a.settle();
@@ -312,8 +313,9 @@ describe('one rider: « Non » at the stall, then the buyer is refunded', () => 
     expect(s.shows('Écouter le repère'), ecran(s)).toBe(false);
     expect(s.shows(REPRISE), ecran(s)).toBe(true);
     expect(s.shows('En ligne'), ecran(s)).toBe(true);
-    expect(s.canPress('Fermer'), ecran(s)).toBe(true);
-    await s.press('Fermer');
+    expect(s.canPress('Actualiser'), ecran(s)).toBe(true);
+    await s.press('Actualiser');
+    for (let i = 0; i < 4; i += 1) await s.settle();
     expect(s.shows(REPRISE), ecran(s)).toBe(false);
     expect(s.shows('En ligne'), ecran(s)).toBe(true);
     s.unmount();

@@ -90,7 +90,7 @@ describe('⚠ ÉCRAN BLANC — the accept tap, driven', () => {
   it('accepting a course does NOT blank the screen — the bug the founder hit', async () => {
     const state = freshCourse();
     const { s } = await signedIn([logistiqueCourse(state, ORDER), custody()]);
-    expect(s.shows('Une course pour vous'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Nouvelle course'), JSON.stringify(s.texts())).toBe(true);
 
     /**
      * The founder's original precondition — listening to the buyer's repère
@@ -104,6 +104,8 @@ describe('⚠ ÉCRAN BLANC — the accept tap, driven', () => {
     expect(s.shows('Écouter le repère'), 'no voice before « Accepter »').toBe(false);
     await s.press('Accepter la course');
     await s.press('Écouter le repère');
+    // R16 → the pickup, with the note playing: the tree must survive the move.
+    await s.press('Continuer le ramassage');
 
     /**
      * THE ASSERTION THAT WAS MISSING ALL DAY. The crash was a throw inside a
@@ -122,6 +124,7 @@ describe('⚠ ROUTE-DIRECTE — the seal fires itself, and the road opens', () =
     const state = freshCourse();
     const { s, w } = await signedIn([logistiqueCourse(state, ORDER), custody()]);
     await s.press('Accepter la course');
+    await s.press('Continuer le ramassage');
 
     // The three checks — all conforming, so by the founder's ruling NO camera.
     for (const q of ["C'est bien ce produit", 'La quantité est complète', "L'emballage est intact"]) {
@@ -559,7 +562,7 @@ describe('⚠ REPÈRE-ROUTE — the repère is written once and can be heard all
      * app), so a note still running would come back reading « Pause » on the
      * next course that carries her voice. It reads « Écouter ».
      */
-    await s.press('Fermer');
+    await s.press('Actualiser');
     const suivante = freshCourse();
     lecture = logistiqueCourse(suivante, `${ORDER}-suivante`);
     await s.poll();
@@ -747,7 +750,7 @@ describe('GEO-SERA-1 — the Itinéraire act on the landmark card', () => {
     const state = freshCourse();
     const avant = Linking.opened.length;
     const { s } = await signedIn([logisticsAvecPin(state), custody()]);
-    expect(s.shows('Une course pour vous'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Nouvelle course'), JSON.stringify(s.texts())).toBe(true);
     // Her point comes with the acceptance (just-in-time access).
     expect(s.shows('Itinéraire — ouvrir le GPS'), 'no Itinéraire on the proposal').toBe(false);
     await s.press('Accepter la course');
@@ -779,7 +782,7 @@ describe('GEO-SERA-1 — the Itinéraire act on the landmark card', () => {
   it('no pin on the course: NO row and NO aide — never a dead button, never an invented destination', async () => {
     const state = freshCourse();
     const { s } = await signedIn([logistiqueCourse(state, ORDER), custody()]);
-    expect(s.shows('Une course pour vous')).toBe(true);
+    expect(s.shows('Nouvelle course')).toBe(true);
     expect(s.shows('Itinéraire — ouvrir le GPS')).toBe(false);
     expect(s.shows('Le repère reste votre guide')).toBe(false);
     s.unmount();

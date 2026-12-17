@@ -96,7 +96,12 @@ describe('the course is taken back while the rider stands at the stall', () => {
     expect(s.shows('Séra a refusé.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     await s.poll();
-    expect(s.shows("En attente d'une course"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    // R15: the course taken back is said, with one way on — a fresh read.
+    expect(s.shows('Course non disponible'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Séra a repris cette course.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('Envoyer la vérification'), 'the stall is gone with the course').toBe(false);
+    await s.press('Actualiser');
+    await s.settle();
+    expect(s.shows("En attente d'une course"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });
 });

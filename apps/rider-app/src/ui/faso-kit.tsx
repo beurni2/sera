@@ -153,6 +153,37 @@ export function FactCard({ title, lines }: { title: string; lines: readonly stri
   );
 }
 
+/** The four normal stages of a course (pack 02 § Stage and exception model):
+ * Ramassage · En route · Remise · Terminée. Never pressable; a screen reader
+ * hears the current stage as one sentence, not the bars. The caller passes a
+ * stage only from acts Séra confirmed — a return is not a fifth stage, and
+ * gets no strip. */
+export type EtapeCourse = 'ramassage' | 'en_route' | 'remise' | 'terminee';
+const ETAPES: readonly EtapeCourse[] = ['ramassage', 'en_route', 'remise', 'terminee'];
+const ETAPE_KEY: Record<EtapeCourse, string> = {
+  ramassage: 'etape.ramassage',
+  en_route: 'etape.en_route',
+  remise: 'etape.remise',
+  terminee: 'etape.terminee',
+};
+export function StageStrip({ current }: { current: EtapeCourse }) {
+  const ici = ETAPES.indexOf(current);
+  return (
+    <View
+      style={styles.stages}
+      accessible
+      accessibilityLabel={`${t('manifeste.etape_prefixe')} ${t(ETAPE_KEY[current])}`}
+    >
+      {ETAPES.map((e, i) => (
+        <View key={e} style={styles.stage}>
+          <View style={[styles.stageBar, i <= ici && styles.stageBarOn]} />
+          <Text style={[styles.stageLabel, i === ici && styles.stageLabelOn]}>{t(ETAPE_KEY[e])}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 /** The pending surface (planche « … EN ATTENTE » : white card, caps title, fpBar
  * sweep, honest sub lines). Offline law: queued = pending, confers NOTHING — the
  * copy here may only promise what the code can keep (the safety-copy doctrine). */
@@ -758,6 +789,13 @@ const styles = StyleSheet.create({
   noticeText: { ...ty('body', 'max') },
   factTitle: { ...ty('body', 'max'), fontFamily: textFace(700), fontWeight: '700', color: C.ink },
   factLine: { ...ty('body', 'max'), color: C.sub },
+  stages: { flexDirection: 'row', gap: 8 },
+  stage: { flex: 1, gap: 6 },
+  stageBar: { height: 4, borderRadius: 2, backgroundColor: C.hairline },
+  stageBarOn: { backgroundColor: C.accent },
+  // 14 sp and wrapping (pack 08): a long name grows the row, never shrinks.
+  stageLabel: { fontFamily: textFace(600), fontSize: 14, fontWeight: '600', color: C.sub },
+  stageLabelOn: { fontFamily: textFace(700), fontWeight: '700', color: C.accent },
   dockSafety: { minWidth: L.safetyRegionMinWidthDp, paddingHorizontal: 8, paddingTop: 8, borderLeftWidth: CARD_HAIR, borderLeftColor: C.hairline, alignItems: 'center', justifyContent: 'center' },
   overline: { ...ty('caps'), color: C.sub },
   centerText: { textAlign: 'center' },

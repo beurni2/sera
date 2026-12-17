@@ -605,6 +605,7 @@ describe('a 401 on « Accepter » is left to the next session read, which return
     await signIn(s, CODE_B);
     await s.press('Accepter la course');
     expect(state.status).toBe('acknowledged');
+    await s.press('Continuer le ramassage');
     expect(s.shows('Vérifier le colis'), JSON.stringify(s.texts())).toBe(true);
     s.unmount();
   }, 20_000);

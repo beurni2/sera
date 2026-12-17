@@ -177,6 +177,7 @@ describe('before the hold, the sheet promises only what the app does', () => {
     await s.type(CODE);
     await s.press('Me connecter');
     await s.press('Accepter la course');
+    await s.press('Continuer le ramassage');
     expect(s.shows('Vérifier le colis'), JSON.stringify(s.texts())).toBe(true);
     const words = await sheetWords(s);
     expect(words, JSON.stringify(s.texts())).toContain(CONFIRM_WIRED);
@@ -229,6 +230,7 @@ describe('signed in, the SOS is as before', () => {
     await s.type(CODE);
     await s.press('Me connecter');
     await s.press('Accepter la course');
+    await s.press('Continuer le ramassage');
     await s.press('SOS');
     expect(holdReady(s)).toBe(true);
     await holdSos(s);

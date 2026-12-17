@@ -85,7 +85,8 @@ export function affectation(c: Course): Json {
     taskId: c.taskId,
     orderId: c.orderId,
     status: c.status,
-    ackDeadline: c.ackDeadline ?? '2026-08-10T08:05:00.000Z',
+    // A fresh offer still has time to answer: its hour lies ahead of the walk's clock.
+    ackDeadline: c.ackDeadline ?? '2099-08-10T08:05:00.000Z',
     window: c.window ?? FENETRE,
     location:
       c.status === 'acknowledged'
