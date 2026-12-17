@@ -5,7 +5,7 @@
     "version": "0.0.1",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#FFFDF7",
+    "backgroundColor": "#F8FAFC",
     "platforms": [
       "android",
       "ios"

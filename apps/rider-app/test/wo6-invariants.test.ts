@@ -48,7 +48,9 @@ describe('R14 — SOS is reachable in one gesture from every screen', () => {
     // exactly one SOS button, rendered after the whole screen stack closes
     expect(app.match(/<SosButton /g)).toHaveLength(1);
     expect(app.indexOf('<SosButton')).toBeGreaterThan(app.indexOf('</ScrollView>'));
-    expect(app.indexOf('<SosButton')).toBeGreaterThan(app.lastIndexOf('{HUBS.includes(screen)'));
+    // Since R4 phase 1 the SOS target rides the courier dock, after its tabs.
+    expect(app.lastIndexOf('<FasoCourierDock')).toBeGreaterThan(0);
+    expect(app.indexOf('<SosButton')).toBeGreaterThan(app.lastIndexOf('<FasoCourierDock'));
     // from the SOS render to the end of the tree there is NO per-screen gate:
     // the SOS is a top-level child of the app, not inside any `screen === …`.
     const tail = app.slice(app.indexOf('<SosButton'), app.indexOf('</SafeAreaView>'));

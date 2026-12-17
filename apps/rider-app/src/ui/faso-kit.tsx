@@ -1,20 +1,22 @@
 import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
-import { alpha, C, DARK, GEO, rad, ty } from './faso';
+import { C, DARK, GEO, L, rad, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
-import { WovenBand, FpBar, FpPop } from './signature';
+import { FpBar, FpPop } from './signature';
 import { IconRepere, IconEcouter, IconPause, IconScelle, IconCoche, IconMoto, IconChevron, type IconProps } from './icons';
 import { t } from '../i18n';
 
 /**
  * WO-FP-SERA · the Faso Premium chrome + list components (README § shared system;
  * HANDOFF §1). Built on the token bridge + the signature module; zero hardcode
- * (colour via C/alpha, type via ty, radii via rad). The header carries the woven
- * band (signature 1) under it; the status chip register mirrors the honest tones.
+ * (colour via C, type via ty, radii via rad), colours from the R4 pack since
+ * the Séra redesign's phase 1; the status chip register mirrors the honest tones.
  * SKIN ONLY — no state, no custody, no franc logic.
  */
 
-/** The permanent header: « S » monogram + « Séra » wordmark + context sub + a
- * right state chip, over the woven band (HANDOFF: monogram 38 or · « Séra » 18/800). */
+/** The permanent header (Séra R4 pack 02 § Application shell): « Séra »
+ * wordmark left, at least 56 dp tall, the right slot after it. The old monogram
+ * and woven band are gone: the pack allows no decorative illustration. A back
+ * row rides above when the stack has one. */
 export function FasoHeader({
   title, subtitle, right, backLabel, onBack,
 }: {
@@ -23,26 +25,45 @@ export function FasoHeader({
 }) {
   return (
     <View style={styles.headerWrap}>
-      {/* planche l.33: the woven strip sits ABOVE the monogram header row. */}
-      <WovenBand />
-      {/* The app's stack runs deeper than the planche demo; a Faso-warm back row
-          rides above the monogram identity when a back exists (the planche keeps
-          the monogram fixed left, so back is its own slim row — lawful divergence). */}
       {onBack !== undefined && (
         <Pressable style={({ pressed }) => [styles.backChip, pressed && styles.pressed]} onPress={onBack} accessibilityRole="button">
           <Text style={styles.backChipText}>{backLabel}</Text>
         </Pressable>
       )}
       <View style={styles.header}>
-        <View style={styles.monogram}>
-          <Text style={styles.monogramText}>S</Text>
-        </View>
         <View style={styles.headerTitles}>
-          <Text style={styles.wordmark} numberOfLines={1}>{title}</Text>
+          <Text style={styles.wordmark} numberOfLines={1} accessibilityRole="header">{title}</Text>
           {subtitle !== undefined && <Text style={styles.headerSub} numberOfLines={1}>{subtitle}</Text>}
         </View>
         {right}
       </View>
+    </View>
+  );
+}
+
+/** The courier dock (pack 02 § Application shell): the navigation targets in
+ * the left region, SOS in its own right region of at least 64 dp behind a
+ * boundary — always present, never a third tab. With no tabs to show (signed
+ * out, or a live build with no second destination yet) the left region is
+ * empty and SOS keeps its place. Switching a tab never submits anything. */
+export function CourierDock({ items, sos }: { items?: readonly TabItem[] | undefined; sos: React.ReactNode }) {
+  return (
+    <View style={styles.dock}>
+      <View style={styles.dockNav} accessibilityRole="tablist">
+        {(items ?? []).map((it) => (
+          <Pressable
+            key={it.key}
+            style={({ pressed }) => [styles.dockTab, pressed && styles.pressed]}
+            onPress={it.onPress}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: it.active }}
+          >
+            <View style={[styles.dockIndicator, it.active && styles.dockIndicatorOn]} />
+            <Text style={[styles.dockLabel, it.active && styles.dockLabelOn]} numberOfLines={2}>{it.label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      <View style={styles.dockSafety}>{sos}</View>
     </View>
   );
 }
@@ -220,12 +241,12 @@ export function CheckRow({ label, checked, onPress }: { label: string; checked: 
   );
 }
 
-/** R11 « validée » proof seal (planche l.446): the 78px gold disc + a dark check —
+/** R11 « validée » proof seal: a pale-green disc + a green check on the dark scrim —
  * the completed-proof moment (Séra emits a signal, never money). */
 export function ProofSeal() {
   return (
     <View style={styles.proofSeal}>
-      <IconCoche size={34} color={C.onAccent} />
+      <IconCoche size={34} color={C.okFg} />
     </View>
   );
 }
@@ -469,22 +490,8 @@ export function CourseCard({
   return <Pressable style={({ pressed }) => [cardStyle, pressed && styles.pressed]} onPress={onPress} accessibilityRole="button">{inner}</Pressable>;
 }
 
-/** The bottom tab dock (README § Geometry: blur dock, active = soft-accent pill).
- * RN has no backdrop-filter, so the dock is the paper with a top hairline; the
- * active item is a soft-accent pill with deep text (the README's active treatment). */
-export interface TabItem { key: string; Icon: (p: IconProps) => React.JSX.Element; label: string; active: boolean; onPress: () => void; }
-export function TabBar({ items }: { items: readonly TabItem[] }) {
-  return (
-    <View style={styles.tabBar}>
-      {items.map((it) => (
-        <Pressable key={it.key} style={[styles.tab, it.active && styles.tabActive]} onPress={it.onPress} accessibilityRole="tab" accessibilityState={{ selected: it.active }}>
-          <it.Icon size={ty('view').fontSize} color={it.active ? C.accentDeepAlt : C.sub} />
-          <Text style={[styles.tabLabel, it.active && styles.tabLabelActive]}>{it.label}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
+/** A navigation target of the courier dock. */
+export interface TabItem { key: string; label: string; active: boolean; onPress: () => void; }
 
 export function Overline({ children, center }: { children: React.ReactNode; center?: boolean }) {
   return <Text style={[styles.overline, center === true && styles.centerText]}>{children}</Text>;
@@ -568,14 +575,12 @@ export function Keypad({ onKey, onBack }: { onKey: (d: string) => void; onBack: 
 
 const CARD_HAIR = 1;
 const styles = StyleSheet.create({
-  headerWrap: { backgroundColor: C.paper },
-  header: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingHorizontal: GEO.paddingPx, paddingTop: 10, paddingBottom: 11, backgroundColor: C.paper },
-  monogram: { width: 38, height: 38, borderRadius: 13, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
-  monogramText: { fontFamily: displayFace(800), fontSize: 16, fontWeight: '800', color: C.onAccent },
+  headerWrap: { backgroundColor: C.card, borderBottomWidth: CARD_HAIR, borderBottomColor: C.hairline },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: L.outerInsetDp, paddingVertical: 8, minHeight: L.headerMinDp, backgroundColor: C.card },
   headerTitles: { flex: 1 },
-  wordmark: { fontFamily: displayFace(800), fontSize: 18, fontWeight: '800', letterSpacing: 18 * -0.01, color: C.ink },
-  headerSub: { fontFamily: textFace(400), fontSize: 11.5, fontWeight: '400', color: C.sub },
-  backChip: { alignSelf: 'flex-start', paddingHorizontal: GEO.paddingPx, paddingTop: 8, minHeight: 32, justifyContent: 'center' },
+  wordmark: { fontFamily: displayFace(800), fontSize: 22, fontWeight: '800', color: C.accent },
+  headerSub: { fontFamily: textFace(400), fontSize: 14, fontWeight: '400', color: C.sub },
+  backChip: { alignSelf: 'flex-start', paddingHorizontal: L.outerInsetDp, minHeight: L.interactiveMinDp, justifyContent: 'center' },
   backChipText: { ...ty('caps'), color: C.accentDeepAlt },
 
   posterTitle: { fontFamily: displayFace(800), fontSize: 23, fontWeight: '800', letterSpacing: 23 * -0.02, color: C.ink },
@@ -633,13 +638,13 @@ const styles = StyleSheet.create({
   // privacy line, a warm-surface « Raccrocher » pill. All tokens, no hex.
   relaisBar: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 11, backgroundColor: DARK.band, borderRadius: rad('card'), paddingVertical: 12, paddingHorizontal: 16 },
   relaisDots: { flexDirection: 'row', gap: 5 },
-  relaisDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.accent },
+  relaisDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.accentSoft },
   relaisPrivacy: { ...ty('caps'), color: DARK.bandText, flex: 1 },
   relaisHangUp: { backgroundColor: C.card, borderRadius: rad('pill'), paddingVertical: 8, paddingHorizontal: 14 },
   relaisHangUpText: { ...ty('pill'), color: C.ink, textTransform: 'uppercase' },
-  proofSeal: { width: 78, height: 78, borderRadius: rad('pill'), backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', shadowColor: C.accent, shadowOpacity: 0.5, shadowRadius: 20, shadowOffset: { width: 0, height: 14 }, elevation: 6 },
+  proofSeal: { width: 78, height: 78, borderRadius: rad('pill'), backgroundColor: C.okBg, alignItems: 'center', justifyContent: 'center', shadowColor: C.okBg, shadowOpacity: 0.5, shadowRadius: 20, shadowOffset: { width: 0, height: 14 }, elevation: 6 },
   celScrim: { ...StyleSheet.absoluteFill, backgroundColor: DARK.celebrationScrim, alignItems: 'center', justifyContent: 'center', gap: 20, paddingHorizontal: 32 },
-  celRule: { width: 132, height: 0, borderTopWidth: 3, borderStyle: 'dashed', borderColor: C.accent },
+  celRule: { width: 132, height: 0, borderTopWidth: 3, borderStyle: 'dashed', borderColor: C.okBg },
   // The named ending, ON the scrim. Stretched so the CTA keeps its full width
   // and its ≥44 px target inside the scrim's own horizontal padding.
   celAction: { alignSelf: 'stretch', gap: 11 },
@@ -648,7 +653,7 @@ const styles = StyleSheet.create({
   celNote: { ...ty('body', 'max'), color: DARK.bandText, textAlign: 'center' },
   celSealWrap: { alignItems: 'center' },
   celTitle: { fontFamily: displayFace(800), fontSize: 30, fontWeight: '800', letterSpacing: 30 * 0.02, color: DARK.bandText, textAlign: 'center' },
-  celSub: { fontFamily: textFace(700), fontSize: 11, fontWeight: '700', letterSpacing: 11 * 0.12, textTransform: 'uppercase', color: C.accent, textAlign: 'center' },
+  celSub: { fontFamily: textFace(700), fontSize: 11, fontWeight: '700', letterSpacing: 11 * 0.12, textTransform: 'uppercase', color: C.okBg, textAlign: 'center' },
 
   chip: { alignSelf: 'flex-start', paddingVertical: 4, paddingHorizontal: 9, borderRadius: rad('pill') },
   chipText: { ...ty('pill'), textTransform: 'uppercase' },
@@ -695,12 +700,14 @@ const styles = StyleSheet.create({
   chevron: { fontFamily: displayFace(700), fontSize: 24, color: C.hairlineStrong },
   pressed: { opacity: 0.9, transform: [{ scale: 0.98 }] },
 
-  tabBar: { flexDirection: 'row', backgroundColor: alpha(C.card, 0.92), borderTopWidth: CARD_HAIR, borderTopColor: C.hairline, paddingTop: 8, paddingHorizontal: 6, paddingBottom: 28 },
-  tab: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 8, borderRadius: rad('pill'), minHeight: 44, justifyContent: 'center' },
-  tabActive: { backgroundColor: C.accentSoft },
-  tabLabel: { ...ty('caps'), color: C.sub },
-  tabLabelActive: { color: C.accentDeepAlt },
-
+  dock: { flexDirection: 'row', alignItems: 'stretch', backgroundColor: C.card, borderTopWidth: CARD_HAIR, borderTopColor: C.hairline, paddingBottom: 20 },
+  dockNav: { flex: 1, flexDirection: 'row' },
+  dockTab: { flex: 1, minHeight: L.interactiveMinDp, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingBottom: 8, gap: 6 },
+  dockIndicator: { alignSelf: 'stretch', height: 3, marginHorizontal: 12, borderRadius: 2, backgroundColor: 'transparent' },
+  dockIndicatorOn: { backgroundColor: C.accent },
+  dockLabel: { fontFamily: textFace(600), fontSize: 14, fontWeight: '600', color: C.sub, textAlign: 'center' },
+  dockLabelOn: { fontFamily: textFace(700), fontWeight: '700', color: C.accent },
+  dockSafety: { minWidth: L.safetyRegionMinWidthDp, paddingHorizontal: 8, paddingTop: 8, borderLeftWidth: CARD_HAIR, borderLeftColor: C.hairline, alignItems: 'center', justifyContent: 'center' },
   overline: { ...ty('caps'), color: C.sub },
   centerText: { textAlign: 'center' },
   empty: { alignItems: 'center', paddingVertical: 40, gap: 8 },

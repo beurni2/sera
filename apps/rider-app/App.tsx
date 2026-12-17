@@ -14,7 +14,7 @@ import {
   View,
   type ScrollViewInstance,
 } from 'react-native';
-import { seraTheme, spacing, radius, touch, type as typo, interaction, money } from '@platform/ui-tokens/legacy';
+import { spacing, radius, touch, type as typo, interaction, money } from '@platform/ui-tokens/legacy';
 import {
   FAILURE_REASON_IDS,
   POLICY_CHECK_IDS,
@@ -196,7 +196,7 @@ import {
   SealMark as FasoSealMark,
   ProofSeal as FasoProofSeal,
   Celebration as FasoCelebration,
-  TabBar as FasoTabBar,
+  CourierDock as FasoCourierDock,
   StatusChip as FasoStatusChip,
   Overline as FasoOverline,
   EmptyState as FasoEmptyState,
@@ -240,7 +240,6 @@ import {
  * never a spine node. Offline law unchanged: queued = pending, never done.
  */
 
-const C = seraTheme.colours;
 const T = typo.scale;
 
 type ShiftView = 'off' | 'pending' | 'on';
@@ -2292,7 +2291,7 @@ export default function App() {
               const o = expireOutcome(expirePhase.answer);
               return (
                 <>
-                  <FasoStatusChip tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'} label={t(o.title)} />
+                  <FasoStatusChip tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'} label={t(o.title)} />
                   {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
                 </>
               );
@@ -2327,7 +2326,7 @@ export default function App() {
             const o = refusalOutcome(refusalPhase.answer);
             return (
               <>
-                <FasoStatusChip tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'} label={t(o.title)} />
+                <FasoStatusChip tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'} label={t(o.title)} />
                 {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
               </>
             );
@@ -2436,7 +2435,7 @@ export default function App() {
           )}
           {issue !== null && issue.tone !== 'ok' ? (
             <>
-              <FasoStatusChip tone={issue.tone === 'waiting' ? 'info' : 'bad'} label={t(issue.title)} />
+              <FasoStatusChip tone={issue.tone === 'waiting' ? 'warn' : 'bad'} label={t(issue.title)} />
               {issue.hint === undefined ? null : <FasoBody>{t(issue.hint)}</FasoBody>}
             </>
           ) : null}
@@ -3112,7 +3111,7 @@ export default function App() {
       >
       {/* Full-bleed scroll: the SCREEN is the scroll surface. The chrome (header +
           banners) scrolls WITH the content — NO nested scroll containers, no fixed-
-          region-under-fixed-chrome. The tab dock + the SOS disc stay fixed below. */}
+          region-under-fixed-chrome. The courier dock (tabs + SOS region) stays fixed below. */}
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
@@ -3120,9 +3119,9 @@ export default function App() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* R1's chrome retired: the Faso monogram header (planche l.32–42) — the woven
-            strip, the « S » monogram, the « Séra » identity + the rider certification,
-            the right state chip. The screen NAME lives in each view's body title. */}
+        {/* The R4 header (pack 02): the « Séra » wordmark, the rider's name once
+            signed in, the right state chip. The screen NAME lives in each view's
+            body title. */}
         <FasoHeader
         title={t('app.title')}
         /**
@@ -3194,7 +3193,7 @@ export default function App() {
             * comment justifying its absence reasoned about how useful the data
             * would be to a dispatcher rather than about the person holding the
             * phone. Rendering here gives the sign-in the header, the offline
-            * banner and the SOS disc for free, because it is simply another
+            * banner and the SOS dock for free, because it is simply another
             * screen in the one tree.
             */}
           {WIRED && signInState.kind !== 'signed_in' ? (
@@ -3534,7 +3533,7 @@ export default function App() {
                                 return (
                                   <>
                                     <FasoStatusChip
-                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
+                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
                                       label={t(o.title)}
                                     />
                                     {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
@@ -3566,7 +3565,7 @@ export default function App() {
                                 return (
                                   <>
                                     <FasoStatusChip
-                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
+                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
                                       label={t(o.title)}
                                     />
                                     {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
@@ -3631,7 +3630,7 @@ export default function App() {
                                 <FasoBody>{t('retour.dire')}</FasoBody>
                                 {liveAssignment.codeRetourFournisseur === null ? (
                                   <FasoCard>
-                                    <FasoStatusChip tone="info" label={t('retour.attente_vendeur')} />
+                                    <FasoStatusChip tone="warn" label={t('retour.attente_vendeur')} />
                                     {retourDejaConfirme ? <FasoBody>{t('retour.reconfirmer')}</FasoBody> : null}
                                     <FasoBody>{t('retour.next')}</FasoBody>
                                   </FasoCard>
@@ -3649,7 +3648,7 @@ export default function App() {
                                         return (
                                           <>
                                             <FasoStatusChip
-                                              tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
+                                              tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
                                               label={t(o.title)}
                                             />
                                             {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
@@ -3733,7 +3732,7 @@ export default function App() {
                                 return (
                                   <>
                                     <FasoStatusChip
-                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
+                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
                                       label={t(o.title)}
                                     />
                                     {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
@@ -3800,7 +3799,7 @@ export default function App() {
                                 return (
                                   <>
                                     <FasoStatusChip
-                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
+                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
                                       label={t(o.title)}
                                     />
                                     {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
@@ -3853,7 +3852,7 @@ export default function App() {
                                   <>
                                     <FasoCard>
                                       <FasoStatusChip
-                                        tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
+                                        tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
                                         label={t(o.title)}
                                       />
                                       {/* ⚠ THE HINT WAS BEING SWALLOWED HERE,
@@ -3955,7 +3954,7 @@ export default function App() {
                                 return (
                                   <>
                                     <FasoStatusChip
-                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
+                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
                                       label={t(o.title)}
                                     />
                                     {/* On a later passage « Un souci ? » below already says to
@@ -4010,7 +4009,7 @@ export default function App() {
                                 return (
                                   <>
                                     <FasoStatusChip
-                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
+                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
                                       label={t(o.title)}
                                     />
                                     {/* One call line on a later passage, as above. */}
@@ -4059,7 +4058,7 @@ export default function App() {
                             <>
                               <FasoCard>
                                 <FasoStatusChip
-                                  tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
+                                  tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
                                   label={t(o.title)}
                                 />
                                 {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
@@ -4199,7 +4198,7 @@ export default function App() {
                           return (
                             <>
                               <FasoStatusChip
-                                tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'info' : 'bad'}
+                                tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
                                 label={t(o.title)}
                               />
                               {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
@@ -4817,14 +4816,6 @@ export default function App() {
       </ScrollView>
       </KeyboardAvoidingView>
 
-      {!WIRED && HUBS.includes(screen) && (
-        <FasoTabBar
-          items={[
-            { key: 'service', Icon: IconMoto, label: t('nav.tab_service'), active: screen === 'service', onPress: () => setStack([START]) },
-            { key: 'courses', Icon: IconColis, label: t('nav.tab_courses'), active: screen === 'courses', onPress: () => toCourses() },
-          ]}
-        />
-      )}
 
       {/* R11 « Course validée » peak — a top-level full-screen overlay (outside the
           ScrollView) so the scrim covers the whole screen, never the scroll content.
@@ -4833,9 +4824,16 @@ export default function App() {
         <FasoCelebration label={t('delivered.next')} sublabel={t('delivered.proof_complete')} onDone={() => setCelebrate(false)} />
       )}
 
-      {/* R14 « SOS » — mounted UNCONDITIONALLY, outside every screen branch: one
-          gesture from ANY screen, unmissable, never accidentally triggerable. */}
-      <SosButton label={t('sos.label')} onOpen={openSos} />
+      {/* R4 courier dock (pack 02): the two destinations on the left where
+          this world has them, SOS in its own right region on EVERY screen —
+          one gesture, never a tab, never behind the content. */}
+      <FasoCourierDock
+        items={!WIRED && HUBS.includes(screen) ? [
+          { key: 'service', label: t('nav.tab_service'), active: screen === 'service', onPress: () => setStack([START]) },
+          { key: 'courses', label: t('nav.tab_courses'), active: screen === 'courses', onPress: () => toCourses() },
+        ] : undefined}
+        sos={<SosButton label={t('sos.label')} onOpen={openSos} />}
+      />
       <SosSheet
         state={sos}
         strings={{
@@ -4954,8 +4952,8 @@ function ProofLine({ label }: { label: string }) {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: FASO.paper },
-  // The full-bleed scroll surface (the whole screen). The tab dock + SOS float
-  // below, so the content clears them with a generous bottom pad.
+  // The full-bleed scroll surface (the whole screen). The courier dock sits
+  // below it; the bottom pad keeps the last action clear of the edge.
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: spacing.xxl * 3, flexGrow: 1 },
   content: {
@@ -4979,28 +4977,28 @@ const styles = StyleSheet.create({
   dropWrap: { gap: spacing.lg, paddingHorizontal: spacing.md, paddingTop: spacing.xl },
   dropHint: { textAlign: 'center' },
   listContent: { gap: spacing.sm, paddingBottom: spacing.sm },
-  listFoot: { color: C.muted, fontSize: T.caption.size, lineHeight: T.caption.size * T.caption.lh, textAlign: 'center', paddingVertical: spacing.md },
+  listFoot: { color: FASO.sub, fontSize: T.caption.size, lineHeight: T.caption.size * T.caption.lh, textAlign: 'center', paddingVertical: spacing.md },
   checkList: { gap: spacing.sm },
   certRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   certText: { flex: 1 },
   onRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  onDot: { width: spacing.sm, height: spacing.sm, borderRadius: radius.pill, backgroundColor: C.success },
+  onDot: { width: spacing.sm, height: spacing.sm, borderRadius: radius.pill, backgroundColor: FASO.okFg },
   photoFrame: {
     minHeight: spacing.xxl * 3,
     borderWidth: interaction.hairline.thin,
-    borderColor: C.hairlineMid,
-    backgroundColor: C.sand,
+    borderColor: FASO.hairline,
+    backgroundColor: FASO.tintCard,
     alignItems: 'center',
     justifyContent: 'center',
     padding: spacing.lg,
   },
-  cornerTick: { position: 'absolute', width: interaction.cornerTick.sizePx, height: interaction.cornerTick.sizePx, borderColor: C.scrim },
+  cornerTick: { position: 'absolute', width: interaction.cornerTick.sizePx, height: interaction.cornerTick.sizePx, borderColor: FASO.ink },
   tickTL: { top: spacing.sm, left: spacing.sm, borderTopWidth: interaction.cornerTick.strokePx, borderLeftWidth: interaction.cornerTick.strokePx },
   tickTR: { top: spacing.sm, right: spacing.sm, borderTopWidth: interaction.cornerTick.strokePx, borderRightWidth: interaction.cornerTick.strokePx },
   tickBL: { bottom: spacing.sm, left: spacing.sm, borderBottomWidth: interaction.cornerTick.strokePx, borderLeftWidth: interaction.cornerTick.strokePx },
   tickBR: { bottom: spacing.sm, right: spacing.sm, borderBottomWidth: interaction.cornerTick.strokePx, borderRightWidth: interaction.cornerTick.strokePx },
   linkRow: { alignItems: 'center', paddingVertical: spacing.sm, minHeight: touch.minTargetPx, justifyContent: 'center' },
-  linkText: { color: C.accentStrong, fontSize: T.label.size, lineHeight: T.label.size * T.label.lh, fontWeight: '800', letterSpacing: T.label.ls, textTransform: 'uppercase', textDecorationLine: 'underline' },
+  linkText: { color: FASO.accent, fontSize: T.label.size, lineHeight: T.label.size * T.label.lh, fontWeight: '800', letterSpacing: T.label.ls, textTransform: 'uppercase', textDecorationLine: 'underline' },
   keyRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: touch.minTargetPx },
   keyLabel: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   keyText: { flex: 1 },
@@ -5022,7 +5020,7 @@ const styles = StyleSheet.create({
   proofRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   // GARDE-LISIBLE (founder, 2026-08-14): `C.onInk` here was cream-on-white —
   // the dark-band text token with no dark band under it, 1.05:1. Card ink.
-  proofText: { color: C.ink, fontSize: T.body.size, lineHeight: T.body.size * T.body.lh, flex: 1 },
+  proofText: { color: FASO.ink, fontSize: T.body.size, lineHeight: T.body.size * T.body.lh, flex: 1 },
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -5030,18 +5028,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     minHeight: touch.minTargetPx,
   },
-  footerHint: { color: C.soft, fontSize: T.caption.size, lineHeight: T.caption.size * T.caption.lh },
+  footerHint: { color: FASO.sub, fontSize: T.caption.size, lineHeight: T.caption.size * T.caption.lh },
   resetAction: { minHeight: touch.minTargetPx, justifyContent: 'center', paddingHorizontal: spacing.md },
-  resetActionText: { color: C.muted, fontSize: T.caption.size, lineHeight: T.caption.size * T.caption.lh, fontWeight: '800', letterSpacing: T.label.ls, textTransform: 'uppercase' },
+  resetActionText: { color: FASO.sub, fontSize: T.caption.size, lineHeight: T.caption.size * T.caption.lh, fontWeight: '800', letterSpacing: T.label.ls, textTransform: 'uppercase' },
   previewBanner: {
-    backgroundColor: C.warningTint,
+    backgroundColor: FASO.warnBg,
     borderBottomWidth: interaction.hairline.thin,
-    borderBottomColor: C.warningStripe,
+    borderBottomColor: FASO.warnFg,
     paddingVertical: spacing.xs,
     alignItems: 'center',
   },
   previewBannerText: {
-    color: C.warning,
+    color: FASO.warnFg,
     fontSize: T.labelXS.size,
     lineHeight: T.labelXS.size * T.labelXS.lh,
     fontWeight: '800',

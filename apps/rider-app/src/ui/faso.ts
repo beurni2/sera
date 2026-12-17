@@ -1,4 +1,5 @@
-import { seraColour, sharedColour, type as ftype, radius as fradius, geometry, motion as fmotion } from '@platform/ui-tokens';
+import { type as ftype, radius as fradius, geometry, motion as fmotion } from '@platform/ui-tokens';
+import { seraR4Colour as R4, seraR4CourierLayout } from '@platform/ui-tokens/sera-r4';
 import { displayFace, textFace } from './faso-fonts';
 
 /**
@@ -31,50 +32,61 @@ export const alpha = (hex: string, a: number): string => {
   return `rgba(${r}, ${g}, ${b}, ${a})`;
 };
 
-/** The Séra colour set — README § Color (shared) + § Accent (Séra). Séra's paper
- * is the deeper `paperSera`; the accent is amber with two deep text tones. */
+/** The Séra colour set — the R4 « Slate & Cobalt » pack (canon
+ * `@platform/ui-tokens/sera-r4`, 2026-12-17). The ROLE names stay those every
+ * component already draws with, so the whole app moves through this one seam;
+ * each role resolves to the pack token with the same job (pack 08 § Identity):
+ * cobalt only for actions and selection, green only for a recorded success,
+ * amber for something awaited, red for danger or an actual refusal. */
 export const C = {
-  paper: sharedColour.paperSera,
-  card: sharedColour.card,
-  tintCard: seraColour.tintCard,
-  ink: sharedColour.ink,
-  body: sharedColour.body,
-  sub: sharedColour.sub,
-  hairline: sharedColour.hairline,
-  hairlineStrong: sharedColour.hairlineStrong,
-  hairlineInput: sharedColour.hairlineInput,
-  dim: sharedColour.dim,
-  disabledCta: sharedColour.disabledCta,
-  disabledCtaFg: sharedColour.disabledCtaFg,
-  // the amber accent + its tones (one accent per screen, never two)
-  accent: seraColour.primary,
-  accentDeep: seraColour.deep,
-  accentDeepAlt: seraColour.deepAlt,
-  accentSoft: seraColour.soft,
-  onAccent: seraColour.onPrimary,
-  gold: seraColour.gold,
+  paper: R4.canvas,
+  card: R4.surface,
+  tintCard: R4.soft,
+  ink: R4.ink,
+  body: R4.ink,
+  sub: R4.secondary,
+  hairline: R4.border,
+  // Essential boundaries (inputs, radios, outlined buttons) use the control
+  // border: the pale decorative border may never be a field's only edge.
+  hairlineStrong: R4.controlBorder,
+  hairlineInput: R4.controlBorder,
+  // a pale neutral FILL (pressed key, muted card), never a text colour
+  dim: R4.border,
+  disabledCta: R4.disabledBg,
+  disabledCtaFg: R4.disabledFg,
+  // the cobalt action colour + its tones (actions and selection only)
+  accent: R4.primary,
+  accentDeep: R4.pressed,
+  accentDeepAlt: R4.pressed,
+  accentSoft: R4.soft,
+  onAccent: R4.surface,
   // status pairs
-  okFg: sharedColour.okFg,
-  okBg: sharedColour.okBg,
-  warnFg: sharedColour.warnFg,
-  warnFgAlt: sharedColour.warnFgAlt,
-  warnBg: sharedColour.warnBg,
-  dangerFg: sharedColour.dangerFg,
-  dangerBg: sharedColour.dangerBg,
-  dangerBorder: sharedColour.dangerBorder,
-  mutedFg: sharedColour.mutedFg,
-  mutedBg: sharedColour.mutedBg,
+  okFg: R4.success,
+  okBg: R4.successSoft,
+  warnFg: R4.warning,
+  warnFgAlt: R4.warning,
+  warnBg: R4.warningSoft,
+  dangerFg: R4.danger,
+  dangerBg: R4.dangerSoft,
+  dangerBorder: R4.danger,
+  mutedFg: R4.secondary,
+  mutedBg: R4.canvas,
 } as const;
 
-/** The dark surfaces the README keeps (§ Surfaces sombres conservées) — literals
- * transcribed from « Sera - HANDOFF » §1, the pixel source for what the v2 shared
- * palette does not name (relay/scale ink band, SOS sheet, celebration scrim). */
+/** The courier layout floors of the R4 pack (inset, header, 56 dp primary, 48 dp
+ * targets, the 64 dp SOS region) — numbers, straight from the canon. */
+export const L = seraR4CourierLayout;
+
+/** The dark surfaces still drawn (relay/ladder band, SOS sheet, celebration
+ * scrim) — now the pack's slate ink, not the old warm brown, so no surface keeps
+ * the retired palette. Each screen that the pack redraws light leaves this block
+ * in its own phase. */
 export const DARK = {
-  band: '#1C1710',
-  bandText: '#F6F0E4',
-  sosSheet: '#14100B',
-  sosBorder: '#C43A2C',
-  celebrationScrim: 'rgba(20,14,6,.95)',
+  band: R4.ink,
+  bandText: R4.surface,
+  sosSheet: R4.ink,
+  sosBorder: R4.danger,
+  celebrationScrim: alpha(R4.ink, 0.95),
 } as const;
 
 type Role = keyof typeof ftype.scale;

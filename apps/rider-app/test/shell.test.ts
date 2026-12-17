@@ -53,13 +53,12 @@ describe('rider-app catalog discipline', () => {
     expect(codeOnly).not.toMatch(/['"«][^'"»]*[àâçéèêëîïôùûüÀÂÇÉÈÊËÎÏÔÙÛÜ]/);
   });
 
-  it('app.json static backgroundColor stays equal to the Grand Teint paper (drift guard)', async () => {
-    // WO-FP-SERA transition shim: the rider still renders Grand Teint until the
-    // per-view restyle moves it to the fasoPremium v2 root; the paper drift guard
-    // rides /legacy through the window (repointed to the fasoPremium paper per view).
-    const { seraTheme } = await import('@platform/ui-tokens/legacy');
+  it('app.json static backgroundColor stays equal to the R4 canvas (drift guard)', async () => {
+    // The Séra R4 redesign (phase 1) moved every surface to the pack's canvas;
+    // the launch ground must match it so the first frame does not flash cream.
+    const { seraR4Colour } = await import('@platform/ui-tokens/sera-r4');
     const appConfig = JSON.parse(readFileSync(join(appDir, 'app.json'), 'utf8'));
-    expect(appConfig.expo.backgroundColor).toBe(seraTheme.colours.paper);
+    expect(appConfig.expo.backgroundColor).toBe(seraR4Colour.canvas);
   });
 
   it('the shell bundle imports no node-only barrel (runtime imports of contracts/i18n/commerce-core banned)', () => {

@@ -1,6 +1,6 @@
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useEffect, useRef } from 'react';
-import { alpha, C, DARK, GEO, motionOf, rad, ty } from './faso';
+import { alpha, C, DARK, GEO, L, motionOf, rad, ty } from './faso';
 import { displayFace } from './faso-fonts';
 import { useReducedMotion } from './reduced-motion';
 import { IconSos } from './icons';
@@ -12,14 +12,16 @@ import { IconSos } from './icons';
  * src/ui/kit.tsx; this is now the only SOS sheet there is): queued shows NO
  * acknowledgment (offline never lies), raised/escalated show a clearly-marked
  * « (aperçu) » sandbox stand-in for the inbound ack (the rider never self-acks),
- * the chain is raised → ack → enroute → clos. The sheet is the README's dark
- * surface `#14100B` with a 3px red top edge; it rises on fpUp; reduced-motion safe.
+ * the chain is raised → ack → enroute → clos. The sheet is the dark slate
+ * surface (DARK.sosSheet) with a 3px red top edge until phase 8 redraws it; it
+ * rises on fpUp; reduced-motion safe.
  */
 
 export type SosState = 'closed' | 'confirm' | 'queued' | 'raised' | 'escalated' | 'acknowledged' | 'over';
 
-/** The SOS disc — on every screen, one gesture, unmissable yet not accidental
- * (opening only reveals the sheet; firing is a deliberate hold). */
+/** The SOS target — in the dock's own region on every screen, one gesture,
+ * unmissable yet not accidental (opening only reveals the sheet; firing is a
+ * deliberate hold). */
 export function SosButton({ label, onOpen }: { label: string; onOpen: () => void }) {
   return (
     <Pressable
@@ -28,7 +30,7 @@ export function SosButton({ label, onOpen }: { label: string; onOpen: () => void
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <IconSos size={ty('caps').fontSize} color={C.card} />
+      <IconSos size={ty('caps').fontSize} color={C.dangerFg} />
       <Text style={styles.buttonText}>{label}</Text>
     </Pressable>
   );
@@ -151,19 +153,21 @@ const bez = (tf: string): ((t: number) => number) => {
 };
 
 const styles = StyleSheet.create({
+  // R4 pack 02: SOS sits in its own dock region — a 48 dp outlined danger
+  // target with its label, not a floating disc over the content.
   button: {
-    position: 'absolute', right: 16, bottom: 20, width: 58, height: 58, borderRadius: rad('pill'),
-    backgroundColor: DARK.band, borderWidth: 2.5, borderColor: DARK.sosBorder, alignItems: 'center', justifyContent: 'center',
+    minWidth: L.interactiveMinDp, minHeight: L.interactiveMinDp, paddingHorizontal: 10, borderRadius: rad('button', 'min'),
+    backgroundColor: C.dangerBg, borderWidth: 1.5, borderColor: C.dangerBorder, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 4,
   },
-  // « SOS » 13/800 Bricolage (HANDOFF § R14): display face + pixel-source size.
-  buttonText: { ...ty('pill'), color: C.card, fontFamily: displayFace(800), fontSize: 13, fontWeight: '800' },
+  buttonText: { ...ty('pill'), color: C.dangerFg, fontFamily: displayFace(800), fontSize: 14, fontWeight: '800' },
   pressed: { opacity: 0.9, transform: [{ scale: 0.97 }] },
 
   scrimWrap: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
   scrim: { ...StyleSheet.absoluteFill, backgroundColor: alpha(C.ink, 0.45) },
   sheet: { backgroundColor: DARK.sosSheet, borderTopWidth: 3, borderTopColor: DARK.sosBorder, borderTopLeftRadius: rad('sheet'), borderTopRightRadius: rad('sheet'), padding: GEO.paddingPx, gap: 8 },
   title: { ...ty('view'), color: DARK.bandText },
-  titleAmber: { ...ty('view'), color: C.accent },
+  // Awaited states are amber (pack 08), in its light tone so it reads on the dark sheet.
+  titleAmber: { ...ty('view'), color: C.warnBg },
   hint: { ...ty('body', 'max'), color: alpha(DARK.bandText, 0.82) },
   note: { ...ty('caps'), color: alpha(DARK.bandText, 0.6) },
   hold: { backgroundColor: DARK.sosBorder, minHeight: 64, borderRadius: rad('button'), alignItems: 'center', justifyContent: 'center', marginTop: 12 },
