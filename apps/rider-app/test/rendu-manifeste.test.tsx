@@ -111,6 +111,7 @@ describe('MANIFESTE-1 — the one current stop on the course screen', () => {
     const { s } = await signedIn([logistics(state)]);
     await s.press('Accepter la course');
     expect(s.texts().length, 'the tree unmounted').toBeGreaterThan(0);
+    await s.press('Continuer le ramassage');
     expect(s.shows('Étape en cours : ramassage chez le vendeur'), JSON.stringify(s.texts())).toBe(true);
 
     state.carried = true;

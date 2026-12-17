@@ -18,7 +18,8 @@ import { affectation, moi } from './doubles/reponses-sera';
  *  · a course closed with the package no longer his: « Séra a fermé cette
  *    course. »; taken back before the seal: « Séra a repris cette course. »;
  *    each followed by « Si vous avez encore le colis, gardez-le et appelez
- *    Séra. » and a « Fermer » that clears it;
+ *    Séra. » and a « Fermer » that clears it — on the taken-back card (R15)
+ *    the way on is « Actualiser », and the read that lands clears it;
  *  · a course this phone saw end (handed to the buyer) leaves with no card.
  *
  * These walks mount the REAL app and press the REAL controls; only
@@ -314,7 +315,7 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     s.unmount();
   });
 
-  it('taken back at the stall before the seal: « Séra a repris cette course. », the next step, and « Fermer » clears it', async () => {
+  it('taken back at the stall before the seal: « Séra a repris cette course. », the next step, and « Actualiser » clears it once the read lands', async () => {
     const m = monde();
     const { s, w } = await ouvrir(m);
     await s.press('Oui', 2);
@@ -328,7 +329,10 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     expect(s.canPress('Envoyer la vérification'), 'the stall left with the course').toBe(false);
     expect(s.canPress('SOS'), 'SOS stays pressable over the card').toBe(true);
 
-    await s.press('Fermer');
+    // R15: no « Fermer »; the one way on is a fresh read, which closes the card.
+    expect(s.shows('Fermer'), ecran(s)).toBe(false);
+    await s.press('Actualiser');
+    await s.settle();
     expect(s.shows(REPRISE), 'the card closed').toBe(false);
     expect(s.shows(AUCUNE), ecran(s)).toBe(true);
     expect(s.canPress('Passer hors ligne')).toBe(true);
@@ -381,7 +385,7 @@ describe('the card outlives a kill: the phone remembers the course it last carri
     return { s: s2, w };
   }
 
-  it('taken back at the stall while the app was killed: the relaunch says « Séra a repris cette course. » and the next step; « Fermer » clears it, and the launch after says nothing', async () => {
+  it('taken back at the stall while the app was killed: the relaunch says « Séra a repris cette course. » and the next step; « Actualiser » clears it, and the launch after says nothing', async () => {
     const m = monde();
     const { s } = await ouvrir(m);
     await s.press('Oui', 2);
@@ -392,7 +396,8 @@ describe('the card outlives a kill: the phone remembers the course it last carri
     expect(r.s.shows(REPRISE), `the rider is told why the course left: ${ecran(r.s)}`).toBe(true);
     expect(r.s.shows(AIDE), ecran(r.s)).toBe(true);
     expect(r.s.shows(FERMEE) || r.s.shows(GARDE), 'one card, the one that is true').toBe(false);
-    await r.s.press('Fermer');
+    await r.s.press('Actualiser');
+    await r.s.settle();
     expect(r.s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(r.s.shows(REPRISE), 'the card closed').toBe(false);
     expect(r.s.shows(AUCUNE), ecran(r.s)).toBe(true);

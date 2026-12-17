@@ -97,6 +97,8 @@ async function onCourse(routes: readonly Route[], around?: (inner: typeof fetch)
   await s.type(CODE);
   await s.press('Me connecter');
   await s.press('Accepter la course');
+  // R16 first: the way to the stall, then the pickup on his tap.
+  await s.press('Continuer le ramassage');
   expect(s.shows('Vérifier le colis'), JSON.stringify(s.texts())).toBe(true);
   return { s, w };
 }

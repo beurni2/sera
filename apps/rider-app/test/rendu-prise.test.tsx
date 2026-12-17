@@ -56,6 +56,7 @@ describe('the stall waits for the supplier, and nothing about custody leaves the
     state.codeScelle = 'SC-4K7M-9PQR';
     const { s, w } = await signedIn([logistiqueCourse(state, ORDER), custody]);
     await s.press('Accepter la course');
+    await s.press('Continuer le ramassage');
     expect(s.shows('ABC-DEF'), `the ramassage code is his once he accepted: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Oui', 2);
     await s.press('Oui', 1);
@@ -119,7 +120,7 @@ describe('a shift does not end on a course still in hand', () => {
     expect(s.shows('Pas de réponse. Réessayez dans un moment.'), 'the cause is named, never « no answer »').toBe(false);
 
     await s.poll();
-    expect(s.shows('Une course pour vous'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Nouvelle course'), JSON.stringify(s.texts())).toBe(true);
     expect(s.canPress('Accepter la course')).toBe(true);
   });
 });

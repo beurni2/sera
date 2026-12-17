@@ -1836,18 +1836,6 @@
     "screenClass": "status"
   },
   {
-    "key": "course.proposee_titre",
-    "fr": "Une course pour vous",
-    "register": "neutral",
-    "screenClass": "general"
-  },
-  {
-    "key": "course.proposee_aide",
-    "fr": "Regardez le lieu, puis acceptez. Passé l'heure indiquée, elle repart dans la file.",
-    "register": "neutral",
-    "screenClass": "instruction"
-  },
-  {
     "key": "course.lieu_apres_accord",
     "fr": "Vous voyez le quartier. Le lieu exact arrive quand vous acceptez.",
     "register": "neutral",
@@ -2656,5 +2644,167 @@
     "fr": "Séra n'ouvre vos photos que si vous choisissez d'en envoyer une comme preuve.",
     "register": "neutral",
     "screenClass": "instruction"
+  },
+  {
+    "key": "etape.ramassage",
+    "fr": "Ramassage",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "etape.en_route",
+    "fr": "En route",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "etape.remise",
+    "fr": "Remise",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "etape.terminee",
+    "fr": "Terminée",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "course.assignee",
+    "fr": "Course assignée par Séra",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "course.ramassage_puis",
+    "fr": "Ramassage chez le fournisseur, puis livraison.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.livraison_a",
+    "fr": "Livraison à",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "course.livraison",
+    "fr": "Livraison",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "course.repondre_avant",
+    "fr": "Répondez avant",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.apres_delai",
+    "fr": "Après, la course repart dans la file.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.titre_acceptation",
+    "fr": "Acceptation en cours",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "course.accord_attente",
+    "fr": "Séra reçoit votre accord.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.accord_incertain",
+    "fr": "Votre accord n'est pas confirmé. Séra relit la course.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.accord_pas_recu",
+    "fr": "Séra n'a pas encore votre accord. Vous pouvez accepter encore.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.accord_hors_reseau",
+    "fr": "Pas de réseau. Votre accord n'est pas envoyé. Réessayez quand le réseau revient.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.titre_indispo",
+    "fr": "Course non disponible",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "course.delai_passe",
+    "fr": "Le temps pour accepter est passé.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.plus_pour_vous",
+    "fr": "Cette course n'est plus pour vous.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.titre_ramassage",
+    "fr": "Aller au ramassage",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "course.chez_fournisseur",
+    "fr": "Ramassage chez le fournisseur",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "course.pas_sous_garde",
+    "fr": "Le colis n'est pas encore sous votre garde.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.livraison_ensuite",
+    "fr": "Ensuite, la livraison ici :",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "course.indications_arret",
+    "fr": "Regardez les indications à l'arrêt, jamais en roulant.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "course.continuer_ramassage",
+    "fr": "Continuer le ramassage",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "course.indications_indispo",
+    "fr": "Indications indisponibles",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "course.repere_pas_arrive",
+    "fr": "Le repère de la livraison n'est pas encore arrivé.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.actualiser_indications",
+    "fr": "Actualiser les indications",
+    "register": "neutral",
+    "screenClass": "label"
   }
 ]

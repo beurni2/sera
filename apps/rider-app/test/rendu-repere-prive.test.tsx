@@ -57,7 +57,7 @@ async function signedIn(routes: readonly Route[]) {
 describe('the proposal shows the area; her place and voice come with « Accepter »', () => {
   it('offered: the area, the sentence and « Accepter » — no landmark card, no voice, no Itinéraire', async () => {
     const s = await signedIn([avecPin(freshCourse())]);
-    expect(s.shows('Une course pour vous'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Nouvelle course'), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows('Gounghin, Ouagadougou'), 'the area is on the proposal').toBe(true);
     expect(s.shows('Vous voyez le quartier. Le lieu exact arrive quand vous acceptez.')).toBe(true);
     expect(s.shows('La pharmacie du marché')).toBe(false);
@@ -90,7 +90,9 @@ describe('the proposal shows the area; her place and voice come with « Accepter
     expect(s.texts().length, 'the tree survived the watchdog').toBeGreaterThan(0);
     expect(s.shows('La note ne se lit pas. Vérifiez le réseau et réessayez.'), JSON.stringify(s.texts())).toBe(true);
     expect(s.canPress('Écouter le repère'), 'the retry is offered').toBe(true);
-    expect(s.canPress('Oui'), 'the pickup check-up is still his next step').toBe(true);
+    expect(s.canPress('Continuer le ramassage'), 'the way on to the pickup is still his next step').toBe(true);
+    await s.press('Continuer le ramassage');
+    expect(s.canPress('Oui'), 'the pickup check-up follows').toBe(true);
     s.unmount();
   });
 
@@ -105,7 +107,7 @@ describe('the proposal shows the area; her place and voice come with « Accepter
     expect(s.texts().length, 'the tree survived the failed load').toBeGreaterThan(0);
     expect(s.shows('La note ne se lit pas. Vérifiez le réseau et réessayez.'), JSON.stringify(s.texts())).toBe(true);
     expect(s.canPress('Écouter le repère'), 'the retry is offered').toBe(true);
-    expect(s.canPress('Oui'), 'the pickup check-up is still his next step').toBe(true);
+    expect(s.canPress('Continuer le ramassage'), 'the way on to the pickup is still his next step').toBe(true);
 
     __modeChargement(null);
     await s.press('Écouter le repère');
@@ -134,7 +136,7 @@ describe('the proposal shows the area; her place and voice come with « Accepter
     course = 'as-B';
     state.status = 'active_unacknowledged';
     await s.poll();
-    expect(s.shows('Une course pour vous'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Nouvelle course'), JSON.stringify(s.texts())).toBe(true);
 
     // Accepting B: the row is back at rest (A's player was stopped, never
     // left running), and listening makes a new player.
