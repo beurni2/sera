@@ -107,7 +107,7 @@ describe('the reasons a rider can give at the door', () => {
     expect(s.canPress('Enregistrer son accord'), ecran(s)).toBe(true);
 
     await s.press('Un souci ?');
-    expect(s.shows('Dites-nous ce qui bloque.'), ecran(s)).toBe(true);
+    expect(s.shows('Quel est le blocage ?'), ecran(s)).toBe(true);
     expect(s.canPress('Cliente absente'), ecran(s)).toBe(true);
     expect(s.shows(ARGENT) || s.shows(PANNE), `no money reason before her accord: ${ecran(s)}`).toBe(false);
     await s.press('Retour');
@@ -117,8 +117,9 @@ describe('the reasons a rider can give at the door', () => {
     await s.press('Un souci ?');
     expect(s.canPress(ARGENT) && s.canPress(PANNE), ecran(s)).toBe(true);
     await s.press(ARGENT);
+    await s.press('Enregistrer la situation');
     expect(refus(w)).toEqual(['insufficient_balance']);
-    expect(s.canPress('Le temps est passé'), ecran(s)).toBe(true);
+    expect(s.canPress('Vérifier la fin du délai'), ecran(s)).toBe(true);
     s.unmount();
   }, 30_000);
 
@@ -129,8 +130,9 @@ describe('the reasons a rider can give at the door', () => {
     await s.press('Un souci ?');
     expect(s.shows(ARGENT) || s.shows(PANNE), ecran(s)).toBe(false);
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     expect(refus(w)).toEqual(['honest_absence']);
-    expect(s.canPress('Le temps est passé'), ecran(s)).toBe(true);
+    expect(s.canPress('Vérifier la fin du délai'), ecran(s)).toBe(true);
     s.unmount();
   }, 30_000);
 });

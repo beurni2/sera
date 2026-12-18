@@ -436,8 +436,9 @@ async function jusquAuReport(seul: boolean) {
   for (const o of ordresCourse) expect(world.ledgers[o]!.inspection, `her accord on ${o}`).toBe('accepted');
   await s.press('Un souci ?');
   await s.press('Panne du paiement');
+  await s.press('Enregistrer la situation');
   world.expired = true;
-  await s.press('Le temps est passé');
+  await s.press('Vérifier la fin du délai');
   for (const o of ordresCourse) {
     expect(world.ledgers[o]!.expiredInto, `on screen: ${JSON.stringify(s.texts())}`).toBe('reschedule');
     expect(world.ledgers[o]!.inspection, 'the window ended the attempt and its inspection').toBeNull();
@@ -449,6 +450,8 @@ async function jusquAuReport(seul: boolean) {
 /** Her accord at the 2nd passage, on every article she keeps: each a NEW act custody records, never the first visit's answer replayed. */
 async function accordDuDeuxiemePassage(s: Awaited<ReturnType<typeof mountRider>>, calls: () => Calls, world: World, ordresCourse: readonly string[], seul: boolean, premieres: Record<string, string>, relancee = false) {
   expect(s.shows('2e passage'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+  // Pack R52 « Nouveau passage » — read before her door.
+  await s.press('Voir le prochain arrêt');
   // A relaunched phone holds none of the first passage's acts: a single
   // order's door opens on its own first page again (pack R33).
   if (seul && relancee) await s.press("Continuer l'inspection");
@@ -510,7 +513,9 @@ async function jusquALAttente(reseau?: () => void) {
   if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
   await s.press('La cliente le refuse');
   await s.press('L’article a un problème');
+  await s.press('Continuer');
   await s.press('Oui, intact');
+  await s.press('Enregistrer le constat');
   expect(world.ledgers[A]!.inspection).toBe('valid_rejection');
   expect(world.ledgers[A]!.returnOpen, 'the pagne is re-sealed for home').toBe(true);
   // Logistics hears the bag open: the rider's return key arrives with it.
@@ -533,13 +538,14 @@ async function jusquALAttente(reseau?: () => void) {
   await s.press('Un souci ?');
   expect(s.canPress('Panne du paiement'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   await s.press('Panne du paiement');
+  await s.press('Enregistrer la situation');
   expect(actes(w.calls, '/rider/door/refusal').map((f) => [f.orderId, f.body?.['reasonCode']])).toEqual([[B, 'provider_failure']]);
   expect(world.ledgers[A]!.ladder, 'the pagne going home is never on the ladder').toBeNull();
-  expect(s.shows('On attend un peu.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+  expect(s.shows('On attend un peu'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
   // The window passes: the sandals are rescheduled, the pagne is still going home.
   world.expired = true;
-  await s.press('Le temps est passé');
+  await s.press('Vérifier la fin du délai');
   expect(world.ledgers[B]!.expiredInto).toBe('reschedule');
   const attente = s.texts();
   return { s, w, state, world, attente, routes };
@@ -727,7 +733,9 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
     await s.press('La cliente le refuse');
     await s.press('L’article a un problème');
+    await s.press('Continuer');
     await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
     expect(world.ledgers[A]!.returnOpen, 'the pagne is re-sealed for home').toBe(true);
     // Custody's message to logistics is late: the session still says both are on their way.
     await s.poll();
@@ -736,9 +744,10 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     expect(world.ledgers[B]!.inspection).toBe('accepted');
     await s.press('Un souci ?');
     await s.press('Panne du paiement');
+    await s.press('Enregistrer la situation');
     expect(actes(w.calls, '/rider/door/refusal').map((f) => [f.orderId, f.body?.['reasonCode']])).toEqual([[B, 'provider_failure']]);
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(world.ledgers[B]!.expiredInto).toBe('reschedule');
     expect(state.etats, 'logistics still says both are on their way').toEqual({ [A]: 'en_cours', [B]: 'en_cours' });
 
@@ -781,8 +790,9 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     // Her payment fails at the provider; the window passes.
     await s.press('Un souci ?');
     await s.press('Panne du paiement');
+    await s.press('Enregistrer la situation');
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(world.ledgers[A]!.expiredInto).toBe('reschedule');
     expect(world.ledgers[A]!.inspection, 'the window ended the attempt and its inspection').toBeNull();
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -866,4 +876,28 @@ describe('the next passage is a new door visit: her accord is asked again, and c
       }
     }, 20_000);
   }
+});
+
+/** Pack R47 — an article's refusal page open on the last visit stays behind. */
+describe('Séra R4 phase 7 — a new visit forgets the last visit’s open article page', () => {
+  it('pay at the door, a package: she comes back, the pagne’s « Refus d’un article » is open, the founder fixes the 2nd passage → R52, then the list again, the refusal page gone, nothing sent', async () => {
+    const { s, w, state } = await jusquAuReport(false);
+    await s.press('La cliente est là');
+    if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
+    await s.press('La cliente le refuse');
+    expect(s.texts(), `on screen: ${JSON.stringify(s.texts())}`).toContain("Refus d'un article");
+    await s.press('L’article a un problème');
+    const avant = w.calls.filter((c) => c.path === '/rider/door/inspection').length;
+
+    state.passage = 2;
+    await s.poll();
+    expect(s.texts(), `on screen: ${JSON.stringify(s.texts())}`).toContain('Nouveau passage');
+    await s.press('Voir le prochain arrêt');
+    expect(s.texts(), `the last visit's page stays behind: ${JSON.stringify(s.texts())}`).not.toContain("Refus d'un article");
+    expect(s.shows('Articles du colis'), `a new visit opens on the list: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Vérifier le premier article');
+    expect(s.texts(), `the pagne is asked afresh: ${JSON.stringify(s.texts())}`).not.toContain("Refus d'un article");
+    expect(s.canPress('La cliente le garde'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(w.calls.filter((c) => c.path === '/rider/door/inspection').length, 'nothing was recorded on the way').toBe(avant);
+  }, 20_000);
 });

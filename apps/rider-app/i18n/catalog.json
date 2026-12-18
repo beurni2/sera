@@ -307,7 +307,7 @@
   },
   {
     "key": "retry.expired_action",
-    "fr": "Le temps est passé",
+    "fr": "Vérifier la fin du délai",
     "register": "neutral",
     "screenClass": "general"
   },
@@ -1999,7 +1999,13 @@
   },
   {
     "key": "retry.not_expired_hint",
-    "fr": "Attendez l'heure indiquée, puis réessayez ici même.",
+    "fr": "Attendez l'heure écrite, puis vérifiez à nouveau ici.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "retry.revenir_delai",
+    "fr": "Revenez au délai, et vérifiez encore à l'heure écrite.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -3238,5 +3244,149 @@
     "fr": "La cliente paie sur sa page de commande. Ensuite, entrez de nouveau son code.",
     "register": "money",
     "screenClass": "instruction"
+  },
+  {
+    "key": "reason.titre",
+    "fr": "Quel est le blocage ?",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "reason.choisir",
+    "fr": "Choisissez ce qui se passe.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "reason.seul_sera",
+    "fr": "Vous dites ce qui se passe. Séra décide de la suite.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "reason.enregistrer",
+    "fr": "Enregistrer la situation",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "colis.titre_refus",
+    "fr": "Refus d'un article",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "colis.refus_enregistrer",
+    "fr": "Enregistrer le refus",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "colis.refus_suite",
+    "fr": "Continuer",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "reject.titre_probleme",
+    "fr": "Problème avec le produit",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "reject.probleme_aide",
+    "fr": "Dites seulement ce que vous voyez. Séra décide de la suite.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "reject.enregistrer",
+    "fr": "Enregistrer le constat",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "retry.titre",
+    "fr": "On attend un peu",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retry.delai_sera",
+    "fr": "Délai fourni par Séra",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retry.heure_absente",
+    "fr": "Séra n'a pas donné l'heure.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "retry.seul_sera",
+    "fr": "Seul Séra peut dire que le délai est fini.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "retry.titre_non_termine",
+    "fr": "Délai non terminé",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retry.retour_delai",
+    "fr": "Retour au délai",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "retry.titre_paye",
+    "fr": "Paiement confirmé pendant l'attente",
+    "register": "money",
+    "screenClass": "label"
+  },
+  {
+    "key": "retry.reprendre",
+    "fr": "Reprendre la remise",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "reschedule.titre",
+    "fr": "Livraison interrompue",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "reschedule.prochaine_action",
+    "fr": "Voir la prochaine action",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "reschedule.rien_nouveau",
+    "fr": "Pas encore de nouvelle de Séra. Gardez le colis avec vous.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "reschedule.titre_nouveau_passage",
+    "fr": "Nouveau passage",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "reschedule.nouveau_passage_aide",
+    "fr": "Séra a fixé ce nouveau passage. Le colis reste avec vous jusqu'à la remise.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "reschedule.prochain_arret",
+    "fr": "Voir le prochain arrêt",
+    "register": "neutral",
+    "screenClass": "general"
   }
 ]

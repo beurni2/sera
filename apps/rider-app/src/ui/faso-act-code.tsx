@@ -264,7 +264,52 @@ const styles = StyleSheet.create({
   checkNo: { backgroundColor: C.warnBg, borderColor: C.warnFg },
   checkYesText: { color: C.okFg },
   checkNoText: { color: C.warnFg },
+  choixListe: { gap: 8 },
+  choixLigne: { flex: 0 },
+  choixOn: { backgroundColor: C.accentSoft, borderColor: C.accent },
+  choixOnText: { color: C.ink },
 });
+
+/**
+ * Séra R4 (pack R46–R48) — one answer out of a short list, as one radio
+ * group. Choosing sends nothing: the screen's one primary action records the
+ * choice, so a mis-tap costs a second tap, never an act Séra keeps.
+ */
+export function FasoChoix({
+  label,
+  options,
+  choix,
+  onChoisir,
+}: {
+  readonly label: string;
+  readonly options: readonly { readonly id: string; readonly label: string }[];
+  /** `null` = nothing chosen yet. */
+  readonly choix: string | null;
+  readonly onChoisir: (id: string) => void;
+}) {
+  return (
+    <View style={styles.checkRow}>
+      <Text style={styles.checkLabel}>{label}</Text>
+      <View style={styles.choixListe} accessibilityRole="radiogroup" accessibilityLabel={label}>
+        {options.map((o) => {
+          const choisi = choix === o.id;
+          return (
+            <Pressable
+              key={o.id}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: choisi }}
+              onPress={() => onChoisir(o.id)}
+              style={[styles.checkChoice, styles.choixLigne, choisi && styles.choixOn]}
+            >
+              <View style={[styles.checkMark, choisi && styles.checkMarkOn]} />
+              <Text style={[styles.checkChoiceText, choisi && styles.choixOnText]}>{o.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
 
 /**
  * ═══ SE-LIVE-4c-viii · A CHECK IS ANSWERED, NEVER MERELY LEFT ═══

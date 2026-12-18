@@ -364,9 +364,10 @@ describe('« Renvoyer au vendeur » reaches the article still with the rider', (
     // The buyer is absent: the one window opens on both articles, then passes.
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     expect(actes(w.calls, '/rider/door/refusal').map((f) => f.orderId)).toEqual([A, B]);
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(world.ledgers[A]!.expiredInto).toBe('reschedule');
     expect(world.ledgers[B]!.expiredInto).toBe('reschedule');
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -379,7 +380,9 @@ describe('« Renvoyer au vendeur » reaches the article still with the rider', (
     await s.press('Vérifier le premier article');
     await s.press('La cliente le refuse');
     await s.press('L’article a un problème');
+    await s.press('Continuer');
     await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
     expect(world.ledgers[A]!.validRejection).toBe(true);
     expect(world.ledgers[A]!.returnOpen, 'the pagne is re-sealed for home').toBe(true);
     // Logistics hears the bag open: the pagne goes home, the rider's return

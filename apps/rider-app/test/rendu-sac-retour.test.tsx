@@ -296,7 +296,9 @@ describe('SAC-RETOUR-1 — the rider’s return screen when the bag grows after 
       if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
       await s.press('La cliente le refuse');
       await s.press('L’article a un problème');
+      await s.press('Continuer');
       await s.press('Oui, intact');
+      await s.press('Enregistrer le constat');
       expect(world.ledgers[o]!.returnOpen, `${o} re-sealed for home`).toBe(true);
     }
     expect(s.shows('Rendre le colis au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);

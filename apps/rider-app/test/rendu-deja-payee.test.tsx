@@ -183,7 +183,8 @@ async function retourDecide(s: Screen): Promise<void> {
   await s.press('Enregistrer son accord');
   await s.press('Un souci ?');
   await s.press('Argent pas prêt');
-  await s.press('Le temps est passé');
+  await s.press('Enregistrer la situation');
+  await s.press('Vérifier la fin du délai');
   expect(s.shows(ARRETE), ecran(s)).toBe(true);
   expect(s.canPress(PREPARER), ecran(s)).toBe(true);
 }
@@ -202,10 +203,14 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     await s.press(PREPARER);
     expect(ouvertures(w)).toHaveLength(1);
     expect(s.shows(DEJA_PAYE), ecran(s)).toBe(true);
-    expect(s.shows(DEJA_PAYE_AIDE), ecran(s)).toBe(true);
     expect(s.shows(ARRETE), `the road home has left the screen: ${ecran(s)}`).toBe(false);
     expect(s.shows(PREPARER), ecran(s)).toBe(false);
+    // Pack R51 — her payment inside the wait is its own page first; it does
+    // not yet say what comes next (her accord may come before her code).
+    expect(s.shows(DEJA_PAYE_AIDE), ecran(s)).toBe(false);
+    await s.press('Reprendre la remise');
     expect(s.shows(CODE_ECRAN), ecran(s)).toBe(true);
+    expect(s.shows(DEJA_PAYE_AIDE), ecran(s)).toBe(true);
 
     await s.type(DROP);
     await s.press(REMETTRE);
@@ -268,7 +273,9 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     // This session never held her accord: it is asked again, as on any relaunch.
     expect(second.shows(ARRETE), `the road home has left the screen: ${ecran(second)}`).toBe(false);
     expect(second.shows(PREPARER), ecran(second)).toBe(false);
-    // The door was already at work (the road home was asked): no first page, her accord.
+    // The door was already at work (the road home was asked): no first page,
+    // her payment's page (pack R51), then her accord.
+    await second.press('Reprendre la remise');
     expect(second.canPress('Enregistrer son accord'), ecran(second)).toBe(true);
     second.unmount();
 
@@ -426,6 +433,7 @@ describe('inside the window her refusal opened, she says yes after all', () => {
     await aLaPorte(s);
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     await s.press('Réessayer');
     // Back at her door inside the window: she no longer wants it (card B).
     await s.press('La cliente ne veut plus');
