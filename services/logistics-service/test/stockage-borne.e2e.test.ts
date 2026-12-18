@@ -226,6 +226,8 @@ async function livrer(d: Doors, orderId: string, tag: string): Promise<Json> {
   return res.json;
 }
 
+// Every test here boots a real Worker (some two) inside its own time: the 5 s
+// default is a unit test's budget, and a loaded runner spends 4 s on a boot.
 describe('dispatch storage stays bounded by active work, on the real Worker', () => {
   it('a board or rider read that expires nothing stores nothing', async () => {
     const { mf, dir } = spawn();
@@ -364,7 +366,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     const O2 = 'ord-rejeux-2';
     await faits(d, O2, asOf);
     await courseAcceptee(d, code, RIDER, O2, 'rj2');
-  });
+  }, 60_000);
 
   it('a closed course leaves the hot book, queue and lease for its own stored record; the founder\'s retire then answers « inconnu »', async () => {
     const { mf, dir } = spawn();
@@ -389,7 +391,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     // The board no longer holds that order: the founder's retire says so.
     expect(await d.ops('/ops/order/retirer', { command_id: 'r-arc', orderId: O })).toEqual({ status: 200, json: { ok: true, status: 'inconnu' } });
     expect(stored(dir).has(`course:v1:${O}`)).toBe(true);
-  });
+  }, 60_000);
 
   it('a producer-composed task, a returned course and a package answer their replays as they did after they close', async () => {
     const { mf } = spawn();
@@ -446,7 +448,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     expect(await livrer(d, B, 'col-b')).toEqual({ ok: true, status: 'deja_livree' });
     expect(await d.intake('/intake/funding', { orderId: B, status: 'funded', paymentMode: 'FULL_PREPAY', asOf, package: { packageId: 'col-autre', orderIds: [B, 'ord-x'] } })).toEqual({ status: 409, json: { ok: false, reason: 'package_contradicts_stored' } });
     expect(await d.ops('/ops/task', { command_id: 't-col-b', orderId: B, location: LOC, window: fenetre() })).toMatchObject({ status: 409, json: { ok: false, reason: 'order_already_has_task' } });
-  });
+  }, 60_000);
 
   it('the largest close — a package of ten articles — moves in one write: ten records stored, nothing of it left hot', async () => {
     const { mf, dir } = spawn();
@@ -469,7 +471,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
       for (const id of ids) expect(chaud, key).not.toContain(id);
     }
     for (const id of ids) expect(await livrer(d, id, id)).toEqual({ ok: true, status: 'deja_livree' });
-  });
+  }, 60_000);
 
   it('a second passage fixed by the founder answers its replay the same after the course closes', async () => {
     const { mf } = spawn();
@@ -488,7 +490,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     expect(rejeuAvant.json).toMatchObject({ ok: true, duplicate: true, taskId: fixe.json['taskId'] });
     expect((await livrer(d, O, 'pas'))['status']).toBe('livree');
     expect(await d.ops('/ops/reprogrammer', { command_id: 'rp-pas', orderId: O, fenetre: fen })).toEqual(rejeuAvant);
-  });
+  }, 60_000);
 
   /*
    * A course can close while the object is waiting on custody for that very
@@ -516,7 +518,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     expect((await lecture).status).toBe(200);
     expect(lu<Json>(spawned.dir, `course:v1:${O}`)).toMatchObject({ orderId: O });
     expect(JSON.stringify(lu(spawned.dir, 'snap:custody-facts:v1') ?? {})).not.toContain(O);
-  });
+  }, 60_000);
 
   it('a producer call still in flight when the course closes does not bring its custody row back', async () => {
     let mf!: Miniflare;
@@ -541,7 +543,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     await attendre(() => custody.appels.some((a) => a.path === '/produce/order/open' && a.corps.includes(O2)), 'the next alarm never ran');
     expect(lu<Json>(spawned.dir, `course:v1:${O1}`)).toMatchObject({ orderId: O1, custodyOutbox: { assignmentId: (a1.json['assignment'] as Json)['assignmentId'] } });
     expect(JSON.stringify(lu(spawned.dir, 'snap:custody-outbox:v1'))).not.toContain(O1);
-  });
+  }, 60_000);
 
   it('a return-key arm still in flight when the course closes does not bring the return back', async () => {
     let mf!: Miniflare;
@@ -565,7 +567,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     await attendre(() => custody.appels.some((a) => a.path === '/produce/order/open' && a.corps.includes(O2)), 'the next alarm never ran');
     expect(lu<Json>(spawned.dir, `course:v1:${O1}`)).toMatchObject({ orderId: O1, retours: { [assignmentId]: { orderId: O1 } } });
     expect(JSON.stringify(lu(spawned.dir, 'snap:retours:v1'))).not.toContain(assignmentId);
-  });
+  }, 60_000);
 
   it('the founder\'s return decision still in flight when the course closes is not written over it', async () => {
     let mf!: Miniflare;
@@ -589,7 +591,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     expect(await decision).toEqual({ status: 409, json: { ok: false, reason: 'no_active_course' } });
     expect(lu<Json>(spawned.dir, `course:v1:${O}`)).toMatchObject({ orderId: O });
     expect(JSON.stringify(lu(spawned.dir, 'snap:retour-decide:v1') ?? {})).not.toContain(assignmentId);
-  });
+  }, 60_000);
 
   /*
    * A close whose record is larger than one stored value can hold: here the
@@ -620,7 +622,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     // …along with the refused batch's records: the next writes are stored.
     for (const n of [1, 2]) expect((await d.ops('/ops/riders', { riderId: `rider-apres-${n}`, displayName: 'Après', phoneAlias: `ap${n}` })).status).toBe(200);
     expect(JSON.stringify(lu(dir, 'snap:registry:v1'))).toContain('rider-apres-2');
-  });
+  }, 60_000);
 
   it('a request that resumes after another\'s refused close never stores the move without its record', async () => {
     let mf!: Miniflare;
@@ -648,7 +650,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     const chaud = JSON.stringify(lu(spawned.dir, 'snap:book:v1')).includes(b.assignmentId);
     const range = lu(spawned.dir, `course:v1:${OB}`) !== undefined;
     expect(chaud || range).toBe(true);
-  });
+  }, 60_000);
 
   it('a save the storage refuses fails by name, and the object then serves only what was stored', async () => {
     const { mf, dir } = spawn();
@@ -666,7 +668,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     const registre = JSON.stringify(lu(dir, 'snap:registry:v1'));
     expect(registre).toContain('rider-apres');
     expect(registre).not.toContain('rider-trop-grand');
-  });
+  }, 60_000);
 
   it('a snapshot past 1 MiB leaves an alert the founder can read, on his key only', async () => {
     const { mf, dir } = spawn();
@@ -688,7 +690,7 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     const avant = snapSizes(dir);
     expect(await d.ops('/ops/stockage')).toEqual(alerte);
     expect(snapSizes(dir)).toEqual(avant);
-  });
+  }, 60_000);
 
   it('a value with one two-byte character is watched by its stored size, not by its UTF-8 length', async () => {
     const { mf, dir } = spawn();
@@ -702,5 +704,5 @@ describe('dispatch storage stays bounded by active work, on the real Worker', ()
     expect(alertes).toHaveLength(1);
     expect(alertes[0]).toMatchObject({ key: 'snap:registry:v1' });
     expect(alertes[0]!['bytes'] as number).toBeGreaterThanOrEqual(stocke);
-  });
+  }, 60_000);
 });
