@@ -256,6 +256,12 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     expect(s.shows(GARDE), `the package in his hands is said: ${ecran(s)}`).toBe(true);
     expect(s.shows(GARDE_AIDE), `the next step is said: ${ecran(s)}`).toBe(true);
     expect(s.shows(FERMEE) || s.shows(REPRISE), 'one card, the one that is true').toBe(false);
+    // Pack R58 « Colis sous garde sans course »: the parcel, that no course carries
+    // it, and never straight back to the seller on his own.
+    expect(s.texts(), ecran(s)).toContain('Colis sous garde sans course');
+    expect(s.shows("Aucune course n'est ouverte pour ce colis.")).toBe(true);
+    expect(s.shows("Ne le rapportez pas au vendeur sans l'accord de Séra.")).toBe(true);
+    expect(s.shows('Votre course suivante va venir ici.'), 'no « next course » promise over a parcel with no road').toBe(false);
     expect(s.canPress('Passer hors ligne'), 'no end of the day over a package with no road').toBe(false);
     expect(s.canPress('Actualiser')).toBe(true);
 

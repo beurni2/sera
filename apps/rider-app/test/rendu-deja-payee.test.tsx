@@ -44,7 +44,7 @@ const WINDOW_END = '2026-12-06T09:15:00.000Z';
 const RETSEAL = 'RS-7KQ2-MP4X';
 const DROP = '482913';
 const ARRETE = "La livraison s'arrête ici.";
-const PREPARER = 'Préparer le retour';
+const PREPARER = 'Enregistrer le retour';
 const DEJA_PAYE = 'Elle a déjà payé. Le paiement est confirmé.';
 const DEJA_PAYE_AIDE = 'Demandez-lui son code pour finir la livraison.';
 const CODE_ECRAN = 'Code de remise';
@@ -308,7 +308,9 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     expect(ouvertures(w)).toHaveLength(1);
     expect(s.shows('Séra a refusé.'), ecran(s)).toBe(true);
     expect(s.shows(ARRETE), ecran(s)).toBe(true);
-    expect(s.canPress(PREPARER), ecran(s)).toBe(true);
+    // Pack R55: refused by name — Séra's read is the way on, never a replay.
+    expect(s.canPress('Actualiser'), ecran(s)).toBe(true);
+    expect(s.canPress(PREPARER), ecran(s)).toBe(false);
     expect(s.shows(DEJA_PAYE), ecran(s)).toBe(false);
     expect(s.shows(CODE_ECRAN), ecran(s)).toBe(false);
     s.unmount();
@@ -324,16 +326,16 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     m.horsReseau = true;
     await s.press(PREPARER);
     expect(s.shows(ARRETE), ecran(s)).toBe(true);
-    expect(s.canPress(PREPARER), `the way home must stay pressable: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Réessayer'), `the way home must stay pressable (pack R55): ${ecran(s)}`).toBe(true);
     expect(s.shows(DEJA_PAYE), ecran(s)).toBe(false);
 
     m.horsReseau = false;
-    await s.press(PREPARER);
+    await s.press('Réessayer');
     const ids = ouvertures(w).map((c) => c.body?.['command_id']);
     expect(ids).toHaveLength(2);
     expect(ids[1], 'the retry is the same act').toBe(ids[0]);
     expect(m.returnOpen).toBe(true);
-    expect(s.shows('Rendre le colis au vendeur'), ecran(s)).toBe(true);
+    expect(s.texts().includes('Rendre au vendeur'), ecran(s)).toBe(true);
     s.unmount();
   }, 30_000);
 });

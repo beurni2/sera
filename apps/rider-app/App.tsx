@@ -175,6 +175,20 @@ const TITRE_PORTE: Record<EtatPorte, string> = {
   interrompue: 'reschedule.titre',
 };
 
+/** Phase 7b (pack R54–R59, R68): the road home and the order cancelled after
+ *  the seal, each its own page. */
+type EtatRetour = 'preparer' | 'non_enregistre' | 'rendre' | 'chez_vendeur' | 'pret_valider' | 'bloque' | 'terminee' | 'annulee';
+const TITRE_RETOUR: Record<EtatRetour, string> = {
+  preparer: 'retour.titre_preparer',
+  non_enregistre: 'retour.titre_non_enregistre',
+  rendre: 'retour.titre_rendre',
+  chez_vendeur: 'retour.titre_au_vendeur',
+  pret_valider: 'retour.titre_pret',
+  bloque: 'retour.titre_bloque',
+  terminee: 'retour.titre_termine',
+  annulee: 'annulee.titre',
+};
+
 /** PORTE-CUSTODY part C — the conservative category the door inspection
  *  sends while no category rides the task (founder ruling 2026-08-14,
  *  decision (b): category-less products inspect under the conservative
@@ -695,6 +709,12 @@ export default function App() {
   const [payeVu, setPayeVu] = useState<string | null>(null);
   const [passageVu, setPassageVu] = useState<string | null>(null);
   const [suiteLue, setSuiteLue] = useState<string | null>(null);
+  /** Pack R56 — « Je suis chez le vendeur » turns the road home's first page
+   *  (screen state, per course and passage; nothing is sent). */
+  const [retourVu, setRetourVu] = useState<string | null>(null);
+  /** Pack R58A — the refusal of the two keys he has read again past: the
+   *  page gives way to the return's own page until a new answer comes. */
+  const [blocageLu, setBlocageLu] = useState<CustodyAnswer | null>(null);
   /** Pack R37 — Séra's last word on her code was « payment not confirmed »:
    *  the wait stays on screen while « Actualiser l'autorisation » asks again.
    *  Her code is kept in memory for that one resend, never stored. */
@@ -2572,7 +2592,7 @@ export default function App() {
     t(
       a.etat === 'livree' || livresLocal.includes(a.orderId)
         ? 'colis.etat_remis'
-        : a.etat === 'retournee'
+        : a.etat === 'retournee' || (returnDone(handoverPhase) && enRetourIds.includes(a.orderId))
           ? 'colis.etat_rendu'
           : a.etat === 'en_retour' || retourLocal.includes(a.orderId)
             ? 'colis.etat_en_retour'
@@ -3537,7 +3557,8 @@ export default function App() {
     fin: 'service.titre_fin',
     hors: 'service.titre_hors',
     bloque: 'service.titre_bloque',
-    attente: 'service.titre_attente',
+    // Pack R58: a parcel still his with no course is its own page.
+    attente: colisGardes > 0 ? 'service.titre_sans_course' : 'service.titre_attente',
   };
   /** R15 — a course that left before he held it: the waiting screen becomes
    *  « Course non disponible » until he reads the session again. */
@@ -3743,7 +3764,71 @@ export default function App() {
    *  with him. The holder card leads every road and door screen until her
    *  hand-over, and stays on that page. */
   const bilanApresRemise = etatPorte === 'confirmee' && colis !== null && enRetourIds.length > 0;
-  const gardeEnTete = cadreRoute || (etatPorte !== null && etatPorte !== 'confirmee') || bilanApresRemise;
+  /**
+   * Phase 7b (pack R54–R59, R68) — the road home and an order cancelled
+   * after the seal, one page each, from the same facts the screen's arms
+   * already read: the session's keys and decisions and the acts' answers.
+   * Null wherever an earlier arm of the course screen takes the page.
+   */
+  const routeRetour =
+    liveAssignment !== null &&
+    (colis === null ? returnRoadOpen(returnOpenPhase, liveAssignment.codeRetour, remembered) : enRetourIds.length > 0 && !colisPorteDue);
+  const retourAOuvrir =
+    refusedFinalDue(expirePhase, remembered) || validRejectionDue(inspectionPhase, remembered) || retourDecide || retourDejaDecide;
+  /** The two keys refused by name, not yet read past. */
+  const blocageRetour =
+    handoverPhase.kind === 'answered' && handoverPhase.answer.kind === 'refused' && blocageLu !== handoverPhase.answer;
+  /** Shop+ cancelled this order after the seal: custody refused her accord or her code by name. */
+  const annuleeApresScelle = (phase: ActPhase): boolean =>
+    phase.kind === 'answered' && phase.answer.kind === 'refused' && phase.answer.reason === 'order_cancelled';
+  const etatRetour: EtatRetour | null =
+    ecranService !== null ||
+    liveAssignment === null ||
+    dropDone(dropPhase) ||
+    !roadDeparted(departPhase, remembered) ||
+    !roadArrived(arrivePhase, remembered) ||
+    etatPorte === 'nouveau_passage' ||
+    etatPorte === 'paye_fenetre' ||
+    (etatPorte === 'probleme' && colis === null) ||
+    (colis !== null && colisPorteDue && colisEchelleAuRepos && evidenceIsHeld(evidencePhase))
+      ? null
+      : returnDone(handoverPhase)
+        ? 'terminee'
+        : routeRetour
+          ? blocageRetour
+            ? 'bloque'
+            : liveAssignment.codeRetourFournisseur !== null && liveAssignment.codeRetour !== null
+              ? 'pret_valider'
+              : retourVu === cleIntro
+                ? 'chez_vendeur'
+                : 'rendre'
+          : retourAOuvrir
+            ? returnOpenPhase.kind === 'answered' && !returnOpened(returnOpenPhase.answer)
+              ? 'non_enregistre'
+              : 'preparer'
+            : colis === null && (annuleeApresScelle(dropPhase) || annuleeApresScelle(inspectionPhase))
+              ? 'annulee'
+              : null;
+  /** Why the parcel goes home, as this phone knows it (pack R54, and R55's
+   *  facts that do not change). Her valid refusal: her right, the fault the
+   *  SERVICE's word from this session's answer (a relaunch remembers the
+   *  refusal, not the fault); Séra's decision (REPROGRAMMATION-2: no fee);
+   *  custody's word that it is decided, and nothing more; else the window's
+   *  end on a buyer fault — the fee stays (his ruling). */
+  const raisonsRetour: readonly string[] = validRejectionDue(inspectionPhase, remembered)
+    ? (() => {
+        const fault = inspectionPhase.kind === 'answered' ? validRejectionFault(inspectionPhase.answer) : null;
+        return [t('reject.title'), ...(fault === null ? [] : [t(fault === 'sera' ? 'reject.fault_sera' : 'reject.fault_seller')]), t('reject.no_fee')];
+      })()
+    : retourDecide && !refusedFinalDue(expirePhase, remembered)
+      ? [t('retour.decide_titre'), t('retour.decide_body')]
+      : retourDejaDecide && !refusedFinalDue(expirePhase, remembered)
+        ? [t('retour.deja_decide')]
+        : [t('refused_final.status'), t('refused_final.fee')];
+  /** The supplier's road: its own overline, no stage strip (pack R54–R58A). */
+  const surRouteRetour = etatRetour !== null && etatRetour !== 'terminee' && etatRetour !== 'annulee';
+  const gardeEnTete =
+    cadreRoute || (etatPorte !== null && etatPorte !== 'confirmee') || bilanApresRemise || (etatRetour !== null && etatRetour !== 'terminee');
   /** The four stages, from confirmed acts only; the road home gets no strip.
    *  The ladder's pages are her door's: « Remise ». */
   const etapeStrip: EtapeCourse | null =
@@ -3753,16 +3838,19 @@ export default function App() {
         ? 'en_route'
         : // « Terminée » needs the recorded final outcome: a package with
           // articles still going home is not finished.
-          etatPorte === 'confirmee' && !(colis !== null && enRetourIds.length > 0)
+          (etatPorte === 'confirmee' && !(colis !== null && enRetourIds.length > 0)) || etatRetour === 'terminee'
           ? 'terminee'
-          : etatPorte !== null
-            ? 'remise'
-            : null;
-  /** R43 draws no voice row: the note stops with the hand-over. */
-  const remiseFaite = etatPorte === 'confirmee';
+          : surRouteRetour
+            ? null
+            : etatPorte !== null || etatRetour === 'annulee'
+              ? 'remise'
+              : null;
+  /** R43 and the return's pages draw no voice row: her directions stop with
+   *  the hand-over, and the road home is not hers. */
+  const voixCoupee = etatPorte === 'confirmee' || etatRetour !== null;
   useEffect(() => {
-    if (remiseFaite) repereAudio?.stop();
-  }, [remiseFaite, repereAudio]);
+    if (voixCoupee) repereAudio?.stop();
+  }, [voixCoupee, repereAudio]);
   const titreEcran = coursePerdue
     ? 'course.titre_indispo'
     : ecranService !== null
@@ -3779,9 +3867,11 @@ export default function App() {
                 ? 'route.pret_titre'
                 : bilanApresRemise
                   ? 'colis.titre_bilan'
-                  : etatPorte !== null
-                    ? TITRE_PORTE[etatPorte]
-                    : 'signin.greeting';
+                  : etatRetour !== null
+                    ? TITRE_RETOUR[etatRetour]
+                    : etatPorte !== null
+                      ? TITRE_PORTE[etatPorte]
+                      : 'signin.greeting';
   /** The custody read in the rider's words (pack R12/R60/R61): a package the
    *  ledger places with him, none, or a read Séra could not make — never
    *  « aucun colis » for a read that failed. */
@@ -4031,6 +4121,7 @@ export default function App() {
              */
             <FpIn style={styles.stackGap}>
               {etapeStrip !== null ? <FasoStageStrip current={etapeStrip} /> : null}
+              {surRouteRetour ? <FasoOverline>{t('retour.surtitre')}</FasoOverline> : null}
               <FasoScreenTitle>
                 {etatPorte === 'colis_article' && articlesIndecis[0] !== undefined
                   ? `${t('colis.article')} ${articlesPortes.findIndex((a) => a.orderId === articlesIndecis[0]?.orderId) + 1} ${t('colis.sur')} ${articlesPortes.length}`
@@ -4530,9 +4621,11 @@ export default function App() {
                   ) : null}
                   {/* R43: the hand-over is done; the place, the voice and the
                       course chips leave with the parcel. */}
-                  {etatPorte === 'confirmee' ? null : (
+                  {etatPorte === 'confirmee' || etatRetour === 'terminee' ? null : (
                   <>
-                  {assignmentLines !== null ? (
+                  {/* The road home is the supplier's, not hers: her place and
+                      her voice stay off the return's pages (phase 7b). */}
+                  {etatRetour !== null ? null : assignmentLines !== null ? (
                     <FasoLandmarkCard
                       zone={assignmentLines[2]}
                       lines={assignmentLines}
@@ -4554,7 +4647,7 @@ export default function App() {
                       the rider set off to find her door. Here it sits under the
                       written repère for every rung — pickup, road, arrival,
                       door. */}
-                  {RepereVoix()}
+                  {etatRetour !== null ? null : RepereVoix()}
                   {/* The strip and the holder card say the stage there. */}
                   {gardeEnTete ? null : <FasoStatusChip tone="info" label={t(assignmentStateKey(liveAssignment.status))} />}
                   {colis !== null && !gardeEnTete ? (
@@ -4675,7 +4768,7 @@ export default function App() {
                       <>
                         {/* R30 says it itself, in its own card; on the road
                             and at the door the holder card already does. */}
-                        {pretAPartir || gardeEnTete ? null : (
+                        {pretAPartir || gardeEnTete || etatRetour === 'terminee' ? null : (
                           <FasoCard>
                             <ProofLine label={t('acts.custody_taken')} />
                           </FasoCard>
@@ -4853,135 +4946,177 @@ export default function App() {
                           /* COLIS-FOURNISSEUR-1 — the package's door: each
                              article kept or refused, then her one code. */
                           PorteColisVue()
-                        ) : returnDone(handoverPhase) ? (
+                        ) : etatRetour === 'terminee' ? (
                           /**
                            * ═══ RETOUR-VIVANT-1 — THE ROAD HOME ENDS HERE ═══
-                           *
-                           * The ledger said `returned_to_supplier`: custody
-                           * left this rider for the seller. Sober, not a
-                           * celebration — a return is nobody's win — and never
-                           * a dead end (the delivered screen's own lesson): one
-                           * named button closes it, clears the phase and
-                           * re-asks the session, which logistics has by then
-                           * answered with no course.
+                           * Pack R59 « Course terminée »: the ledger said
+                           * `returned_to_supplier` for every article going
+                           * home, so nothing of this course is left with him.
+                           * Each article's own outcome, a return never called a
+                           * delivery; sober, no payout, and one named way out —
+                           * the session re-asked, which closes the course.
                            */
                           <>
-                            <FasoPosterTitle>{t('retour.done')}</FasoPosterTitle>
+                            <FasoNotice tone="ok" live lines={[t(colis === null ? 'retour.done' : 'retour.tout_regle')]} />
+                            {colis === null ? null : lignes()}
                             <FasoBody>{t('retour.done_next')}</FasoBody>
                             {/* Re-ask the session ONLY (verifier MINOR, closed):
-                                clearing the phase re-armed « Échanger les deux
-                                codes » over a handover the ledger already held
-                                until the sixth wire landed. The phases reset
+                                clearing the phase re-armed the two keys over a
+                                handover the ledger already held. The phases reset
                                 by themselves when the course leaves the session. */}
                             <FasoPrimaryButton label={t('delivered.fermer')} onPress={refreshSession} />
                           </>
-                        ) : (colis === null
-                            ? returnRoadOpen(returnOpenPhase, liveAssignment.codeRetour, remembered)
-                            // A package's return road opens once nothing is left
-                            // for the buyer at her door (what she kept is remis).
-                            : enRetourIds.length > 0 && !colisPorteDue) ? (
+                        ) : routeRetour ? (
                           /**
-                           * ═══ RETOUR-VIVANT-1 — R13 « le retour à deux clés »,
-                           * on the LIVE road ═══
+                           * ═══ RETOUR-VIVANT-1 — the two keys, on the LIVE road ═══
                            *
-                           * The demo shell's two taps are gone from this arm:
-                           * both keys are MACHINE-CARRIED by the session. The
-                           * rider's own (`codeRetour`) is shown and said to the
-                           * supplier; the supplier's (`codeRetourFournisseur`)
-                           * arrives on the poll only once he typed the rider's
-                           * on his console. Until then the button does not
-                           * exist — a wait is a designed state, never a lever
-                           * that cannot work. The one primary act presents both
-                           * keys; custody consumes both or neither.
+                           * Both keys are MACHINE-CARRIED by the session: his
+                           * own (`codeRetour`) is shown and said to the supplier;
+                           * the supplier's (`codeRetourFournisseur`) arrives on
+                           * the poll only once he typed his on his console.
+                           * Pack R56 → R57 → R57A, and R58A on a refusal by name.
+                           * Custody consumes both keys or neither.
                            */
-                          <>
-                            <FasoPosterTitle>{t('retour.title')}</FasoPosterTitle>
-                            <FasoQuoteRule accent>{t('retour.custodian')}</FasoQuoteRule>
-                            {liveAssignment.codeRetour === null ? (
-                              <FasoPendingNotice title={t('retour.code_attente')} lines={[t('retour.two_keys')]} />
-                            ) : (
-                              <>
-                                <FasoSealMark code={liveAssignment.codeRetour} label={t('retour.code_titre')} />
-                                <FasoBody>{t('retour.dire')}</FasoBody>
-                                {liveAssignment.codeRetourFournisseur === null ? (
+                          etatRetour === 'bloque' && handoverPhase.kind === 'answered' ? (
+                            /* Pack R58A « Retour bloqué » — the refusal by its
+                               name, the parcel still his; « Actualiser » reads
+                               Séra again, then the return's page. Never her code. */
+                            (() => {
+                              const o = handoverOutcome(handoverPhase.answer);
+                              const lue = handoverPhase.answer;
+                              return (
+                                <>
+                                  <FasoNotice tone="warn" live lines={[t(o.title), ...(o.hint === undefined ? [] : [t(o.hint)])]} />
+                                  <FasoQuoteRule accent>{t('retour.custodian')}</FasoQuoteRule>
+                                  <FasoPrimaryButton
+                                    label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                                    disabled={relecture}
+                                    onPress={() => relireAvec(() => setBlocageLu(lue))}
+                                  />
+                                </>
+                              );
+                            })()
+                          ) : etatRetour === 'pret_valider' ? (
+                            /* Pack R57A « Retour prêt à valider » — the supplier
+                               confirmed: the one act hands it back; until Séra
+                               answers, the parcel is his. */
+                            <>
+                              <FasoNotice tone="ok" live lines={[t('retour.vendeur_ok')]} />
+                              <FasoNotice tone="warn" lines={[t('retour.garde_jusqua')]} />
+                              {handoverPhase.kind === 'answered' && handoverPhase.answer.kind !== 'refused' ? (
+                                (() => {
+                                  const o = handoverOutcome(handoverPhase.answer);
+                                  return (
+                                    <>
+                                      <FasoStatusChip tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'} label={t(o.title)} />
+                                      {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
+                                    </>
+                                  );
+                                })()
+                              ) : null}
+                              <FasoPrimaryButton
+                                label={t(handoverPhase.kind === 'working' ? 'acts.sending' : 'retour.action')}
+                                disabled={handoverPhase.kind === 'working'}
+                                onPress={sendHandover}
+                              />
+                            </>
+                          ) : etatRetour === 'chez_vendeur' ? (
+                            /* Pack R57 « Retour au fournisseur » — his code, said
+                               to the supplier; the supplier's confirmation is
+                               waited for, never typed here. */
+                            <>
+                              {liveAssignment.codeRetour === null ? (
+                                <FasoPendingNotice title={t('retour.code_attente')} lines={[t('retour.two_keys')]} />
+                              ) : (
+                                <>
+                                  <FasoSealMark code={liveAssignment.codeRetour} label={t('retour.code_titre')} />
+                                  <FasoBody>{t('retour.dire')}</FasoBody>
                                   <FasoCard>
                                     <FasoStatusChip tone="warn" label={t('retour.attente_vendeur')} />
                                     {retourDejaConfirme ? <FasoBody>{t('retour.reconfirmer')}</FasoBody> : null}
                                     <FasoBody>{t('retour.next')}</FasoBody>
                                   </FasoCard>
-                                ) : (
-                                  <>
-                                    <FasoStatusChip tone="ok" label={t('retour.vendeur_ok')} />
-                                    <FasoPrimaryButton
-                                      label={t(handoverPhase.kind === 'working' ? 'acts.sending' : 'retour.action')}
-                                      disabled={handoverPhase.kind === 'working'}
-                                      onPress={sendHandover}
-                                    />
-                                    {handoverPhase.kind === 'answered' ? (
-                                      (() => {
-                                        const o = handoverOutcome(handoverPhase.answer);
-                                        return (
-                                          <>
-                                            <FasoStatusChip
-                                              tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
-                                              label={t(o.title)}
-                                            />
-                                            {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
-                                          </>
-                                        );
-                                      })()
-                                    ) : null}
-                                  </>
-                                )}
-                              </>
-                            )}
-                          </>
-                        ) : refusedFinalDue(expirePhase, remembered) || validRejectionDue(inspectionPhase, remembered) || retourDecide || retourDejaDecide ? (
+                                </>
+                              )}
+                              <FasoQuoteRule accent>{t('retour.custodian')}</FasoQuoteRule>
+                              {suiteLue === `${cleIntro}|retour` ? <FasoNotice tone="info" live lines={[t('retour.rien_nouveau')]} /> : null}
+                              <FasoPrimaryButton
+                                label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                                disabled={relecture}
+                                onPress={() => {
+                                  setSuiteLue(null);
+                                  relireAvec(() => setSuiteLue(`${cleIntro}|retour`));
+                                }}
+                              />
+                            </>
+                          ) : (
+                            /* Pack R56 « Rendre au fournisseur » — what goes
+                               back, in its bag, to the supplier who handed it
+                               over. No address is invented (the read carries
+                               none); the page turns on his word, nothing sent. */
+                            <>
+                              {colis === null ? null : (
+                                <FasoFactCard title={t('retour.portee_titre')} lines={colis.articles.filter((a) => enRetourIds.includes(a.orderId)).map(nom)} />
+                              )}
+                              {scelleRetour === null ? null : <FasoSealMark code={scelleRetour} label={t('retour.scelle_titre')} />}
+                              <FasoBody>{t('retour.destination')}</FasoBody>
+                              <FasoPrimaryButton label={t('retour.chez_vendeur')} onPress={() => setRetourVu(cleIntro)} />
+                            </>
+                          )
+                        ) : retourAOuvrir ? (
                           /**
                            * ═══ RETOUR-VIVANT-1 — R12's refused_final arm and
-                           * the buyer's VALID refusal, both ending in « Préparer
-                           * le retour » ═══
+                           * the buyer's VALID refusal, both ending in the return
+                           * opened on the ledger ═══
                            *
-                           * Buyer fault (the window expired on an escalating
-                           * reason): the money register's calm — the fee stays,
-                           * the package goes home, no shame. Valid refusal: her
-                           * right, the fault named for Séra or the seller by
-                           * the SERVICE, no fee. The one primary act opens the
-                           * return on the ledger with the seal the session
-                           * carries; a missing seal is said, never invented.
+                           * Pack R54 « Préparer le retour »: why it goes home
+                           * (buyer fault: the fee stays, no shame; her valid
+                           * refusal: her right, the fault the SERVICE's; Séra's
+                           * decision), what goes in the bag, the return seal the
+                           * session carries — never invented — and the one act.
+                           * R55 « Retour non enregistré » when that act did not
+                           * land: what failed, what stays recorded, and a retry
+                           * only where a retry can help.
                            */
+                          etatRetour === 'non_enregistre' && returnOpenPhase.kind === 'answered' ? (
+                            (() => {
+                              const o = returnOpenOutcome(returnOpenPhase.answer);
+                              return (
+                                <>
+                                  <FasoNotice tone={o.tone === 'waiting' ? 'warn' : 'bad'} live lines={[t(o.title), ...(o.hint === undefined ? [] : [t(o.hint)])]} />
+                                  {/* What is recorded does not change. */}
+                                  <FasoNotice tone="info" lines={raisonsRetour} />
+                                  <FasoBody>{t('retour.non_enregistre_aide')}</FasoBody>
+                                  {scelleRetour === null ? null : <FasoSealMark code={scelleRetour} label={t('retour.scelle_titre')} />}
+                                  {ArriveeAReprendre(returnOpenPhase)}
+                                  {o.tone === 'refused' ? (
+                                    /* Refused by name: the same act would only
+                                       replay it. Séra's read is the way on. */
+                                    <FasoPrimaryButton
+                                      label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                                      disabled={relecture}
+                                      onPress={relire}
+                                    />
+                                  ) : (
+                                    /* The same act again (its id kept): Séra
+                                       answers what it already holds, or opens it.
+                                       While it travels, « Préparer le retour »
+                                       says « Envoi… ». */
+                                    <FasoPrimaryButton label={t('route.reessayer')} onPress={sendOpenReturn} />
+                                  )}
+                                </>
+                              );
+                            })()
+                          ) : (
                           <>
-                            {validRejectionDue(inspectionPhase, remembered) ? (
-                              <>
-                                <FasoPosterTitle>{t('reject.title')}</FasoPosterTitle>
-                                {/* The fault is the SERVICE's word from this session's
-                                    answer; a relaunch remembers the refusal, not the
-                                    fault, and says nothing it does not know. */}
-                                {(() => {
-                                  const fault = inspectionPhase.kind === 'answered' ? validRejectionFault(inspectionPhase.answer) : null;
-                                  return fault === null ? null : <FasoBody>{t(fault === 'sera' ? 'reject.fault_sera' : 'reject.fault_seller')}</FasoBody>;
-                                })()}
-                                <FasoBody>{t('reject.no_fee')}</FasoBody>
-                              </>
-                            ) : retourDecide && !refusedFinalDue(expirePhase, remembered) ? (
-                              /* REPROGRAMMATION-2 — Séra's decision on a
-                                 rescheduled course: home, and no fee (the
-                                 buyer was absent, not refusing). */
-                              <>
-                                <FasoPosterTitle>{t('retour.decide_titre')}</FasoPosterTitle>
-                                <FasoBody>{t('retour.decide_body')}</FasoBody>
-                              </>
-                            ) : retourDejaDecide && !refusedFinalDue(expirePhase, remembered) ? (
-                              /* Custody's word that the return is decided, and
-                                 nothing more: this phone never heard how. */
-                              <FasoPosterTitle>{t('retour.deja_decide')}</FasoPosterTitle>
-                            ) : (
-                              <>
-                                <FasoPosterTitle>{t('refused_final.status')}</FasoPosterTitle>
-                                <FasoBody>{t('refused_final.fee')}</FasoBody>
-                              </>
-                            )}
+                            <FasoNotice tone="info" lines={raisonsRetour} />
                             <FasoBody>{t('refused_final.next')}</FasoBody>
+                            {colis === null ? null : (
+                              <FasoFactCard
+                                title={t('retour.portee_titre')}
+                                lines={colis.articles.filter((a) => ordresRetour.includes(a.orderId)).map(nom)}
+                              />
+                            )}
                             {scelleRetour === null ? (
                               /* No return seal was minted for this course (composed
                                  before RETOUR-VIVANT-1). Never invent one — say it. */
@@ -5004,18 +5139,29 @@ export default function App() {
                             {returnOpenPhase.kind === 'answered' ? (
                               (() => {
                                 const o = returnOpenOutcome(returnOpenPhase.answer);
-                                return (
-                                  <>
-                                    <FasoStatusChip
-                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
-                                      label={t(o.title)}
-                                    />
-                                    {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
-                                  </>
-                                );
+                                return <FasoStatusChip tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'} label={t(o.title)} />;
                               })()
                             ) : null}
-                            {ArriveeAReprendre(returnOpenPhase)}
+                          </>
+                          )
+                        ) : etatRetour === 'annulee' ? (
+                          /* Pack R68 « Commande annulée après scellé » — Shop+
+                             cancelled it after the seal: her code and her door
+                             payment are refused for it, in the founder's words;
+                             the parcel stays his until Séra says where it goes
+                             (its decision brings « Préparer le retour »). */
+                          <>
+                            <FasoNotice tone="warn" live lines={[t('delivery.commande_annulee')]} />
+                            <FasoBody>{t('annulee.aide')}</FasoBody>
+                            {suiteLue === `${cleIntro}|annulee` ? <FasoNotice tone="info" live lines={[t('reschedule.rien_nouveau')]} /> : null}
+                            <FasoPrimaryButton
+                              label={t(relecture ? 'acts.sending' : 'annulee.actualiser')}
+                              disabled={relecture}
+                              onPress={() => {
+                                setSuiteLue(null);
+                                relireAvec(() => setSuiteLue(`${cleIntro}|annulee`));
+                              }}
+                            />
                           </>
                         ) : rescheduleDue(expirePhase, remembered, passageCourant) && !clientRevenu ? (
                           /**
@@ -5448,18 +5594,23 @@ export default function App() {
                       course (SE3.1: a cancelled task can't leave custody
                       inventory) — said first, with the one next step. */}
                   {colisGardes > 0 ? (
-                    <FasoCard>
-                      <FasoBody>{t('service.colis_garde')}</FasoBody>
-                      <FasoBody>{t('service.colis_garde_aide')}</FasoBody>
-                    </FasoCard>
+                    /* Pack R58 « Colis sous garde sans course » — the parcel
+                       first, then that no course carries it, then Séra's word
+                       (founder, 9 Dec: never straight back to the seller). */
+                    <>
+                      <FasoCard>
+                        <FasoBody>{t('service.colis_garde')}</FasoBody>
+                        <FasoBody>{t('service.sans_course')}</FasoBody>
+                      </FasoCard>
+                      <FasoNotice tone="warn" lines={[t('service.colis_garde_aide'), t('service.pas_retour_seul')]} />
+                    </>
                   ) : (
-                    carteQuittee
+                    <>
+                      {carteQuittee}
+                      {/* Honest waiting — no illustration, never a fake count. */}
+                      <FasoFactCard title={t('service.prochaine')} lines={lignesGarde} />
+                    </>
                   )}
-                  {/* Honest waiting — no illustration, never a fake count. */}
-                  <FasoFactCard
-                    title={t('service.prochaine')}
-                    lines={colisGardes > 0 ? [] : lignesGarde}
-                  />
                   {/* The clock re-asks every 20 s; the button is for the rider
                       who was just TOLD a course is coming and wants it NOW. */}
                   <FasoPrimaryButton

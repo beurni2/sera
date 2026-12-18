@@ -305,8 +305,8 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     await s.press('La cliente refuse le colis');
     await s.press('Non, abîmé');
     await s.press('Enregistrer le constat');
-    await s.press('Préparer le retour');
-    expect(s.shows('Rendre le colis au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Enregistrer le retour');
+    expect(s.texts().includes('Rendre au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     // Both keys on the session; custody still holds the seller's older key.
     state.codeRetour = CLE_COURSIER;
@@ -314,28 +314,34 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     state.codeRetourFournisseur = CLE_VENDEUR;
     lock.file.armed = { seller: CLE_VENDEUR_ANCIENNE, rider: CLE_COURSIER };
     await s.poll();
-    expect(s.canPress('Échanger les deux codes'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.canPress('Valider la remise au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     for (let i = 1; i <= 4; i += 1) {
-      await s.press('Échanger les deux codes');
+      await s.press('Valider la remise au vendeur');
       expect(s.shows("Les deux codes n'ont pas ouvert."), `wrong pair ${i}: ${JSON.stringify(s.texts())}`).toBe(true);
+      // Pack R58A « Retour bloqué »: the refusal by name; his read leads back.
+      expect(s.texts()).toContain('Retour bloqué');
+      expect(s.canPress('Valider la remise au vendeur'), 'no handover from the blocked page').toBe(false);
+      await s.press('Actualiser');
     }
-    await s.press('Échanger les deux codes');
+    await s.press('Valider la remise au vendeur');
     expect(s.texts().length, 'the tree unmounted on the lock').toBeGreaterThan(0);
     expect(s.shows('La remise est bloquée.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows('Cinq essais ont été refusés. Gardez le colis et appelez Séra. Quand Séra débloque, échangez encore les deux codes.')).toBe(true);
+    expect(s.shows('Cinq essais ont été refusés. Gardez le colis et appelez Séra. Quand Séra débloque, appuyez sur « Actualiser ».')).toBe(true);
     expect(s.shows("Les deux codes n'ont pas ouvert."), 'the lock is not told as a pair that may open soon').toBe(false);
     expect(s.shows('Séra a refusé.'), 'the lock is not told as a bare refusal').toBe(false);
-    expect(s.canPress('Échanger les deux codes'), 'the handover stays reachable').toBe(true);
+    await s.press('Actualiser');
+    expect(s.canPress('Valider la remise au vendeur'), 'the handover stays reachable').toBe(true);
 
-    // Still locked: the same sentence, the same control.
-    await s.press('Échanger les deux codes');
+    // Still locked: the same sentence, the same way back.
+    await s.press('Valider la remise au vendeur');
     expect(s.shows('La remise est bloquée.')).toBe(true);
-    expect(s.canPress('Échanger les deux codes')).toBe(true);
+    await s.press('Actualiser');
+    expect(s.canPress('Valider la remise au vendeur')).toBe(true);
 
     lock.file.armed = { seller: CLE_VENDEUR, rider: CLE_COURSIER };
     lock.founderUnlocks();
-    await s.press('Échanger les deux codes');
+    await s.press('Valider la remise au vendeur');
     expect(s.shows('Colis rendu au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('Revenir en service')).toBe(true);
 
@@ -375,7 +381,7 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     await s.press('La cliente refuse le colis');
     await s.press('Non, abîmé');
     await s.press('Enregistrer le constat');
-    await s.press('Préparer le retour');
+    await s.press('Enregistrer le retour');
     state.codeRetour = CLE_COURSIER;
     state.retourConfirmeAt = '2026-12-02T09:30:00.000Z';
     state.codeRetourFournisseur = CLE_VENDEUR;
@@ -383,7 +389,7 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     await s.poll();
 
     // Custody records the handover; the phone never hears back.
-    await s.press('Échanger les deux codes');
+    await s.press('Valider la remise au vendeur');
     expect(perdue, 'the answer was lost').toBe(true);
     expect(lock.file.returned, 'custody recorded the handover').toBe(true);
     expect(s.shows('Colis rendu au vendeur.'), 'the phone never heard it').toBe(false);
@@ -395,8 +401,8 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     await s2.type(CODE);
     await s2.press('Me connecter');
     expect(s2.texts().length, 'the tree survived the relaunch').toBeGreaterThan(0);
-    expect(s2.canPress('Échanger les deux codes'), `on screen: ${JSON.stringify(s2.texts())}`).toBe(true);
-    await s2.press('Échanger les deux codes');
+    expect(s2.canPress('Valider la remise au vendeur'), `on screen: ${JSON.stringify(s2.texts())}`).toBe(true);
+    await s2.press('Valider la remise au vendeur');
     expect(s2.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     const remise = w.calls.find((c) => c.path === '/rider/return/handover');
     expect(remise?.body?.['command_id'], 'a relaunched phone sends under a fresh id').not.toBe(premiereRemise);

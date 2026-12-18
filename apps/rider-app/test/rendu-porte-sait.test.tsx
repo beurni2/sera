@@ -404,7 +404,7 @@ describe('a prepaid single order: her refusal of a wrong or damaged parcel is of
     expect(s.shows('Aucun frais pour la cliente.')).toBe(true);
     expect(s.shows('Code de remise'), 'the code card is behind him now').toBe(false);
 
-    await s.press('Préparer le retour');
+    await s.press('Enregistrer le retour');
     const ouvert = w.calls.find((c) => c.path === '/rider/return/open');
     expect(ouvert?.body).toEqual({ orderId: ORDER, command_id: ouvert?.body?.['command_id'], returnSealId: RETSEAL });
     expect(m.retourOuvert, 'custody opened the return').toBe(true);
@@ -484,7 +484,7 @@ describe('her door payment, confirmed, is the road to her hands', () => {
     await s.press('Vérifier la fin du délai');
     expect(m.expireVers, 'the window passed into the return').toBe('return');
     expect(s.shows("La livraison s'arrête ici."), ecran(s)).toBe(true);
-    await s.press('Préparer le retour');
+    await s.press('Enregistrer le retour');
     expect(m.retourOuvert, 'custody opened the return').toBe(true);
 
     const actes = w.calls.filter((c) => ['/rider/door/refusal', '/rider/door/expire', '/rider/return/open'].includes(c.path));
@@ -525,7 +525,7 @@ describe('her door payment, confirmed, is the road to her hands', () => {
     await s.press('Vérifier la fin du délai');
     expect(m.expireVers, 'the window passed into the return').toBe('return');
     expect(s.shows("La livraison s'arrête ici."), ecran(s)).toBe(true);
-    await s.press('Préparer le retour');
+    await s.press('Enregistrer le retour');
     expect(m.retourOuvert, 'custody opened the return').toBe(true);
 
     const actes = w.calls.filter((c) => ['/rider/door/refusal', '/rider/door/expire', '/rider/return/open'].includes(c.path));
@@ -581,8 +581,8 @@ describe('the attempt’s one inspection: the screen follows what custody record
     await s.press('Enregistrer son accord');
     expect(s.shows("La cliente refuse le colis. C'est son droit."), `the road home: ${ecran(s)}`).toBe(true);
     expect(s.shows('Code de remise'), 'never her code over a recorded refusal').toBe(false);
-    expect(s.canPress('Préparer le retour')).toBe(true);
-    await s.press('Préparer le retour');
+    expect(s.canPress('Enregistrer le retour')).toBe(true);
+    await s.press('Enregistrer le retour');
     expect(w.calls.some((c) => c.path === '/rider/return/open')).toBe(true);
     expect(m.retourOuvert).toBe(true);
   });
@@ -600,7 +600,7 @@ describe('the attempt’s one inspection: the screen follows what custody record
     await s.press('Oui, intact');
     await s.press('Enregistrer le constat');
     expect(s.shows("La cliente refuse le colis. C'est son droit."), ecran(s)).toBe(true);
-    await s.press('Préparer le retour');
+    await s.press('Enregistrer le retour');
     expect(m.retourOuvert).toBe(true);
   });
 
@@ -727,11 +727,13 @@ describe('a door act custody refuses for want of his arrival leaves him the arri
     expect(s.shows("La livraison s'arrête ici."), ecran(s)).toBe(true);
 
     m.arrivee = false;
-    await s.press('Préparer le retour');
+    await s.press('Enregistrer le retour');
     expect(s.shows(PAS_ARRIVE), ecran(s)).toBe(true);
+    // Pack R55 « Retour non enregistré »: his arrival, then the same act again.
+    expect(s.texts(), ecran(s)).toContain('Retour non enregistré');
     expect(m.retourOuvert).toBe(false);
     await s.press('Je suis arrivé');
-    await s.press('Préparer le retour');
+    await s.press('Réessayer');
     expect(m.retourOuvert, 'custody opened the return').toBe(true);
 
     for (const path of ['/rider/door/expire', '/rider/return/open']) {
@@ -766,8 +768,8 @@ describe('a return already decided, and the door that asks for no second window'
     expect(m.livree, 'nothing handed over').toBe(false);
     expect(s.shows('Le retour chez le vendeur est déjà décidé.'), ecran(s)).toBe(true);
     expect(s.shows('Code de remise'), 'the code card is behind him now').toBe(false);
-    expect(s.canPress('Préparer le retour'), ecran(s)).toBe(true);
-    await s.press('Préparer le retour');
+    expect(s.canPress('Enregistrer le retour'), ecran(s)).toBe(true);
+    await s.press('Enregistrer le retour');
     const ouvert = w.calls.find((c) => c.path === '/rider/return/open');
     expect(ouvert?.body).toMatchObject({ orderId: ORDER, returnSealId: RETSEAL });
     expect(m.retourOuvert).toBe(true);
@@ -800,12 +802,12 @@ describe('a return already decided, and the door that asks for no second window'
     expect(fin?.body?.['command_id'], 'a relaunched phone sends under a fresh id').not.toBe(premiereFin);
     expect(s.shows("La livraison s'arrête ici."), `custody's recorded end is the screen: ${ecran(s)}`).toBe(true);
     expect(s.shows('Séra a refusé.'), 'never a refusal for an end custody already holds').toBe(false);
-    expect(s.canPress('Préparer le retour'), ecran(s)).toBe(true);
-    await s.press('Préparer le retour');
+    expect(s.canPress('Enregistrer le retour'), ecran(s)).toBe(true);
+    await s.press('Enregistrer le retour');
     const ouvert = w.calls.find((c) => c.path === '/rider/return/open');
     expect(ouvert?.body).toMatchObject({ orderId: ORDER, returnSealId: RETSEAL });
     expect(m.retourOuvert, 'custody opened the return').toBe(true);
-    expect(s.shows('Rendre le colis au vendeur'), `the road home is the screen: ${ecran(s)}`).toBe(true);
+    expect(s.texts().includes('Rendre au vendeur'), `the road home is the screen: ${ecran(s)}`).toBe(true);
     expect(s.canPress('SOS'), 'a way out').toBe(true);
   });
 
@@ -837,7 +839,7 @@ describe('a return already decided, and the door that asks for no second window'
     await s.press('Oui, intact');
     await s.press('Enregistrer le constat');
     expect(s.shows("La cliente refuse le colis. C'est son droit."), ecran(s)).toBe(true);
-    await s.press('Préparer le retour');
+    await s.press('Enregistrer le retour');
     expect(m.retourOuvert).toBe(true);
     expect(w.calls.filter((c) => c.path === '/rider/door/refusal'), 'only the first day’s reason').toHaveLength(1);
     expect(w.calls.filter((c) => c.path === '/rider/door/inspection').every((c) => c.body?.['refusalColumn'] !== 'buyer_risk')).toBe(true);
@@ -869,7 +871,7 @@ describe('absent, she comes back inside her window (card B)', () => {
     await s.press('Vérifier la fin du délai');
     expect(m.expireVers, 'her change of mind ends in the return').toBe('return');
     expect(s.shows("La livraison s'arrête ici."), ecran(s)).toBe(true);
-    await s.press('Préparer le retour');
+    await s.press('Enregistrer le retour');
     expect(m.retourOuvert, 'custody opened the return').toBe(true);
 
     const actes = w.calls.filter((c) => ['/rider/door/refusal', '/rider/door/inspection', '/rider/door/expire', '/rider/return/open'].includes(c.path));

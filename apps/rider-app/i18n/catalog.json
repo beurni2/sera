@@ -499,13 +499,13 @@
   },
   {
     "key": "retour.action",
-    "fr": "Échanger les deux codes",
+    "fr": "Valider la remise au vendeur",
     "register": "neutral",
     "screenClass": "general"
   },
   {
     "key": "refused_final.retour_action",
-    "fr": "Préparer le retour",
+    "fr": "Enregistrer le retour",
     "register": "neutral",
     "screenClass": "general"
   },
@@ -2179,7 +2179,7 @@
   },
   {
     "key": "retour.refuse_deux_cles_hint",
-    "fr": "Réessayez dans un moment. Le colis reste avec vous.",
+    "fr": "Attendez un moment, puis appuyez sur « Actualiser ». Le colis reste avec vous.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -2191,7 +2191,7 @@
   },
   {
     "key": "retour.bloque_hint",
-    "fr": "Cinq essais ont été refusés. Gardez le colis et appelez Séra. Quand Séra débloque, échangez encore les deux codes.",
+    "fr": "Cinq essais ont été refusés. Gardez le colis et appelez Séra. Quand Séra débloque, appuyez sur « Actualiser ».",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -2566,6 +2566,132 @@
     "fr": "Le retour chez le vendeur est déjà décidé.",
     "register": "neutral",
     "screenClass": "status"
+  },
+  {
+    "key": "retour.surtitre",
+    "fr": "Retour chez le vendeur",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retour.titre_preparer",
+    "fr": "Préparer le retour",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retour.portee_titre",
+    "fr": "À rendre au vendeur",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retour.titre_non_enregistre",
+    "fr": "Retour non enregistré",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retour.non_enregistre_aide",
+    "fr": "Ce qui est déjà noté ne change pas. Le colis reste avec vous.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "retour.titre_rendre",
+    "fr": "Rendre au vendeur",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retour.destination",
+    "fr": "Rapportez le sac de retour au vendeur qui vous l'a remis.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "retour.chez_vendeur",
+    "fr": "Je suis chez le vendeur",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "retour.titre_au_vendeur",
+    "fr": "Retour au vendeur",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retour.rien_nouveau",
+    "fr": "Le vendeur n'a pas encore confirmé. Gardez le colis avec vous.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "retour.titre_pret",
+    "fr": "Retour prêt à valider",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retour.garde_jusqua",
+    "fr": "Le colis reste avec vous jusqu'à la réponse de Séra.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "retour.titre_bloque",
+    "fr": "Retour bloqué",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retour.titre_termine",
+    "fr": "Course terminée",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "retour.tout_regle",
+    "fr": "Plus aucun article de cette course n'est avec vous.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "annulee.titre",
+    "fr": "Commande annulée après scellé",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "annulee.aide",
+    "fr": "Ne demandez aucun paiement pour cette commande. Séra vous dira où porter le colis.",
+    "register": "money",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "annulee.actualiser",
+    "fr": "Actualiser la course",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "service.titre_sans_course",
+    "fr": "Colis sous garde sans course",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "service.sans_course",
+    "fr": "Aucune course n'est ouverte pour ce colis.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.pas_retour_seul",
+    "fr": "Ne le rapportez pas au vendeur sans l'accord de Séra.",
+    "register": "neutral",
+    "screenClass": "instruction"
   },
   {
     "key": "route.pas_arrive",

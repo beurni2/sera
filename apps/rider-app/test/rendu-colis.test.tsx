@@ -491,14 +491,25 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     state.etats = { [A]: 'livree', [B]: 'en_retour' };
     state.codeRetour = CLE_COURSIER;
     await s.poll();
+    // Pack R56: the road home lists only what goes back, then he says he is there.
+    expect(s.shows('Rendre au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Les sandales') && !s.shows('Le pagne'), 'only the sandals ride home').toBe(true);
+    await s.press('Je suis chez le vendeur');
     expect(s.shows(CLE_COURSIER), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows('Échanger les deux codes')).toBe(false);
+    expect(s.shows('Valider la remise au vendeur')).toBe(false);
     state.codeRetourFournisseur = CLE_VENDEUR;
     await s.poll();
-    await s.press('Échanger les deux codes');
+    await s.press('Valider la remise au vendeur');
     expect(world.ledgers[B]!.returned).toBe(true);
     expect(actes(w.calls, '/rider/return/handover').map((f) => f.orderId)).toEqual([B]);
     expect(s.canPress('Revenir en service'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    // Pack R59 for a package: each article's own end, and only then « Terminée ».
+    expect(s.texts()).toContain('Course terminée');
+    expect(etape(s)).toBe('Étape en cours : Terminée');
+    expect(s.shows("Plus aucun article de cette course n'est avec vous.")).toBe(true);
+    expect(s.texts().filter((x) => x === 'Remis' || x === 'Rendu au vendeur' || x === 'En retour'), 'the pagne hers, the sandals back home').toEqual(['Remis', 'Rendu au vendeur']);
+    expect(s.shows('Livré. Merci.'), 'a return is never called a delivery').toBe(false);
+    expect(s.shows('Garde : vous'), 'nothing of this course is his now').toBe(false);
 
     // Logistics closed the course once both articles ended.
     state.closed = true;
@@ -978,6 +989,7 @@ describe('Séra R4 phase 6 — « Articles du colis », « Article n sur m », �
     state.etats = { [A]: 'livree', [B]: 'en_retour' };
     state.codeRetour = CLE_COURSIER;
     await s.poll();
+    await s.press('Je suis chez le vendeur');
     expect(s.shows(CLE_COURSIER), ecran(s)).toBe(true);
   });
 

@@ -418,7 +418,7 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     expect(s.shows("La livraison s'arrête ici."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Les frais de course restent pris.'), 'the money register: the fee’s fate, stated').toBe(true);
     expect(s.shows('Le colis retourne au vendeur.')).toBe(true);
-    expect(s.canPress('Préparer le retour')).toBe(true);
+    expect(s.canPress('Enregistrer le retour')).toBe(true);
     // ⚠ The retry after `window_not_expired` was a FRESH command — custody
     // replays refusals verbatim for a reused id, so a held id could never land.
     const expiries = w.calls.filter((c) => c.path === '/rider/door/expire');
@@ -430,15 +430,21 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     // and « Préparer le retour » presents THAT seal, never the outbound one.
     expect(s.shows(RETSEAL), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Mettez le colis dans un sac de retour')).toBe(true);
-    await s.press('Préparer le retour');
+    await s.press('Enregistrer le retour');
     const opened = w.calls.find((c) => c.path === '/rider/return/open');
     expect(opened, 'the return-open act was never called').toBeDefined();
     expect(opened?.body).toEqual({ orderId: ORDER, command_id: opened?.body?.['command_id'], returnSealId: RETSEAL });
     expect(opened?.body?.['returnSealId']).not.toBe(SEAL);
-    expect(s.shows('Rendre le colis au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    // Pack R56 « Rendre au vendeur » — the road home's first page; turning it sends nothing.
+    expect(s.texts(), `on screen: ${JSON.stringify(s.texts())}`).toContain('Rendre au vendeur');
+    expect(s.shows("Rapportez le sac de retour au vendeur qui vous l'a remis.")).toBe(true);
+    const avantVendeur = w.calls.length;
+    await s.press('Je suis chez le vendeur');
+    expect(w.calls.length, '« Je suis chez le vendeur » sends nothing').toBe(avantVendeur);
+    expect(s.texts(), `on screen: ${JSON.stringify(s.texts())}`).toContain('Retour au vendeur');
     // Logistics has not minted the keys yet: an honest wait, no key invented.
     expect(s.shows('Séra prépare votre code de retour')).toBe(true);
-    expect(s.shows('Échanger les deux codes')).toBe(false);
+    expect(s.shows('Valider la remise au vendeur')).toBe(false);
 
     // The fifth wire crossed: logistics minted the rider's key — the poll
     // brings it. The seller's is NOT there yet, and the button does not exist.
@@ -447,7 +453,7 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     expect(s.shows(CLE_COURSIER), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Dites ce code au vendeur.')).toBe(true);
     expect(s.shows('On attend que le vendeur confirme votre code.')).toBe(true);
-    expect(s.shows('Échanger les deux codes'), 'no handover button before the supplier’s word').toBe(false);
+    expect(s.shows('Valider la remise au vendeur'), 'no handover button before the supplier’s word').toBe(false);
     expect(s.shows(CLE_VENDEUR)).toBe(false);
 
     // The supplier typed the rider's code on his console: logistics releases
@@ -456,19 +462,21 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     state.codeRetourFournisseur = CLE_VENDEUR;
     await s.poll();
     expect(s.shows('Le vendeur a confirmé.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.canPress('Échanger les deux codes')).toBe(true);
+    expect(s.canPress('Valider la remise au vendeur')).toBe(true);
 
     // Logistics' arm has not landed on custody yet: the pair refuses BY NAME,
-    // burns nothing, and the same control stays usable.
-    await s.press('Échanger les deux codes');
+    // burns nothing, and the handover is one read away (pack R58A).
+    await s.press('Valider la remise au vendeur');
     expect(s.shows("Les deux codes n'ont pas ouvert."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.texts()).toContain('Retour bloqué');
     expect(s.shows('Le colis reste avec vous.')).toBe(true);
-    expect(s.canPress('Échanger les deux codes'), 'the handover must stay usable through the wait').toBe(true);
     expect(s.shows('Colis rendu au vendeur.')).toBe(false);
+    await s.press('Actualiser');
+    expect(s.canPress('Valider la remise au vendeur'), 'the handover must stay usable through the wait').toBe(true);
 
     // The arm lands — the SAME button finishes the road home.
     world.armed = { seller: CLE_VENDEUR, rider: CLE_COURSIER };
-    await s.press('Échanger les deux codes');
+    await s.press('Valider la remise au vendeur');
     expect(s.shows('Colis rendu au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('Revenir en service')).toBe(true);
     // BOTH keys, from the SESSION, in one act — and the retry was a fresh command.
@@ -486,7 +494,7 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     state.closed = true;
     await s.press('Revenir en service');
     expect(s.shows('Colis rendu au vendeur.')).toBe(false);
-    expect(s.shows('Rendre le colis au vendeur')).toBe(false);
+    expect((s.shows('Rendre au vendeur') || s.shows('Retour au vendeur') || s.shows('Retour prêt à valider'))).toBe(false);
     expect(w.calls.filter((c) => c.path === '/rider/moi').length).toBeGreaterThan(1);
   }, 20_000); // the whole ladder in one walk — 1.3 s here, over 5 s on the shared CI runner (ci #196/#197 timed out)
 
@@ -537,13 +545,15 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     await first.s.press('Enregistrer la situation');
     world.expired = true;
     await first.s.press('Vérifier la fin du délai');
-    await first.s.press('Préparer le retour');
-    expect(first.s.shows('Rendre le colis au vendeur')).toBe(true);
+    await first.s.press('Enregistrer le retour');
+    expect(first.s.texts().includes('Rendre au vendeur')).toBe(true);
     // The fifth wire landed while the phone was in his pocket.
     state.codeRetour = CLE_COURSIER;
 
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
-    expect(s.shows('Rendre le colis au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.texts().includes('Rendre au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    // A relaunched phone opens the road home on its first page (pack R56).
+    await s.press('Je suis chez le vendeur');
     expect(s.shows(CLE_COURSIER), 'his return key must be back on screen').toBe(true);
     expect(s.shows('Code de remise'), 'the buyer’s code card must NOT come back over an open return').toBe(false);
     expect(s.shows('Un souci ?')).toBe(false);
@@ -554,7 +564,7 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     state.codeRetourFournisseur = CLE_VENDEUR;
     world.armed = { seller: CLE_VENDEUR, rider: CLE_COURSIER };
     await s.poll();
-    await s.press('Échanger les deux codes');
+    await s.press('Valider la remise au vendeur');
     expect(s.shows('Colis rendu au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });
 
@@ -571,11 +581,11 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
 
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows("La livraison s'arrête ici."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.canPress('Préparer le retour'), 'the way home must survive the kill').toBe(true);
+    expect(s.canPress('Enregistrer le retour'), 'the way home must survive the kill').toBe(true);
     expect(s.shows('Code de remise')).toBe(false);
-    await s.press('Préparer le retour');
+    await s.press('Enregistrer le retour');
     expect(w.calls.find((c) => c.path === '/rider/return/open')?.body).toMatchObject({ orderId: ORDER, returnSealId: RETSEAL });
-    expect(s.shows('Rendre le colis au vendeur')).toBe(true);
+    expect(s.texts().includes('Rendre au vendeur')).toBe(true);
   });
 
   it('killed after a VALID refusal at the door: relaunch lands on her refusal, not on « La cliente est d’accord »', async () => {
@@ -592,8 +602,8 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     expect(s.shows('Aucun frais pour la cliente.')).toBe(true);
     expect(s.shows('Enregistrer son accord'), 'the accept must not be re-offered over a recorded refusal').toBe(false);
     expect(s.shows('Code de remise')).toBe(false);
-    expect(s.canPress('Préparer le retour')).toBe(true);
-    await s.press('Préparer le retour');
+    expect(s.canPress('Enregistrer le retour')).toBe(true);
+    await s.press('Enregistrer le retour');
     expect(w.calls.some((c) => c.path === '/rider/return/open')).toBe(true);
   });
 
@@ -625,7 +635,7 @@ describe('⚠ RETOUR-VIVANT — the non-escalating arm: honest absence reschedul
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('La cliente garde sa commande.')).toBe(true);
     expect(s.shows('Gardez le colis avec vous.')).toBe(true);
-    expect(s.shows('Préparer le retour'), 'no return on the reschedule arm').toBe(false);
+    expect(s.shows('Enregistrer le retour'), 'no return on the reschedule arm').toBe(false);
     expect(s.shows('Les frais de course restent pris.'), 'no fee sentence on the reschedule arm').toBe(false);
     expect(w.calls.some((c) => c.path === '/rider/return/open')).toBe(false);
   });
@@ -670,11 +680,11 @@ describe('⚠ RETOUR-VIVANT — the buyer’s VALID refusal at a pay-at-door ins
     expect(s.shows('La faute est notée pour Séra')).toBe(true);
     expect(s.shows('Aucun frais pour la cliente.')).toBe(true);
     expect(s.shows('Les frais de course restent pris.'), 'the buyer-fault fee sentence must not appear on a valid refusal').toBe(false);
-    expect(s.canPress('Préparer le retour')).toBe(true);
+    expect(s.canPress('Enregistrer le retour')).toBe(true);
 
-    await s.press('Préparer le retour');
+    await s.press('Enregistrer le retour');
     expect(w.calls.find((c) => c.path === '/rider/return/open')?.body).toMatchObject({ orderId: ORDER, returnSealId: RETSEAL });
-    expect(s.shows('Rendre le colis au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.texts().includes('Rendre au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     // The buyer's code never entered this road.
     expect(w.calls.some((c) => c.path === '/rider/delivery/drop')).toBe(false);
   });
@@ -823,16 +833,16 @@ const retourDecide = (state: CourseState, world: RetourWorld): void => {
 };
 /** The rider's whole road home from the decision poster, on the session's two keys. */
 async function routeDuRetour(s: Awaited<ReturnType<typeof mountRider>>, w: ReturnType<typeof wire>, state: CourseState, world: RetourWorld) {
-  await s.press('Préparer le retour');
+  await s.press('Enregistrer le retour');
   expect(w.calls.find((c) => c.path === '/rider/return/open')?.body).toMatchObject({ orderId: ORDER, returnSealId: RETSEAL });
-  expect(s.shows('Rendre le colis au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+  expect(s.texts().includes('Rendre au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   state.codeRetour = CLE_COURSIER;
   state.retourConfirmeAt = '2026-09-17T10:30:00.000Z';
   state.codeRetourFournisseur = CLE_VENDEUR;
   world.armed = { seller: CLE_VENDEUR, rider: CLE_COURSIER };
   await s.poll();
-  expect(s.canPress('Échanger les deux codes')).toBe(true);
-  await s.press('Échanger les deux codes');
+  expect(s.canPress('Valider la remise au vendeur')).toBe(true);
+  await s.press('Valider la remise au vendeur');
   expect(s.shows('Colis rendu au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   expect(w.calls.find((c) => c.path === '/rider/return/handover')?.body).toMatchObject({ sellerKey: CLE_VENDEUR, riderKey: CLE_COURSIER });
 }
@@ -963,7 +973,7 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     world.expired = true;
     await s.press('Vérifier la fin du délai');
     expect(s.shows('On repasse un autre jour.')).toBe(true);
-    expect(s.shows('Préparer le retour'), 'no return before the decision').toBe(false);
+    expect(s.shows('Enregistrer le retour'), 'no return before the decision').toBe(false);
 
     retourDecide(state, world);
     await s.poll();
@@ -973,7 +983,7 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     expect(s.shows('On repasse un autre jour.')).toBe(false);
     expect(s.shows('La cliente est là'), 'no door road once the package is going home').toBe(false);
     expect(s.shows(RETSEAL)).toBe(true);
-    expect(s.canPress('Préparer le retour')).toBe(true);
+    expect(s.canPress('Enregistrer le retour')).toBe(true);
     await routeDuRetour(s, w, state, world);
     expect(w.calls.some((c) => c.path === '/rider/delivery/drop')).toBe(false);
   });
@@ -996,7 +1006,7 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     await s.poll();
     expect(s.shows('Séra renvoie le colis au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Code de remise'), 'the buyer’s code must not be asked over a decided return').toBe(false);
-    expect(s.canPress('Préparer le retour')).toBe(true);
+    expect(s.canPress('Enregistrer le retour')).toBe(true);
     await routeDuRetour(s, w, state, world);
   });
 
@@ -1017,7 +1027,170 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     expect(s.shows('Code de remise')).toBe(false);
     expect(s.shows('On repasse un autre jour.')).toBe(false);
     expect(w.calls.some((c) => c.path === '/rider/return/open')).toBe(false);
-    expect(s.canPress('Préparer le retour')).toBe(true);
+    expect(s.canPress('Enregistrer le retour')).toBe(true);
     await routeDuRetour(s, w, state, world);
+  });
+});
+
+/**
+ * ═══ SÉRA R4 PHASE 7b — the road home, one page at a time (pack R54–R59) ═══
+ *
+ * Each page from its own facts: R54 why it goes home and the one act; R55
+ * when that act did not land (a retry only where it can help, the SAME
+ * command); R56 what goes back, turned by his word (nothing sent); R57 his
+ * key and the wait, « Actualiser » re-reads and says when nothing changed;
+ * R57A the supplier's word and the one act; R59 the end, strip « Terminée ».
+ * The road home carries its own overline and no stage strip.
+ */
+type Ecran = Awaited<ReturnType<typeof mountRider>>;
+/** What the four-stage strip announces (its accessibility label — no appearance). */
+const etape = (s: Ecran): string | null => {
+  const n = s.tree.root.findAll((x) => typeof x.props['accessibilityLabel'] === 'string' && String(x.props['accessibilityLabel']).startsWith('Étape en cours :'));
+  return n.length === 0 ? null : String(n[0]!.props['accessibilityLabel']);
+};
+const vu = (s: Ecran): string => `on screen: ${JSON.stringify(s.texts())}`;
+
+describe('Séra R4 · the road home, page by page (pack R54–R59)', () => {
+  it('R54 → R55 (Séra silent) → « Réessayer » sends the SAME act → R56 sends nothing → R57 « Actualiser » says nothing changed (a failed read says nothing) → R57A → R59 « Terminée »', async () => {
+    const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
+    const world = freshWorld();
+    // The phone's network for one path: Séra does not answer (503), the door never heard it.
+    const panne = new Set<string>();
+    const reseau: Route = (path) => (panne.delete(path) ? { status: 503, json: { ok: false } } : null);
+    const { s, w } = await toTheDoor([reseau, logistics(state), custody(world, state)]);
+    await s.press('Enregistrer son accord');
+    await s.press('Un souci ?');
+    await s.press('Argent pas prêt');
+    await s.press('Enregistrer la situation');
+    world.expired = true;
+    await s.press('Vérifier la fin du délai');
+
+    // R54 « Préparer le retour »: the road home's overline, no stage strip,
+    // why it goes home (a buyer fault: the fee stays), the bag's seal, one act.
+    expect(s.texts(), vu(s)).toContain('Préparer le retour');
+    expect(s.texts()).toContain('Retour chez le vendeur');
+    expect(etape(s), 'the road home has no stage strip').toBeNull();
+    expect(s.shows("La livraison s'arrête ici.")).toBe(true);
+    expect(s.shows('Les frais de course restent pris.')).toBe(true);
+    expect(s.shows('Le colis retourne au vendeur.')).toBe(true);
+    expect(s.shows(RETSEAL)).toBe(true);
+    expect(s.shows('Garde : vous'), 'the holder card leads the page').toBe(true);
+    expect(s.shows('Code de remise'), 'never her code on the road home').toBe(false);
+    expect(s.canPress('Enregistrer le retour')).toBe(true);
+
+    // R55 « Retour non enregistré »: Séra did not answer. What failed, what
+    // stays recorded, the parcel his, and « Réessayer » — the same act again.
+    panne.add('/rider/return/open');
+    await s.press('Enregistrer le retour');
+    expect(s.texts(), vu(s)).toContain('Retour non enregistré');
+    expect(s.shows('Séra ne répond pas.')).toBe(true);
+    expect(s.shows("La livraison s'arrête ici."), 'what is recorded does not change').toBe(true);
+    expect(s.shows('Ce qui est déjà noté ne change pas. Le colis reste avec vous.')).toBe(true);
+    expect(s.shows(RETSEAL)).toBe(true);
+    expect(world.returnOpen, 'the door never heard it').toBe(false);
+    await s.press('Réessayer');
+    const ouvertures = w.calls.filter((c) => c.path === '/rider/return/open');
+    expect(ouvertures).toHaveLength(2);
+    expect(ouvertures[1]?.body?.['command_id'], 'the retry is the SAME act').toBe(ouvertures[0]?.body?.['command_id']);
+    expect(world.returnOpen).toBe(true);
+
+    // R56 « Rendre au vendeur »: the bag, its seal, where it goes; his word turns the page.
+    expect(s.texts(), vu(s)).toContain('Rendre au vendeur');
+    expect(s.texts()).toContain('Retour chez le vendeur');
+    expect(etape(s)).toBeNull();
+    expect(s.shows(RETSEAL)).toBe(true);
+    const avant = w.calls.length;
+    await s.press('Je suis chez le vendeur');
+    expect(w.calls.length, 'turning the page is not an act').toBe(avant);
+
+    // R57 « Retour au vendeur »: his key, said to the supplier; « Actualiser »
+    // re-reads the session and says when nothing changed — never on a failed read.
+    state.codeRetour = CLE_COURSIER;
+    await s.poll();
+    expect(s.texts(), vu(s)).toContain('Retour au vendeur');
+    expect(s.shows(CLE_COURSIER)).toBe(true);
+    expect(s.shows('On attend que le vendeur confirme votre code.')).toBe(true);
+    const lectures = w.calls.filter((c) => c.path === '/rider/moi').length;
+    panne.add('/rider/moi');
+    await s.press('Actualiser');
+    expect(s.shows("Le vendeur n'a pas encore confirmé."), 'a read that failed never says « nothing changed »').toBe(false);
+    await s.press('Actualiser');
+    expect(w.calls.filter((c) => c.path === '/rider/moi').length, 'each « Actualiser » re-reads the session').toBe(lectures + 2);
+    expect(s.shows("Le vendeur n'a pas encore confirmé. Gardez le colis avec vous."), vu(s)).toBe(true);
+    // The line is about THAT read: a later one that fails takes it back.
+    panne.add('/rider/moi');
+    await s.press('Actualiser');
+    expect(s.shows("Le vendeur n'a pas encore confirmé."), 'an old « nothing new » never outlives a failed read').toBe(false);
+    expect(w.calls.some((c) => c.path === '/rider/return/handover'), 'reading is not handing over').toBe(false);
+
+    // R57A « Retour prêt à valider »: the supplier's word, the parcel his until Séra answers.
+    state.retourConfirmeAt = '2026-09-17T09:30:00.000Z';
+    state.codeRetourFournisseur = CLE_VENDEUR;
+    await s.poll();
+    expect(s.texts(), vu(s)).toContain('Retour prêt à valider');
+    expect(s.shows("Le colis reste avec vous jusqu'à la réponse de Séra.")).toBe(true);
+    expect(s.shows("Le vendeur n'a pas encore confirmé."), 'the old no-news line is gone').toBe(false);
+    expect(etape(s)).toBeNull();
+    world.armed = { seller: CLE_VENDEUR, rider: CLE_COURSIER };
+    await s.press('Valider la remise au vendeur');
+
+    // R59 « Course terminée »: the strip says « Terminée », the overline and the holder card leave.
+    expect(s.texts(), vu(s)).toContain('Course terminée');
+    expect(etape(s)).toBe('Étape en cours : Terminée');
+    expect(s.shows('Colis rendu au vendeur.')).toBe(true);
+    expect(s.shows('Le retour est noté. Vous revenez en service.')).toBe(true);
+    expect(s.texts()).not.toContain('Retour chez le vendeur');
+    expect(s.shows('Garde : vous'), 'nothing of this course is his now').toBe(false);
+    expect(s.canPress('Revenir en service')).toBe(true);
+  }, 20_000);
+
+  it('R55 refused by name: no « Réessayer » (it would replay the refusal) — « Actualiser » reads Séra, and nothing is sent again', async () => {
+    const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
+    const world = freshWorld();
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
+    await s.press('Enregistrer son accord');
+    await s.press('Un souci ?');
+    await s.press('Argent pas prêt');
+    await s.press('Enregistrer la situation');
+    world.expired = true;
+    await s.press('Vérifier la fin du délai');
+    // Custody forgets the decided return (the canon's refusal by name for an order with none).
+    world.expiredInto = null;
+    await s.press('Enregistrer le retour');
+    expect(s.texts(), vu(s)).toContain('Retour non enregistré');
+    expect(s.canPress('Réessayer'), 'the same act would only replay the refusal').toBe(false);
+    expect(s.canPress('Actualiser')).toBe(true);
+    const ouvertures = w.calls.filter((c) => c.path === '/rider/return/open').length;
+    await s.press('Actualiser');
+    expect(w.calls.filter((c) => c.path === '/rider/return/open').length, 'reading sends no act').toBe(ouvertures);
+  });
+
+  it('R58A « Retour bloqué »: the refusal by name, the parcel his; « Actualiser » re-reads and sends no hand-over; then R57A again', async () => {
+    const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
+    const world = freshWorld();
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
+    await s.press('La cliente refuse le colis');
+    await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
+    await s.press('Enregistrer le retour');
+    await s.press('Je suis chez le vendeur');
+    state.codeRetour = CLE_COURSIER;
+    state.retourConfirmeAt = '2026-09-17T09:30:00.000Z';
+    state.codeRetourFournisseur = CLE_VENDEUR;
+    await s.poll();
+    await s.press('Valider la remise au vendeur');
+    expect(s.texts(), vu(s)).toContain('Retour bloqué');
+    expect(s.texts()).toContain('Retour chez le vendeur');
+    expect(etape(s)).toBeNull();
+    expect(s.shows("Les deux codes n'ont pas ouvert.")).toBe(true);
+    expect(s.shows("Vous restez le gardien jusqu'au bout du retour.")).toBe(true);
+    expect(s.canPress('Valider la remise au vendeur'), 'no second hand-over from the blocked page').toBe(false);
+    const remises = w.calls.filter((c) => c.path === '/rider/return/handover').length;
+    const lectures = w.calls.filter((c) => c.path === '/rider/moi').length;
+    await s.press('Actualiser');
+    expect(w.calls.filter((c) => c.path === '/rider/moi').length, '« Actualiser » reads the session').toBe(lectures + 1);
+    expect(w.calls.filter((c) => c.path === '/rider/return/handover').length, 'reading is not handing over').toBe(remises);
+    expect(s.texts(), vu(s)).toContain('Retour prêt à valider');
+    expect(s.canPress('Valider la remise au vendeur')).toBe(true);
   });
 });

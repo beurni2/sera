@@ -611,3 +611,27 @@ describe('R43 « Remise confirmée » — only Séra\'s recorded hand-over', () 
     expect(s.shows('En ligne'), `back on duty: ${ecran(s)}`).toBe(true);
   });
 });
+
+describe('R54 — the road home is not hers: her place and her voice leave', () => {
+  it('her note plays at the door; her valid refusal opens « Préparer le retour »: the note stops, the place and the voice row leave, the road home has its overline and no strip; the bag’s seal and one act, nothing sent by itself', async () => {
+    const m = monde({ paymentMode: PREPAYE });
+    const { s, w } = await aLaPorte(m);
+    await s.press('Écouter le repère');
+    expect(__enLecture(), 'sound is coming out of the phone').toBe(1);
+    await s.press('La cliente refuse le colis');
+    await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
+    expect(s.texts(), ecran(s)).toContain('Préparer le retour');
+    expect(s.texts()).toContain('Retour chez le vendeur');
+    expect(etape(s), 'the road home has no stage strip').toBeNull();
+    expect(__enLecture(), 'the note stopped').toBe(0);
+    expect(s.canPress('Écouter le repère'), 'her voice row left').toBe(false);
+    expect(s.shows('La pharmacie du marché'), 'her place left').toBe(false);
+    expect(s.shows("La cliente refuse le colis. C'est son droit.")).toBe(true);
+    // The return seal the session carries, and the one act — nothing sent until he presses it.
+    expect(s.shows('Scellé de retour')).toBe(true);
+    expect(s.canPress('Enregistrer le retour')).toBe(true);
+    expect(appels(w, '/rider/return/open')).toHaveLength(0);
+    expect(s.canPress('SOS')).toBe(true);
+  });
+});
