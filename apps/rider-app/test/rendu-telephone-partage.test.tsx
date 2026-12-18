@@ -41,7 +41,7 @@ import { alerte, moi, scelle } from './doubles/reponses-sera';
 const CODE_A = 'SR-AAAA-AAAA-AAAA';
 const CODE_B = 'SR-BBBB-BBBB-BBBB';
 const ORDER_A = 'ord-telephone-a';
-const HOLD = 'Maintenir pour déclencher';
+const HOLD = 'Maintenir pour envoyer';
 const REPRISE = 'Séra a repris cette course.';
 
 interface Appel { path: string; auth: string | null; body: Record<string, unknown> | null }

@@ -1,26 +1,33 @@
-import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useEffect, useRef } from 'react';
-import { alpha, C, DARK, GEO, L, motionOf, rad, ty } from './faso';
-import { displayFace } from './faso-fonts';
+import { alpha, C, GEO, L, motionOf, rad, ty } from './faso';
+import { displayFace, textFace } from './faso-fonts';
 import { useReducedMotion } from './reduced-motion';
 import { IconSos } from './icons';
+import { FasoHeader, Notice, PrimaryButton, ScreenTitle, SecondaryButton, type NoticeTone } from './faso-kit';
 
 /**
- * WO-FP-SERA · R14 SOS restyled to Faso Premium (README dark surfaces; HANDOFF §
- * R14). SKIN ONLY — the state machine, the honesty contract and the props were
- * carried over byte-identical from the Grand Teint SosSheet (retired with
- * src/ui/kit.tsx; this is now the only SOS sheet there is): queued shows NO
- * acknowledgment (offline never lies), raised/escalated show a clearly-marked
- * « (aperçu) » sandbox stand-in for the inbound ack (the rider never self-acks),
- * the chain is raised → ack → enroute → clos. The sheet is the dark slate
- * surface (DARK.sosSheet) with a 3px red top edge until phase 8 redraws it; it
- * rises on fpUp; reduced-motion safe.
+ * Séra R4 phase 8 · the SOS page (pack R69–R74, « Safety sheet »). A light
+ * full page over everything, the dock included: the « Séra » wordmark, the
+ * title of the state, « Votre sécurité passe avant la livraison. », the one
+ * notice saying what is true now, the immediate-help line, the actions, and
+ * « La garde ne change pas. » where the dock was.
+ *
+ * The state machine and the honesty contract are unchanged: opening sends
+ * nothing, firing is a deliberate HOLD (the app's timer, `SOS_HOLD_MS`), queued
+ * shows NO acknowledgment (offline never lies), and the demo's stand-in ack is
+ * a clearly-marked « (aperçu) » the rider never presses on a wired build. The
+ * words of each state come from the app, which knows what Séra answered.
  */
 
 export type SosState = 'closed' | 'confirm' | 'queued' | 'raised' | 'escalated' | 'acknowledged' | 'over';
 
+/** How long the hold lasts before the alert fires. The app's timer and the
+ *  bar that fills under the finger read this one number. */
+export const SOS_HOLD_MS = 650;
+
 /** The SOS target — in the dock's own region on every screen, one gesture,
- * unmissable yet not accidental (opening only reveals the sheet; firing is a
+ * unmissable yet not accidental (opening only reveals the page; firing is a
  * deliberate hold). */
 export function SosButton({ label, onOpen }: { label: string; onOpen: () => void }) {
   return (
@@ -36,20 +43,28 @@ export function SosButton({ label, onOpen }: { label: string; onOpen: () => void
   );
 }
 
+/** One state's title and the lines of its notice. */
+export interface SosPage {
+  readonly title: string;
+  readonly notice: readonly string[];
+}
+
 export interface SosStrings {
-  title: string; confirmHint: string; hold: string; cancel: string; holdNote: string;
-  queued: string; queuedHint: string; raised: string; raisedHint: string;
-  escalated: string; escalatedHint: string; transportPending: string;
-  acknowledged: string; acknowledgedHint: string; previewAck: string;
-  previewAckEscalated: string; safe: string; over: string; overHint: string; close: string;
+  brand: string; lead: string; aide: string; footer: string;
+  confirm: SosPage; hold: string;
+  queued: SosPage; raised: SosPage; escalated: SosPage; acknowledged: SosPage; over: SosPage;
+  previewAck: string; previewAckEscalated: string; safe: string; close: string; retry: string;
 }
 
 export function SosSheet({
-  state, strings, onHoldStart, onHoldEnd, onCancel, onSandboxAck, onSafe, onClose,
+  state, strings, onHoldStart, onHoldEnd, onCancel, onRetry, onSandboxAck, onSafe, onClose,
 }: {
   state: SosState;
   strings: SosStrings;
   onHoldStart: () => void; onHoldEnd: () => void; onCancel: () => void;
+  /** Sends the SAME alert again. Only given while Séra has not taken it and
+   *  the phone is online; never a second alert. */
+  onRetry?: (() => void) | undefined;
   /**
    * ⚠ OPTIONAL, AND ABSENT ON A WIRED BUILD (verifier blocker A2). This is the
    * demo's stand-in for a dispatcher answering. When it is not supplied, no
@@ -63,75 +78,101 @@ export function SosSheet({
 }) {
   const reduced = useReducedMotion();
   const slide = useRef(new Animated.Value(state === 'closed' ? 1 : 0)).current;
+  const opened = state !== 'closed';
   useEffect(() => {
-    if (state === 'closed') return;
+    if (!opened) return;
     if (reduced) { slide.setValue(0); return; }
     const m = motionOf('fpUp');
     slide.setValue(1);
     Animated.timing(slide, { toValue: 0, duration: m.durationMs, easing: bez(m.timingFunction), useNativeDriver: true }).start();
-  }, [state, reduced, slide]);
+  }, [opened, reduced, slide]);
   if (state === 'closed') return null;
   const translateY = slide.interpolate({ inputRange: [0, 1], outputRange: [0, 44] });
+  const page = strings[state];
+  // Before the hold the notice is a plain fact (nothing is sent); after it,
+  // everything short of a closed incident is still awaited.
+  const tone: NoticeTone = state === 'confirm' || state === 'over' ? 'info' : 'warn';
+  const awaited = state === 'raised' || state === 'escalated';
   return (
-    <View style={styles.scrimWrap} pointerEvents="box-none">
-      <Pressable style={styles.scrim} onPress={state === 'confirm' ? onCancel : undefined} />
-      <Animated.View style={[styles.sheet, { transform: [{ translateY }] }]}>
+    <Animated.View style={[styles.page, { transform: [{ translateY }] }]} accessibilityViewIsModal>
+      <FasoHeader title={strings.brand} />
+      {/* The page reflows with large text: the words and the actions scroll
+          together under the wordmark; the footer stays where the dock was. */}
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+      <View style={styles.body}>
+        <ScreenTitle>{page.title}</ScreenTitle>
+        <Text style={styles.lead}>{strings.lead}</Text>
+        {page.notice.length > 0 && <Notice tone={tone} lines={page.notice} live={state !== 'confirm'} />}
+        <Text style={styles.lead}>{strings.aide}</Text>
+      </View>
+      <View style={styles.actions}>
         {state === 'confirm' && (
           <>
-            <Text style={styles.title}>{strings.title}</Text>
-            <Text style={styles.hint}>{strings.confirmHint}</Text>
-            <Pressable style={({ pressed }) => [styles.hold, pressed && styles.pressed]} onPressIn={onHoldStart} onPressOut={onHoldEnd} accessibilityRole="button">
-              <Text style={styles.holdText}>{strings.hold}</Text>
-            </Pressable>
-            <Pressable style={styles.cancel} onPress={onCancel} accessibilityRole="button"><Text style={styles.cancelText}>{strings.cancel}</Text></Pressable>
-            <Text style={styles.note}>{strings.holdNote}</Text>
+            <HoldButton label={strings.hold} onHoldStart={onHoldStart} onHoldEnd={onHoldEnd} reduced={reduced} />
+            <SecondaryButton label={strings.close} onPress={onCancel} />
           </>
         )}
-        {state === 'queued' && (
-          <>
-            {/* Offline law: queued = pending. NO acknowledgment is shown or reachable. */}
-            <Text style={styles.title}>{strings.queued}</Text>
-            <Text style={styles.hint}>{strings.queuedHint}</Text>
-            <Pressable style={styles.cancel} onPress={onCancel} accessibilityRole="button"><Text style={styles.cancelText}>{strings.close}</Text></Pressable>
-          </>
+        {/* Offline law: queued = pending. NO acknowledgment is shown or reachable.
+            Closing only closes the page: the alert stays queued on the phone. */}
+        {state === 'queued' && <PrimaryButton label={strings.close} onPress={onCancel} />}
+        {awaited && onSandboxAck !== undefined && (
+          <SandboxAck label={state === 'raised' ? strings.previewAck : strings.previewAckEscalated} onPress={onSandboxAck} />
         )}
-        {state === 'raised' && (
-          <>
-            <Text style={styles.title}>{strings.raised}</Text>
-            <Text style={styles.hint}>{strings.raisedHint}</Text>
-            {onSandboxAck !== undefined && <SandboxAck label={strings.previewAck} onPress={onSandboxAck} />}
-            {/* A wired build has no stand-in ack, so this is the rider's way out.
-                Closing only closes the sheet: the alert stays open on Séra's board. */}
-            {onSandboxAck === undefined && <Pressable style={styles.cancel} onPress={onCancel} accessibilityRole="button"><Text style={styles.cancelText}>{strings.close}</Text></Pressable>}
-          </>
+        {/* A wired build has no stand-in ack, so this is the rider's way out.
+            Closing only closes the page: the alert stays open on Séra's board. */}
+        {awaited && onSandboxAck === undefined && (
+          onRetry !== undefined ? (
+            <>
+              <PrimaryButton label={strings.retry} onPress={onRetry} />
+              <SecondaryButton label={strings.close} onPress={onCancel} />
+            </>
+          ) : (
+            <PrimaryButton label={strings.close} onPress={onCancel} />
+          )
         )}
-        {state === 'escalated' && (
-          <>
-            <Text style={styles.titleAmber}>{strings.escalated}</Text>
-            <Text style={styles.hint}>{strings.escalatedHint}</Text>
-            <Text style={styles.note}>{strings.transportPending}</Text>
-            {onSandboxAck !== undefined && <SandboxAck label={strings.previewAckEscalated} onPress={onSandboxAck} />}
-            {/* A wired build has no stand-in ack, so this is the rider's way out.
-                Closing only closes the sheet: the alert stays open on Séra's board. */}
-            {onSandboxAck === undefined && <Pressable style={styles.cancel} onPress={onCancel} accessibilityRole="button"><Text style={styles.cancelText}>{strings.close}</Text></Pressable>}
-          </>
-        )}
-        {state === 'acknowledged' && (
-          <>
-            <Text style={styles.titleAmber}>{strings.acknowledged}</Text>
-            <Text style={styles.hint}>{strings.acknowledgedHint}</Text>
-            <Pressable style={({ pressed }) => [styles.safe, pressed && styles.pressed]} onPress={onSafe} accessibilityRole="button"><Text style={styles.safeText}>{strings.safe}</Text></Pressable>
-          </>
-        )}
-        {state === 'over' && (
-          <>
-            <Text style={styles.title}>{strings.over}</Text>
-            <Text style={styles.hint}>{strings.overHint}</Text>
-            <Pressable style={styles.cancel} onPress={onClose} accessibilityRole="button"><Text style={styles.cancelText}>{strings.close}</Text></Pressable>
-          </>
-        )}
-      </Animated.View>
-    </View>
+        {state === 'acknowledged' && <PrimaryButton label={strings.safe} onPress={onSafe} />}
+        {state === 'over' && <PrimaryButton label={strings.close} onPress={onClose} />}
+      </View>
+      </ScrollView>
+      <View style={styles.footer}>
+        <Text style={styles.footerText}>{strings.footer}</Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+/**
+ * The hold. The finger down arms the app's timer and fills the bar over the
+ * same `SOS_HOLD_MS`; lifted early, both stop and the bar empties. Under
+ * reduced motion the bar stays empty — the hold itself is unchanged.
+ */
+function HoldButton({
+  label, onHoldStart, onHoldEnd, reduced,
+}: { label: string; onHoldStart: () => void; onHoldEnd: () => void; reduced: boolean }) {
+  const fill = useRef(new Animated.Value(0)).current;
+  const tenir = () => {
+    fill.stopAnimation();
+    fill.setValue(0);
+    if (!reduced) Animated.timing(fill, { toValue: 1, duration: SOS_HOLD_MS, easing: Easing.linear, useNativeDriver: true }).start();
+    onHoldStart();
+  };
+  const lacher = () => {
+    fill.stopAnimation();
+    fill.setValue(0);
+    onHoldEnd();
+  };
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.hold, pressed && styles.pressed]}
+      onPressIn={tenir}
+      onPressOut={lacher}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      {/* Grows from the left edge by scale, never by width: no layout moves. */}
+      <Animated.View style={[styles.holdFill, { transform: [{ scaleX: fill }] }]} pointerEvents="none" />
+      <Text style={styles.holdText}>{label}</Text>
+    </Pressable>
   );
 }
 
@@ -162,20 +203,26 @@ const styles = StyleSheet.create({
   buttonText: { ...ty('pill'), color: C.dangerFg, fontFamily: displayFace(800), fontSize: 14, fontWeight: '800' },
   pressed: { opacity: 0.9, transform: [{ scale: 0.97 }] },
 
-  scrimWrap: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
-  scrim: { ...StyleSheet.absoluteFill, backgroundColor: alpha(C.ink, 0.45) },
-  sheet: { backgroundColor: DARK.sosSheet, borderTopWidth: 3, borderTopColor: DARK.sosBorder, borderTopLeftRadius: rad('sheet'), borderTopRightRadius: rad('sheet'), padding: GEO.paddingPx, gap: 8 },
-  title: { ...ty('view'), color: DARK.bandText },
-  // Awaited states are amber (pack 08), in its light tone so it reads on the dark sheet.
-  titleAmber: { ...ty('view'), color: C.warnBg },
-  hint: { ...ty('body', 'max'), color: alpha(DARK.bandText, 0.82) },
-  note: { ...ty('caps'), color: alpha(DARK.bandText, 0.6) },
-  hold: { backgroundColor: DARK.sosBorder, minHeight: 64, borderRadius: rad('button'), alignItems: 'center', justifyContent: 'center', marginTop: 12 },
-  holdText: { ...ty('view'), color: C.card, fontSize: 15 },
-  cancel: { alignItems: 'center', paddingVertical: 12, minHeight: 44, justifyContent: 'center' },
-  cancelText: { ...ty('caps'), color: alpha(DARK.bandText, 0.7) },
-  safe: { borderWidth: 1.5, borderColor: DARK.bandText, minHeight: 44, borderRadius: rad('button'), alignItems: 'center', justifyContent: 'center', marginTop: 12 },
-  safeText: { ...ty('caps'), color: DARK.bandText },
-  previewAck: { borderWidth: 1.5, borderColor: DARK.bandText, borderStyle: 'dashed', minHeight: 44, borderRadius: rad('button'), alignItems: 'center', justifyContent: 'center', marginTop: 8, opacity: 0.65 },
-  previewAckText: { ...ty('pill'), color: DARK.bandText, textTransform: 'uppercase' },
+  // Pack R69–R74: a whole page on the canvas, over the dock.
+  page: { ...StyleSheet.absoluteFill, backgroundColor: C.paper },
+  scroll: { flex: 1 },
+  scrollContent: { flexGrow: 1 },
+  body: { flexGrow: 1, paddingHorizontal: L.outerInsetDp, paddingTop: 20, paddingBottom: 20, gap: 14 },
+  lead: { ...ty('body', 'max'), color: C.sub },
+  actions: { paddingHorizontal: L.outerInsetDp, paddingBottom: 16, gap: 10 },
+  // The pack's primary for the hold is red: the one danger action on the page.
+  hold: {
+    minHeight: L.primaryMinDp, borderRadius: rad('button'), backgroundColor: C.dangerFg, alignItems: 'center', justifyContent: 'center',
+    paddingHorizontal: GEO.paddingPx, overflow: 'hidden',
+  },
+  holdFill: { ...StyleSheet.absoluteFill, transformOrigin: 'left', backgroundColor: alpha(C.ink, 0.3) },
+  holdText: { fontFamily: displayFace(800), fontSize: 15, fontWeight: '800', color: C.card },
+  // Where the dock was: the one thing SOS never touches.
+  footer: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.hairline, paddingHorizontal: L.outerInsetDp, paddingTop: 14, paddingBottom: 20 },
+  footerText: { fontFamily: textFace(400), fontSize: 14, fontWeight: '400', color: C.sub },
+  previewAck: {
+    borderWidth: 1.5, borderColor: C.hairlineStrong, borderStyle: 'dashed', minHeight: L.interactiveMinDp, borderRadius: rad('button'),
+    alignItems: 'center', justifyContent: 'center', opacity: 0.65,
+  },
+  previewAckText: { ...ty('pill'), color: C.sub, textTransform: 'uppercase' },
 });

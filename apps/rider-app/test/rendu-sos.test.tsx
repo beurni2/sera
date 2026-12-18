@@ -10,20 +10,23 @@ import { alerte } from './doubles/reponses-sera';
  * ═══ RENDU-RÉEL — a rider's SOS, DRIVEN on the wired screens ═══
  *
  * Saving the alert on the phone is the safety net, never the gate: a phone
- * whose disk refuses the save still sends the alert, and the sheet says only
- * what is true. Once Séra has it, the rider is told to call Séra too (nobody
- * is woken at night yet), and he can close the sheet and carry on his course
- * while the alert stays open on Séra's board.
+ * whose disk refuses the save still sends the alert, and the page says only
+ * what is true. Once Séra has it, the page says so and that no human has
+ * answered yet (pack R72: a receipt is not a person on the way), and he can
+ * close it and carry on his course while the alert stays open on Séra's board.
  */
 
 const CODE = 'SR-ABCD-EFGH-JKMN';
 const ORDER = 'ord-rendu-sos';
-const HOLD = 'Maintenir pour déclencher';
+const HOLD = 'Maintenir pour envoyer';
 const RECEIVED = "Séra a reçu l'alerte.";
-const CALL_TOO = "Restez où vous êtes si c'est sûr. Si vous pouvez, appelez aussi Séra.";
-const NOT_YET = 'Alerte pas encore partie.';
-const SENDING = "Alerte en cours d'envoi…";
-const NOTICE = "Un envoi n'a pas pu être enregistré.";
+const HUMAN = "Cela ne veut pas dire qu'une personne l'a vue.";
+/** Pack R73: Séra answered and did not take it (the boards here answer 503). */
+const NOT_YET = 'SOS non enregistré';
+const SENDING = 'Envoi en cours. Pas encore de réponse de Séra.';
+const NOTICE = "Un envoi n'est pas enregistré sur le téléphone.";
+/** X06 on the page: the disk refused it, only the app's memory holds it. */
+const MEMORY_ONLY = "Le téléphone n'a pas pu l'enregistrer : elle n'est gardée que tant que l'application reste ouverte.";
 
 /** The file-system double the mounted app imports — fetched AFTER the module
  *  reset, so the disk this test fills is the disk the app writes to. */
@@ -105,7 +108,7 @@ async function onCourse(routes: readonly Route[], around?: (inner: typeof fetch)
 }
 
 describe('⚠ an SOS the phone could not save is still sent', () => {
-  it('the disk refuses the save: Séra still gets the alert once, the sheet says « reçue » and « appelez aussi Séra », and the rider carries on', async () => {
+  it('the disk refuses the save: Séra still gets the alert once, the page says « reçue » and that no human has answered, and the rider carries on', async () => {
     const board: Board = { incidents: new Map(), refuse: () => false };
     const { s, w } = await onCourse([logistiqueCourse(freshCourse(), ORDER), sosBoard(board)]);
 
@@ -117,8 +120,10 @@ describe('⚠ an SOS the phone could not save is still sent', () => {
     const first = sosCalls(w)[0]!.body?.['command_id'] as string;
     expect(board.incidents.get(first)?.state).toBe('open');
     expect(s.shows(RECEIVED), JSON.stringify(s.texts())).toBe(true);
-    expect(s.shows(CALL_TOO), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows(HUMAN), JSON.stringify(s.texts())).toBe(true);
+    expect(s.texts(), 'the page is titled by what Séra has').toContain("Séra a reçu l'alerte");
     expect(s.shows(SENDING), 'a sheet still « sending » after Séra answered').toBe(false);
+    expect(s.canPress("Réessayer l'envoi"), 'a received alert offered again').toBe(false);
 
     // ⚠ THE WAY OUT. A sent alert used to leave the rider on a sheet with no
     // control at all, over a scrim that swallowed every tap.
@@ -144,7 +149,7 @@ describe('⚠ an SOS the phone could not save is still sent', () => {
     expect(s.shows(RECEIVED)).toBe(true);
   }, 20_000);
 
-  it('the disk refuses the save AND Séra does not answer: the sheet says « pas encore partie », and the next poll sends it', async () => {
+  it('the disk refuses the save AND Séra refuses it: the page says « non enregistré » and that only memory holds it, and the next poll sends it', async () => {
     let down = true;
     const board: Board = { incidents: new Map(), refuse: () => down };
     const { s, w } = await onCourse([logistiqueCourse(freshCourse(), ORDER), sosBoard(board)]);
@@ -154,6 +159,8 @@ describe('⚠ an SOS the phone could not save is still sent', () => {
     await holdSos(s);
     expect(sosCalls(w), 'the alert never left the phone because it could not be saved').toHaveLength(1);
     expect(s.shows(NOT_YET), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows(MEMORY_ONLY), 'the page claimed a save the disk refused').toBe(true);
+    expect(s.shows('Alerte enregistrée ici'), 'the page claimed a save the disk refused').toBe(false);
     expect(s.shows(RECEIVED)).toBe(false);
     expect(s.shows(SENDING), 'never « en cours d’envoi » for ever').toBe(false);
 
@@ -222,14 +229,13 @@ describe('⚠ the escalated sheet has its way out too', () => {
     const { SosSheet } = await import('../src/ui/faso-sos');
     const { t } = await import('../src/i18n');
     const label = (k: string): string => `«${k}»`;
+    const page = (k: string) => ({ title: label(k), notice: [label(`${k}.notice`)] });
     const strings = {
-      title: label('title'), confirmHint: label('confirmHint'), hold: label('hold'), cancel: label('cancel'),
-      holdNote: label('holdNote'), queued: label('queued'), queuedHint: label('queuedHint'), raised: label('raised'),
-      raisedHint: label('raisedHint'), escalated: label('escalated'), escalatedHint: label('escalatedHint'),
-      transportPending: label('transportPending'), acknowledged: label('acknowledged'),
-      acknowledgedHint: label('acknowledgedHint'), previewAck: label('previewAck'),
-      previewAckEscalated: label('previewAckEscalated'), safe: label('safe'), over: label('over'),
-      overHint: label('overHint'), close: t('sos.close'),
+      brand: label('brand'), lead: label('lead'), aide: label('aide'), footer: label('footer'),
+      confirm: page('confirm'), hold: label('hold'), queued: page('queued'), raised: page('raised'),
+      escalated: page('escalated'), acknowledged: page('acknowledged'), over: page('over'),
+      previewAck: label('previewAck'), previewAckEscalated: label('previewAckEscalated'), safe: label('safe'),
+      close: t('sos.close'), retry: label('retry'),
     };
     let cancelled = 0;
     const sheet = (sandbox: boolean) =>

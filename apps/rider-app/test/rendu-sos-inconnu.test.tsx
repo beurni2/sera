@@ -15,25 +15,31 @@ import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
  * A rider with no code in memory — a fresh phone, an app restart, a code just
  * replaced — holds the same SOS disc as everyone else. His alert goes to
  * Séra's door for alerts with no name, under the phone's own id, and the
- * sheet tells him only what Séra actually has. Before the hold, the sheet
- * promises nothing the app does not do: no position, no one on the way.
+ * page tells him only what Séra actually has. Before the hold, the page
+ * promises nothing the app does not do: no position, no one on the way, and
+ * it says that opening it sends nothing (pack R69).
  */
 
 const CODE = 'SR-ABCD-EFGH-JKMN';
 const ORDER = 'ord-rendu-sos-inconnu';
-const HOLD = 'Maintenir pour déclencher';
+const HOLD = 'Maintenir pour envoyer';
 const RECEIVED = "Séra a reçu l'alerte.";
-const NOT_YET = 'Alerte pas encore partie.';
-const NETWORK_WAIT = 'Elle part dès que le réseau revient.';
-const CALL_TOO = "Restez où vous êtes si c'est sûr. Si vous pouvez, appelez aussi Séra.";
+const HUMAN = "Cela ne veut pas dire qu'une personne l'a vue.";
+/** Pack R73: Séra answered and did not take it, or its door is full. */
+const REFUSED = 'SOS non enregistré';
+/** No answer at all: the result is not known, so nothing is claimed either way. */
+const NO_ANSWER = "Pas de réponse de Séra : l'alerte n'est pas confirmée.";
+const NETWORK_WAIT = 'Elle reste enregistrée ici et repart avec le réseau.';
+const KEPT_ON_PHONE = "L'alerte reste sur ce téléphone.";
 const NOT_RECEIVED = "Séra ne l'a pas encore reçue. Appelez Séra si vous pouvez.";
 const FULL = "Séra n'a pas pu noter l'alerte.";
 const CALL_NOW = 'Appelez Séra maintenant.';
-const QUEUED = 'SOS en attente du réseau.';
-const QUEUED_HINT = 'Rien ne part tant que le réseau ne revient pas. On ne fait pas semblant.';
+const QUEUED = 'SOS en attente du réseau';
+const QUEUED_HINT = "Alerte enregistrée ici. Elle n'est pas encore envoyée.";
 const PHONE_FILE = 'sera-telephone.txt';
-const CONFIRM_DEMO = 'Pour vous, pas pour le colis. Le dispatch voit votre position et arrive.';
-const CONFIRM_WIRED = "Pour vous, pas pour le colis. L'alerte part chez Séra. Appelez aussi Séra si vous pouvez.";
+/** Pack R69: opening the page sends nothing, and the page says so. */
+const CONFIRM = "Ouvrir cette fenêtre n'envoie pas d'alerte.";
+const RETRY = "Réessayer l'envoi";
 
 /** The file-system double the mounted app imports — fetched AFTER the module
  *  reset, so the disk this test reads is the disk the app writes to. */
@@ -161,13 +167,13 @@ afterEach(() => {
 });
 
 describe('before the hold, the sheet promises only what the app does', () => {
-  it('signed out: the sheet says the alert goes to Séra and to call Séra too — never a position, never someone coming', async () => {
+  it('signed out: the page says opening it sends nothing — never a position, never someone coming', async () => {
     wire([porteSansNom({ incidents: new Map() })]);
     const s = await mountRider();
     const words = await sheetWords(s);
-    expect(words, JSON.stringify(s.texts())).toContain(CONFIRM_WIRED);
+    expect(words, JSON.stringify(s.texts())).toContain(CONFIRM);
+    expect(words).toEqual(expect.arrayContaining(['Votre sécurité passe avant la livraison.', "Si besoin, cherchez de l'aide tout de suite près de vous.", 'La garde ne change pas.']));
     expect(words.filter((t) => /position|arriv/i.test(t)), 'the sheet claims a position or an arrival').toEqual([]);
-    expect(s.shows(CONFIRM_DEMO)).toBe(false);
     expect(holdReady(s), 'the primary action is there and pressable').toBe(true);
   }, 20_000);
 
@@ -180,7 +186,7 @@ describe('before the hold, the sheet promises only what the app does', () => {
     await s.press('Continuer le ramassage');
     expect(s.shows('Code de ramassage'), JSON.stringify(s.texts())).toBe(true);
     const words = await sheetWords(s);
-    expect(words, JSON.stringify(s.texts())).toContain(CONFIRM_WIRED);
+    expect(words, JSON.stringify(s.texts())).toContain(CONFIRM);
     expect(words.filter((t) => /position|arriv/i.test(t)), 'the sheet claims a position or an arrival').toEqual([]);
     expect(holdReady(s)).toBe(true);
   }, 20_000);
@@ -200,7 +206,7 @@ describe('signed out, network up: the alert reaches Séra with no name', () => {
     expect(sent.map((c) => c.path), `the alert never left the phone. On screen: ${JSON.stringify(s.texts())}`).toEqual(['/sos/inconnu']);
     expect(board.incidents.size).toBe(1);
     expect(s.shows(RECEIVED), JSON.stringify(s.texts())).toBe(true);
-    expect(s.shows(NOT_YET), 'the sheet says it did not leave while Séra has it').toBe(false);
+    expect(s.shows(REFUSED), 'the sheet says it was not taken while Séra has it').toBe(false);
     expect(s.shows(NETWORK_WAIT), 'the sheet blames the network while the network works').toBe(false);
   }, 20_000);
 });
@@ -237,7 +243,7 @@ describe('signed in, the SOS is as before', () => {
     expect(sosCalls(w).map((c) => c.path)).toEqual(['/rider/sos']);
     expect(named.size).toBe(1);
     expect(s.shows(RECEIVED), JSON.stringify(s.texts())).toBe(true);
-    expect(s.shows(CALL_TOO)).toBe(true);
+    expect(s.shows(HUMAN)).toBe(true);
     await s.press('Fermer');
     expect(s.shows(RECEIVED), 'the sheet did not close').toBe(false);
     expect(s.shows('Code de ramassage'), 'he did not get his course back').toBe(true);
@@ -339,14 +345,15 @@ describe('signed out: the alert leaves under the phone’s own id', () => {
     await s.press('SOS');
     await holdSos(s);
     expect(sosCalls(w)).toHaveLength(1);
-    expect(s.shows(NOT_YET), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows(REFUSED), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows(NOT_RECEIVED)).toBe(true);
     expect(s.shows(NETWORK_WAIT), 'the network works; it is not the cause').toBe(false);
+    expect(s.shows(NO_ANSWER), 'Séra answered; « no answer » is false').toBe(false);
     await s.press('Fermer');
     expect(s.canPress('Me connecter')).toBe(true);
   }, 20_000);
 
-  it('no answer comes back: then, and only then, the sheet says it leaves when the network returns', async () => {
+  it('no answer comes back: the sheet says no answer and that the alert stays on the phone, never that it leaves by itself', async () => {
     wire([]);
     const inner = globalThis.fetch;
     (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit) => {
@@ -356,9 +363,13 @@ describe('signed out: the alert leaves under the phone’s own id', () => {
     const s = await mountRider();
     await s.press('SOS');
     await holdSos(s);
-    expect(s.shows(NOT_YET), JSON.stringify(s.texts())).toBe(true);
-    expect(s.shows(NETWORK_WAIT)).toBe(true);
+    expect(s.shows(NO_ANSWER), JSON.stringify(s.texts())).toBe(true);
+    // Online and signed out, nothing sends it again by itself: « repart avec
+    // le réseau » would promise a send that only the retry makes.
+    expect(s.shows(KEPT_ON_PHONE)).toBe(true);
+    expect(s.shows(NETWORK_WAIT), 'a send by itself the app will not make').toBe(false);
     expect(s.shows(NOT_RECEIVED)).toBe(false);
+    expect(s.shows(REFUSED), 'nobody answered; « non enregistré » is a refusal nobody heard').toBe(false);
     await s.press('Fermer');
     expect(s.canPress('Me connecter')).toBe(true);
   }, 20_000);

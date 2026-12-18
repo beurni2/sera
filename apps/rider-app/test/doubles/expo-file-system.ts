@@ -41,6 +41,9 @@ export type Death =
 
 let death: Death | null = null;
 let refusing: string | null = null;
+/** A slow disk: moves of matching files wait here until `__liberer()`. */
+let slow: string | null = null;
+let waiting: (() => void)[] = [];
 
 /** What the test sees when the stand-in phone dies: nothing after it ran. */
 export class PhoneDied extends Error {
@@ -88,6 +91,11 @@ export class File {
   }
   async move(dest: File, options?: { overwrite?: boolean }): Promise<void> {
     const name = nameOf(this.uri);
+    if (slow !== null && name.includes(slow)) {
+      await new Promise<void>((r) => {
+        waiting.push(r);
+      });
+    }
     if (death !== null && name.startsWith(death.name) && death.at === 'move-before') {
       death = null;
       throw new PhoneDied('move-before');
@@ -117,6 +125,8 @@ export function __resetFiles(): void {
   files.clear();
   death = null;
   refusing = null;
+  slow = null;
+  waiting = [];
 }
 
 /** The phone dies at this point of the next matching operation. */
@@ -128,6 +138,22 @@ export function __dieAt(d: Death | null): void {
  *  (`null` gives the space back). */
 export function __refuseWrites(fragment: string | null): void {
   refusing = fragment;
+}
+
+/** A slow disk (a phone under load): every `move` of a file whose name
+ *  contains this fragment waits until `__liberer()`, then runs exactly as the
+ *  native move does. The native move is asynchronous; this only makes it late,
+ *  never makes it succeed where the native code would fail. */
+export function __ralentir(fragment: string | null): void {
+  slow = fragment;
+}
+
+/** The slow disk answers: every waiting move runs on. */
+export function __liberer(): void {
+  slow = null;
+  const now = waiting;
+  waiting = [];
+  for (const r of now) r();
 }
 
 /** What is on the stand-in phone right now, by file name. */

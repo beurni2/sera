@@ -266,16 +266,22 @@ describe('⚠ the SOS does not promise what no server receives (blocker A2)', ()
      * The invariant under both: **the words follow the DELIVERY FACT, never
      * the build flag and never the gesture.**
      */
-    // The raised arm ends where the escalated one begins (`escalated: WIRED`, gated like `raised`).
-    const sheet = app.slice(ancre(app, '<SosSheet'), ancre(app, 'escalated: WIRED'));
+    // Phase 8 (pack R70–R73): the wired words live in ONE place, `sosEnvoi`,
+    // chosen by the delivery fact; both the raised and the escalated arms of a
+    // wired page read it.
+    const envoi = app.slice(ancre(app, 'const sosEnvoi: SosPage ='), ancre(app, 'const sosEnAttente'));
+    expect(envoi.length, 'the wired page words were found').toBeGreaterThan(100);
     // Three distinct states, and « reçu » is reachable only from 'reached'.
-    expect(sheet).toMatch(/sosDelivered === 'reached'\s*\?\s*t\('sos\.reached'\)/);
-    expect(sheet).toMatch(/sosDelivered === 'owed'/);
-    expect(sheet).toMatch(/t\('sos\.sending'\)/);
+    expect(envoi).toMatch(/sosDelivered === 'reached'\s*\?\s*\{ title: t\('sos\.titre_recu'\), notice: \[t\('sos\.reached'\), t\('sos\.humain_non_confirme'\)\] \}/);
+    expect(envoi).toMatch(/sosDelivered === 'owed'/);
+    // in the air: no claim, and an alert only memory holds says so (X06)
+    expect(envoi).toMatch(/:\s*\{ title: t\('sos\.titre_envoi'\), notice: \[t\('sos\.envoi_en_cours'\), \.\.\.sosNonGardee\] \}/);
+    expect(app.match(/t\('sos\.titre_recu'\)/g), '« reçu » is said in one place only').toHaveLength(1);
     // The demo's « on cherche quelqu'un pour vous » must never reach a wired
-    // rider: it is only ever the !WIRED arm of the ternary.
-    expect(sheet).toMatch(/:\s*t\('sos\.raised'\)/);
-    expect(sheet, 'a flat wired claim').not.toMatch(/raised: WIRED \? t\('sos\.raised'\)/);
+    // rider: it is only ever the !WIRED arm.
+    const sheet = app.slice(ancre(app, '<SosSheet'), ancre(app, 'previewAck:'));
+    expect(sheet).toMatch(/raised: WIRED \? sosEnvoi : \{ title: t\('sos\.raised'\)/);
+    expect(app.match(/t\('sos\.raised'\)/g), 'the demo words appear only in the demo arm').toHaveLength(1);
     // And the fact itself is read from the outbox, not from « it did not throw ».
     expect(app).toMatch(/stillPending\(outboxStore, commandId\)/);
   });
@@ -286,10 +292,10 @@ describe('⚠ the SOS does not promise what no server receives (blocker A2)', ()
     // while ESCALATION_TRANSPORT has no channel — blocker A2's false safety
     // promise, re-armed. It follows the same delivery fact as `raised`.
     const sheet = app.slice(ancre(app, '<SosSheet'), ancre(app, 'previewAck:'));
-    const escalated = sheet.slice(ancre(sheet, 'escalated: WIRED'), ancre(sheet, 'transportPending'));
-    expect(escalated.length, 'the escalated arm was found').toBeGreaterThan(50);
-    expect(escalated).toMatch(/sosDelivered === 'reached'/);
-    expect(escalated, 'a flat wired promise').not.toMatch(/^\s*escalated: t\('sos\.escalated'\)/m);
+    const escalated = sheet.slice(ancre(sheet, 'escalated: WIRED'), ancre(sheet, 'acknowledged:'));
+    expect(escalated.length, 'the escalated arm was found').toBeGreaterThan(20);
+    expect(escalated).toMatch(/escalated: WIRED\s*\?\s*sosEnvoi\s*:/);
+    expect(app.match(/t\('sos\.escalated'\)/g), 'the demo promise appears only in the demo arm').toHaveLength(1);
   });
 
   it('⚠ a camera that never answers cannot lock the screen for ever', () => {
@@ -316,7 +322,11 @@ describe('⚠ the SOS does not promise what no server receives (blocker A2)', ()
     const fire = app.slice(ancre(app, 'const fireSos = useCallback'), ancre(app, 'const sosHoldStart'));
     expect(fire).toMatch(/appendSosRaise/);
     expect(fire, 'the raise must leave the phone now').toMatch(/drainOnReconnect\(outboxStore, reconnectSender\)/);
-    expect(fire).toMatch(/setSosDelivered/);
+    // the page hears it when the last try lands, from what the phone still owes
+    expect(fire).toMatch(/sosDecolle\(commandId\);\s*await drainOnReconnect\(outboxStore, reconnectSender\)\.finally\(\(\) => sosAtterrit\(commandId, false\)\)/);
+    const atterrit = app.slice(ancre(app, 'const sosAtterrit = useCallback'), ancre(app, 'const leverAvisDisque'));
+    expect(atterrit).toMatch(/await stillPending\(outboxStore, commandId\)/);
+    expect(atterrit).toMatch(/setSosDelivered\(owed \? 'owed' : 'reached'\)/);
   });
 
   it('but the gesture itself is untouched — SOS still reaches every screen', () => {
