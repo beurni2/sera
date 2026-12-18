@@ -32,10 +32,10 @@ const DROP = 'DROP-RENDU-RENVOI';
 const ANNULEE = 'Cette commande est annulée. Ne remettez pas le colis. Gardez-le et appelez Séra.';
 const DECIDE = 'Séra renvoie le colis au vendeur.';
 const DEJA = 'Le retour chez le vendeur est déjà décidé.';
-const ECHANGER = 'Échanger les deux codes';
+const ECHANGER = 'Valider la remise au vendeur';
 const RENDU = 'Colis rendu au vendeur.';
 const REFUSE = 'Séra a refusé.';
-const TITRE_RETOUR = 'Rendre le colis au vendeur';
+const TITRE_RETOUR = 'Rendre au vendeur';
 const ATTENTE_CLE = 'Séra prépare votre code de retour…';
 const O = 'ord-renvoi-annulee-1';
 const A = 'as-renvoi-annulee-1';
@@ -222,6 +222,8 @@ async function annuleeALaPorte(m: Monde): Promise<{ s: Screen; w: ReturnType<typ
 
 /** The supplier confirms; the rider exchanges the two keys and is done. */
 async function jusquAuVendeur(m: Monde, s: Screen, w: ReturnType<typeof wire>): Promise<void> {
+  // Pack R56 — the road home's first page, turned on his word.
+  if (s.canPress('Je suis chez le vendeur')) await s.press('Je suis chez le vendeur');
   expect(s.shows(CLE_LIVREUR), `his return key is shown: ${ecran(s)}`).toBe(true);
   expect(s.canPress(ECHANGER), 'no lever before the supplier confirmed').toBe(false);
   m.codeRetourFournisseur = CLE_VENDEUR;
@@ -255,13 +257,14 @@ describe('the founder sends a cancelled order\'s parcel home — the rider reach
     m.retourDecideAt = '2026-12-03T10:00:00.000Z';
     await s.poll();
     expect(s.shows(DECIDE), `the decision on his screen: ${ecran(s)}`).toBe(true);
-    expect(s.canPress('Préparer le retour'), ecran(s)).toBe(true);
-    await s.press('Préparer le retour');
+    expect(s.canPress('Enregistrer le retour'), ecran(s)).toBe(true);
+    await s.press('Enregistrer le retour');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(w.calls.filter((c) => c.path === '/rider/return/open'), 'the act reached custody once').toHaveLength(1);
     expect(s.shows(REFUSE), `his one act is not refused: ${ecran(s)}`).toBe(false);
     expect(s.shows(DEJA), 'nor sent back to a decision he cannot act on').toBe(false);
     expect(s.shows(TITRE_RETOUR), `the road home: ${ecran(s)}`).toBe(true);
+    await s.press('Je suis chez le vendeur');
     expect(s.shows(ATTENTE_CLE), 'waiting for his key, by name').toBe(true);
     m.codeRetour = CLE_LIVREUR;
     await s.poll();
@@ -275,13 +278,17 @@ describe('the founder sends a cancelled order\'s parcel home — the rider reach
     const { s, w } = await annuleeALaPorte(m);
     m.retourDecideAt = '2026-12-03T10:00:00.000Z';
     await s.poll();
-    expect(s.canPress('Préparer le retour'), ecran(s)).toBe(true);
-    await s.press('Préparer le retour');
+    expect(s.canPress('Enregistrer le retour'), ecran(s)).toBe(true);
+    await s.press('Enregistrer le retour');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(w.calls.filter((c) => c.path === '/rider/return/open'), 'the act reached custody once').toHaveLength(1);
     expect(s.shows(REFUSE), ecran(s)).toBe(true);
+    // Pack R55 « Retour non enregistré » — refused by name, so the same act would
+    // only replay it: Séra's read is the way on.
+    expect(s.texts(), ecran(s)).toContain('Retour non enregistré');
     expect(s.shows('Appelez Séra pour savoir quoi faire.'), `the way out, said: ${ecran(s)}`).toBe(true);
-    expect(s.canPress('Préparer le retour'), `the way out, pressable: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Actualiser'), `the way out, pressable: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Enregistrer le retour'), 'never a replay of a refusal').toBe(false);
     s.unmount();
   });
 });

@@ -301,7 +301,8 @@ describe('SAC-RETOUR-1 — the rider’s return screen when the bag grows after 
       await s.press('Enregistrer le constat');
       expect(world.ledgers[o]!.returnOpen, `${o} re-sealed for home`).toBe(true);
     }
-    expect(s.shows('Rendre le colis au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.texts(), `on screen: ${JSON.stringify(s.texts())}`).toContain('Rendre au vendeur');
+    await s.press('Je suis chez le vendeur');
 
     // Logistics has heard A's return only (B's wire is late): the rider's key arrives.
     state.etats = { [A]: 'en_retour', [B]: 'en_cours' };
@@ -309,22 +310,24 @@ describe('SAC-RETOUR-1 — the rider’s return screen when the bag grows after 
     world.ledgers[A]!.cles = { rider: CLE_COURSIER, seller: CLE_VENDEUR_1 };
     await s.poll();
     expect(s.shows(CLE_COURSIER), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.canPress('Échanger les deux codes')).toBe(false);
+    expect(s.canPress('Valider la remise au vendeur')).toBe(false);
 
     // The supplier confirms the bag he was handed (logistics' bag: A).
     state.retourConfirmeAt = CONFIRME_1;
     state.codeRetourFournisseur = CLE_VENDEUR_1;
     await s.poll();
-    await s.press('Échanger les deux codes');
+    await s.press('Valider la remise au vendeur');
     expect(world.ledgers[A]!.returned, 'A is back with its supplier').toBe(true);
     expect(world.ledgers[B]!.returned, 'B is not armed yet').toBe(false);
     expect(s.shows('Les deux codes n\'ont pas ouvert.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.texts(), 'pack R58A').toContain('Retour bloqué');
 
-    // B's wire lands: B joins the bag the supplier already confirmed.
+    // B's wire lands: B joins the bag the supplier already confirmed; his read brings it.
     logistiqueEntendB(state, world);
     await s.poll();
+    await s.press('Actualiser');
     expect(
-      { reconfirmer: s.shows('Un article de plus est dans le sac. Le vendeur doit confirmer votre code une nouvelle fois.'), remise: s.canPress('Échanger les deux codes') },
+      { reconfirmer: s.shows('Un article de plus est dans le sac. Le vendeur doit confirmer votre code une nouvelle fois.'), remise: s.canPress('Valider la remise au vendeur') },
       `the screen tells the truth and offers nothing that would hand B over on the old confirmation — on screen: ${JSON.stringify(s.texts())}`,
     ).toEqual({ reconfirmer: true, remise: false });
     expect(s.shows(CLE_COURSIER), 'his own code, still to say').toBe(true);
@@ -334,7 +337,7 @@ describe('SAC-RETOUR-1 — the rider’s return screen when the bag grows after 
     state.retourConfirmeAt = CONFIRME_2;
     state.codeRetourFournisseur = CLE_VENDEUR_2;
     await s.poll();
-    await s.press('Échanger les deux codes');
+    await s.press('Valider la remise au vendeur');
     expect(world.ledgers[B]!.returned, 'B is back with its supplier').toBe(true);
     expect(remises(w.calls).filter((r) => r.orderId === B).at(-1)?.sellerKey, 'B crossed on the key his new confirmation released').toBe(CLE_VENDEUR_2);
     expect(s.canPress('Revenir en service'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);

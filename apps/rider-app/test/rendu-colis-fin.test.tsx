@@ -595,8 +595,12 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     state.etapes = 'retour';
     await s.poll();
     expect(s.shows('Séra renvoie le colis au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.canPress('Préparer le retour')).toBe(true);
-    await s.press('Préparer le retour');
+    // Pack R54 for a package: the road home's overline, no strip, and what THIS act puts in the bag.
+    expect(s.texts()).toContain('Préparer le retour');
+    expect(s.texts()).toContain('Retour chez le vendeur');
+    expect(s.texts().slice(s.texts().indexOf('À rendre au vendeur') + 1, s.texts().indexOf(RETSEAL)), 'the sandals, re-sealed on their own').toEqual(['Les sandales']);
+    expect(s.canPress('Enregistrer le retour')).toBe(true);
+    await s.press('Enregistrer le retour');
     expect(
       actes(w.calls, '/rider/return/open').filter((f) => f.orderId === B).map((f) => f.body?.['returnSealId']),
       `the road home reaches the sandals' own ledger — on screen: ${JSON.stringify(s.texts())}`,
@@ -613,15 +617,15 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     world.ledgers[A]!.cles = { rider: CLE_COURSIER, seller: CLE_VENDEUR };
     world.ledgers[B]!.cles = { rider: CLE_COURSIER, seller: CLE_VENDEUR };
     await s.poll();
-    expect(s.canPress('Échanger les deux codes'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press('Échanger les deux codes');
+    expect(s.canPress('Valider la remise au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Valider la remise au vendeur');
     expect(actes(w.calls, '/rider/return/handover').map((f) => f.orderId)).toEqual([A, B]);
     expect(world.ledgers[A]!.returned && world.ledgers[B]!.returned).toBe(true);
     // Both handed back: the real Worker closes the course at once.
     state.closed = true;
     expect(s.canPress('Revenir en service'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Revenir en service');
-    expect(s.shows('Préparer le retour')).toBe(false);
+    expect(s.shows('Enregistrer le retour')).toBe(false);
     expect(s.texts().length > 0, 'the tree survived to the waiting state').toBe(true);
   }, 20_000);
   it('the founder sends the sandals home, « Préparer le retour » lands, its answer is lost and the phone is killed: on the relaunched phone the same seal is answered as recorded — never a refusal — and the road home goes on to the two keys and back to service', async () => {
@@ -634,16 +638,16 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     state.retourDecideAt = DECIDE_AT;
     state.etapes = 'retour';
     await first.s.poll();
-    expect(first.s.canPress('Préparer le retour'), `on screen: ${JSON.stringify(first.s.texts())}`).toBe(true);
-    await first.s.press('Préparer le retour');
+    expect(first.s.canPress('Enregistrer le retour'), `on screen: ${JSON.stringify(first.s.texts())}`).toBe(true);
+    await first.s.press('Enregistrer le retour');
     expect(perte.perdue, 'the answer was lost').toBe(true);
     expect(world.ledgers[B]!.returnOpen, 'custody re-sealed the sandals for home').toBe(true);
     const premiere = actes(first.w.calls, '/rider/return/open').find((f) => f.orderId === B)?.body?.['command_id'];
 
     const { s, w } = await relance(first.s, routes);
     expect(s.texts().length > 0, 'the tree survived the relaunch').toBe(true);
-    expect(s.canPress('Préparer le retour'), `the road home is still in reach — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press('Préparer le retour');
+    expect(s.canPress('Enregistrer le retour'), `the road home is still in reach — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Enregistrer le retour');
     expect(s.texts().length > 0, 'the tree survived the tap').toBe(true);
     const ouverture = actes(w.calls, '/rider/return/open').filter((f) => f.orderId === B);
     expect(ouverture.map((f) => f.body?.['returnSealId']), 'the same seal, on the sandals\' own ledger').toEqual([RETSEAL]);
@@ -659,8 +663,8 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     world.ledgers[A]!.cles = { rider: CLE_COURSIER, seller: CLE_VENDEUR };
     world.ledgers[B]!.cles = { rider: CLE_COURSIER, seller: CLE_VENDEUR };
     await s.poll();
-    expect(s.canPress('Échanger les deux codes'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press('Échanger les deux codes');
+    expect(s.canPress('Valider la remise au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Valider la remise au vendeur');
     expect(world.ledgers[A]!.returned && world.ledgers[B]!.returned, `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     state.closed = true;
     expect(s.canPress('Revenir en service'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -703,8 +707,8 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     state.codeRetourFournisseur = CLE_VENDEUR;
     world.ledgers[A]!.cles = { rider: CLE_COURSIER, seller: CLE_VENDEUR };
     await s.poll();
-    expect(s.canPress('Échanger les deux codes'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press('Échanger les deux codes');
+    expect(s.canPress('Valider la remise au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Valider la remise au vendeur');
     expect(actes(w.calls, '/rider/return/handover').map((f) => f.orderId), 'the keys give back the pagne alone').toEqual([A]);
     expect(world.ledgers[A]!.returned).toBe(true);
     state.closed = true;

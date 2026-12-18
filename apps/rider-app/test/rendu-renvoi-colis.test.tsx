@@ -402,8 +402,8 @@ describe('« Renvoyer au vendeur » reaches the article still with the rider', (
     state.etapes = 'retour';
     await s.poll();
     expect(s.shows('Séra renvoie le colis au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.canPress('Préparer le retour')).toBe(true);
-    await s.press('Préparer le retour');
+    expect(s.canPress('Enregistrer le retour')).toBe(true);
+    await s.press('Enregistrer le retour');
     expect(
       actes(w.calls, '/rider/return/open').filter((f) => f.orderId === B).map((f) => f.body?.['returnSealId']),
       `the road home reaches the sandals' own ledger — on screen: ${JSON.stringify(s.texts())}`,
@@ -420,14 +420,14 @@ describe('« Renvoyer au vendeur » reaches the article still with the rider', (
     world.ledgers[A]!.cles = { rider: CLE_COURSIER, seller: CLE_VENDEUR };
     world.ledgers[B]!.cles = { rider: CLE_COURSIER, seller: CLE_VENDEUR };
     await s.poll();
-    expect(s.canPress('Échanger les deux codes'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press('Échanger les deux codes');
+    expect(s.canPress('Valider la remise au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Valider la remise au vendeur');
     expect(actes(w.calls, '/rider/return/handover').map((f) => f.orderId)).toEqual([A, B]);
     expect(world.ledgers[A]!.returned && world.ledgers[B]!.returned).toBe(true);
     // Both handed back: the real Worker closes the course at once.
     state.closed = true;
     expect(s.canPress('Revenir en service'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Revenir en service');
-    expect(s.shows('Préparer le retour')).toBe(false);
+    expect(s.shows('Enregistrer le retour')).toBe(false);
   });
 });

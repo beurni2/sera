@@ -183,8 +183,15 @@ afterEach(() => {
 
 const ecran = (s: Screen): string => JSON.stringify(s.texts());
 
-async function aLaPorte(m: Monde) {
-  const w = wire([logistics(m), custody(m)]);
+/** What the four-stage strip announces (its accessibility label — no appearance). */
+const etape = (s: Screen): string | null => {
+  const n = s.tree.root.findAll((x) => typeof x.props['accessibilityLabel'] === 'string' && String(x.props['accessibilityLabel']).startsWith('Étape en cours :'));
+  return n.length === 0 ? null : String(n[0]!.props['accessibilityLabel']);
+};
+
+/** `panne`: the next read of these paths meets the door's 503 (Séra does not answer). */
+async function aLaPorte(m: Monde, panne: Set<string> = new Set()) {
+  const w = wire([(path) => (panne.delete(path) ? { status: 503, json: { ok: false } } : null), logistics(m), custody(m)]);
   const s = await mountRider();
   await s.type(CODE);
   await s.press('Me connecter');
@@ -218,6 +225,8 @@ describe('at the door, an order Shop+ cancelled after the seal', () => {
     expect(s.shows(LIVREE), 'nothing says delivered').toBe(false);
     expect(m.gardien.get(c.orderId), 'the parcel stays his').toBe(`courier:${RIDER}`);
     expect(s.canPress('SOS'), 'SOS stays pressable').toBe(true);
+    expect(s.texts(), ecran(s)).toContain('Commande annulée après scellé');
+    expect(etape(s)).toBe('Étape en cours : Remise');
     s.unmount();
   });
 
@@ -235,6 +244,52 @@ describe('at the door, an order Shop+ cancelled after the seal', () => {
     expect(s.shows('Code de remise'), 'no door payment and no hand-over is asked').toBe(false);
     expect(m.gardien.get(c.orderId), 'the parcel stays his').toBe(`courier:${RIDER}`);
     expect(s.canPress('SOS'), 'SOS stays pressable').toBe(true);
+    // Pack R68: the same page as after her code — no payment asked, Séra's word awaited.
+    expect(s.texts(), ecran(s)).toContain('Commande annulée après scellé');
+    expect(s.shows('Ne demandez aucun paiement pour cette commande.')).toBe(true);
+    expect(s.canPress('Actualiser la course')).toBe(true);
+    s.unmount();
+  });
+
+  it('pack R68 « Commande annulée après scellé »: the founder\'s words, no payment asked, the strip stays « Remise »; « Actualiser la course » re-reads and sends no act; a read that fails says nothing; nothing new is said as such', async () => {
+    const c = course(3);
+    const m = monde(c, 'FULL_PREPAY');
+    const panne = new Set<string>();
+    const { s, w } = await aLaPorte(m, panne);
+    m.annulee = true;
+    if (s.canPress('Continuer la course')) await s.press('Continuer la course');
+    await s.type(DROP);
+    await s.press('Valider le code');
+
+    expect(s.texts(), ecran(s)).toContain('Commande annulée après scellé');
+    expect(etape(s), 'the stage is still her door').toBe('Étape en cours : Remise');
+    expect(s.shows(ANNULEE)).toBe(true);
+    expect(s.shows('Ne demandez aucun paiement pour cette commande. Séra vous dira où porter le colis.')).toBe(true);
+    expect(s.texts().indexOf('Garde : vous'), 'the parcel is his, said first').toBeGreaterThanOrEqual(0);
+    expect(s.texts().indexOf('Garde : vous')).toBeLessThan(s.texts().indexOf(ANNULEE));
+    expect(s.shows('Code de remise'), 'her code is not asked again').toBe(false);
+    expect(s.tree.root.findAllByType('TextInput' as never), 'no field left to type a code in').toHaveLength(0);
+    expect(s.shows('Retour chez le vendeur'), 'no return road before Séra decides one').toBe(false);
+    expect(s.canPress('SOS')).toBe(true);
+
+    const actes = w.calls.filter((x) => x.path !== '/rider/moi').length;
+    const lectures = (): number => w.calls.filter((x) => x.path === '/rider/moi').length;
+    const avant = lectures();
+    panne.add('/rider/moi');
+    await s.press('Actualiser la course');
+    expect(lectures(), 'the course is read again').toBe(avant + 1);
+    expect(s.shows('Pas encore de nouvelle de Séra.'), 'a read that failed never says « nothing new »').toBe(false);
+    expect(s.texts()).toContain('Commande annulée après scellé');
+    await s.press('Actualiser la course');
+    expect(lectures()).toBe(avant + 2);
+    expect(s.shows('Pas encore de nouvelle de Séra. Gardez le colis avec vous.'), ecran(s)).toBe(true);
+    expect(s.texts()).toContain('Commande annulée après scellé');
+    // The line is about THAT read: a later one that fails takes it back.
+    panne.add('/rider/moi');
+    await s.press('Actualiser la course');
+    expect(s.shows('Pas encore de nouvelle de Séra.'), 'an old « nothing new » never outlives a failed read').toBe(false);
+    expect(w.calls.filter((x) => x.path !== '/rider/moi').length, 'reading sends no act').toBe(actes);
+    expect(m.gardien.get(c.orderId)).toBe(`courier:${RIDER}`);
     s.unmount();
   });
 });

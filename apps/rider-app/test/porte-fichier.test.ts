@@ -76,7 +76,7 @@ describe('the two locks are told by name, as a wait the founder ends', () => {
       'verify.bloque': 'La vérification est bloquée.',
       'verify.bloque_hint': 'Cinq essais ont été refusés. Ne prenez pas le colis et appelez Séra. Quand Séra débloque, réessayez.',
       'retour.bloque': 'La remise est bloquée.',
-      'retour.bloque_hint': 'Cinq essais ont été refusés. Gardez le colis et appelez Séra. Quand Séra débloque, échangez encore les deux codes.',
+      'retour.bloque_hint': 'Cinq essais ont été refusés. Gardez le colis et appelez Séra. Quand Séra débloque, appuyez sur « Actualiser ».',
     };
     for (const [key, fr] of Object.entries(lines)) {
       expect(t(key), key).toBe(fr);
