@@ -12,7 +12,7 @@ import { mountRider, wire, wiredEnv } from './rendu';
  * holds the sheet from « Vérifier le colis »).
  */
 
-const HOLD = 'Maintenir pour déclencher';
+const HOLD = 'Maintenir pour envoyer';
 const BASES = ['EXPO_PUBLIC_SERA_LOGISTICS_BASE', 'EXPO_PUBLIC_SERA_CUSTODY_BASE', 'EXPO_PUBLIC_SERA_MEDIA_BASE'];
 
 beforeEach(() => {
@@ -30,10 +30,10 @@ describe('the courier dock — tabs reach their screens, SOS stays reachable', (
     expect(s.canPress('Basculer hors ligne (essai)'), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows('Mes courses')).toBe(false);
 
-    // SOS from Service: opens the sheet, Annuler closes it without sending.
+    // SOS from Service: opens the page, Fermer closes it without sending.
     await s.press('SOS');
     expect(s.shows(HOLD), 'the sheet opened from Service').toBe(true);
-    await s.press('Annuler');
+    await s.press('Fermer');
     expect(s.shows(HOLD), 'the sheet closed without sending').toBe(false);
 
     await s.press('Courses');
@@ -43,7 +43,7 @@ describe('the courier dock — tabs reach their screens, SOS stays reachable', (
     // SOS from Courses.
     await s.press('SOS');
     expect(s.shows(HOLD), 'the sheet opened from Courses').toBe(true);
-    await s.press('Annuler');
+    await s.press('Fermer');
     expect(s.shows(HOLD)).toBe(false);
 
     // Back to Service: its own control returns, the list is gone.

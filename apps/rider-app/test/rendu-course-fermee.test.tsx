@@ -269,9 +269,9 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     // the app's own controls: SOS (for him, not the parcel) opens and closes, the card stays.
     expect(s.canPress('SOS'), 'SOS stays pressable over the card').toBe(true);
     await s.press('SOS');
-    expect(s.shows('Maintenir pour déclencher'), ecran(s)).toBe(true);
-    await s.press('Annuler');
-    expect(s.shows('Maintenir pour déclencher'), 'the sheet closed').toBe(false);
+    expect(s.shows('Maintenir pour envoyer'), ecran(s)).toBe(true);
+    await s.press('Fermer');
+    expect(s.shows('Maintenir pour envoyer'), 'the sheet closed').toBe(false);
     expect(s.shows(GARDE)).toBe(true);
 
     // The desk gives the package a road: the end of the day comes back, and it is real.

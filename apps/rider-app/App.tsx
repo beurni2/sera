@@ -64,7 +64,7 @@ import {
   type DemoCourse,
   type DemoWorld,
 } from './src/demo/store';
-import { SosButton, SosSheet, type SosState } from './src/ui/faso-sos';
+import { SosButton, SosSheet, SOS_HOLD_MS, type SosPage, type SosState } from './src/ui/faso-sos';
 import { FasoSignIn } from './src/ui/faso-signin';
 import { IDLE, refusalKeys, submit as submitSignIn, type SignInState } from './src/net/signin-model';
 import { isWired, resolveRiderSession } from './src/net/resolveRiderSession';
@@ -550,6 +550,12 @@ export default function App() {
   /** Why an 'owed' alert is still on the phone — only 'reseau' may blame the
    *  network (SOS-VRAI-1). */
   const [sosPourquoi, setSosPourquoi] = useState<SosRefus>('reseau');
+  /**
+   * Pack R70: « Alerte enregistrée ici » only once the phone has really saved
+   * the alert. 'attente' until the save answers, 'oui' once it is on the
+   * phone's disk, 'non' when the disk refused it (X06: held in memory only).
+   */
+  const [sosGarde, setSosGarde] = useState<'attente' | 'oui' | 'non'>('attente');
   const [key1, setKey1] = useState(false);
   const [key2, setKey2] = useState(false);
   const [oneKeyMsg, setOneKeyMsg] = useState(false);
@@ -3265,46 +3271,84 @@ export default function App() {
   /** The SOS the open sheet speaks for. An older alert's late answer never
    *  speaks for a newer one. */
   const sosShown = useRef<string | null>(null);
+  /**
+   * ⚠ ONLY THE LAST TRY TO LAND SPEAKS. Several sends can carry the same
+   * alert at once: the hold, « Réessayer l'envoi », and the reconnect drain,
+   * which runs again on every poll, network bounce or sign-out. A drain that
+   * finds the alert already in another try's hands skips it and finds it
+   * « still owed »; said aloud, that was « Pas de réponse de Séra » over an
+   * alert still on its way, with a retry that had nothing to send. So each
+   * try is counted while it is in the air, the page waits for the last one,
+   * and what it then says is what the phone still owes, read again, never the
+   * answer one try happened to get.
+   */
+  const sosEnVol = useRef(new Map<string, number>());
+  const sosDecolle = useCallback((commandId: string) => {
+    sosEnVol.current.set(commandId, (sosEnVol.current.get(commandId) ?? 0) + 1);
+  }, []);
+  const sosAtterrit = useCallback(
+    async (commandId: string, leve: boolean) => {
+      const reste = (sosEnVol.current.get(commandId) ?? 1) - 1;
+      if (reste > 0) {
+        sosEnVol.current.set(commandId, reste);
+        return;
+      }
+      sosEnVol.current.delete(commandId);
+      if (sosShown.current !== commandId) return;
+      const owed =
+        unsavedSos.current.some((e) => e.commandId === commandId) ||
+        (await stillPending(outboxStore, commandId).catch(() => true));
+      if (sosShown.current !== commandId || sosEnVol.current.has(commandId)) return;
+      setSosPourquoi(sosRefus.current.get(commandId) ?? 'reseau');
+      setSosDelivered(owed ? 'owed' : 'reached');
+      // Pressed offline, the page said the alert waits for the network; once
+      // Séra has answered, that is no longer true.
+      if (leve && WIRED) setSos((s) => (s === 'queued' ? 'raised' : s));
+    },
+    [outboxStore, WIRED],
+  );
+  /** An alert the disk refused is said by the notice until Séra has it, then
+   *  the notice goes under the drain's own rule: nothing owed, nothing set aside. */
+  const leverAvisDisque = useCallback(() => {
+    if (unsavedSos.current.length > 0 || keptAside.current) return;
+    void pendingCount(outboxStore).then((n) => {
+      if (n === 0 && unsavedSos.current.length === 0 && !keptAside.current) setPersistFailed(false);
+    }, () => setPersistFailed(true));
+  }, [outboxStore]);
   // Reconnect → flush the durable outbox, the banner clears with the backlog; offline
   // just re-counts what is queued (queued = pending, never done — SE-I06 family).
   useEffect(() => {
     if (connectivity === 'online') {
-      /**
-       * The open sheet hears how THIS try ended. Pressed offline, it says the
-       * alert waits for the network; once the network is back and Séra has
-       * answered, that is no longer true. It now says what Séra did: received,
-       * or not taken and why (« Appelez Séra maintenant » when the door for
-       * alerts with no name is full). A wired sheet that still waits moves on.
-       */
-      const dire = (commandId: string, owed: boolean) => {
-        if (sosShown.current !== commandId) return;
-        setSosPourquoi(sosRefus.current.get(commandId) ?? 'reseau');
-        setSosDelivered(owed ? 'owed' : 'reached');
-        if (WIRED) setSos((s) => (s === 'queued' ? 'raised' : s));
-      };
       // Beside the drain, never behind it: a drain that fails must not hold back
-      // an alert that was never saved.
+      // an alert that was never saved. One already in the air is left to its try.
       for (const entry of unsavedSos.current) {
-        void reconnectSender(entry).then((outcome) => {
-          if (outcome !== 'collision-refused') {
-            unsavedSos.current = unsavedSos.current.filter((e) => e.commandId !== entry.commandId);
-          }
-          dire(entry.commandId, outcome === 'collision-refused');
-        });
+        if (sosEnVol.current.has(entry.commandId)) continue;
+        sosDecolle(entry.commandId);
+        void reconnectSender(entry)
+          .then((outcome) => {
+            if (outcome !== 'collision-refused') {
+              unsavedSos.current = unsavedSos.current.filter((e) => e.commandId !== entry.commandId);
+              leverAvisDisque();
+            }
+          })
+          .finally(() => sosAtterrit(entry.commandId, true));
       }
-      void drainOnReconnect(outboxStore, reconnectSender).then(async (remaining) => {
-        setBacklog(remaining);
-        if (remaining === 0 && unsavedSos.current.length === 0 && !keptAside.current) setPersistFailed(false);
-        // An alert the disk never held is not in the outbox: its own send above speaks for it.
-        const shown = sosShown.current;
-        if (shown !== null && !unsavedSos.current.some((e) => e.commandId === shown)) {
-          dire(shown, await stillPending(outboxStore, shown));
-        }
-      });
+      // An alert the disk never held is not in the outbox: its own send above speaks for it.
+      const shown = sosShown.current;
+      const parle = shown !== null && !unsavedSos.current.some((e) => e.commandId === shown) ? shown : null;
+      if (parle !== null) sosDecolle(parle);
+      void drainOnReconnect(outboxStore, reconnectSender)
+        .then((remaining) => {
+          setBacklog(remaining);
+          if (remaining === 0 && unsavedSos.current.length === 0 && !keptAside.current) setPersistFailed(false);
+        })
+        .finally(() => {
+          if (parle !== null) void sosAtterrit(parle, true);
+        });
     } else {
       refreshBacklog();
     }
-  }, [connectivity, outboxStore, reconnectSender, refreshBacklog, WIRED]);
+  }, [connectivity, outboxStore, reconnectSender, refreshBacklog, sosDecolle, sosAtterrit, leverAvisDisque]);
 
   // SOS hold timer — a deliberate HOLD fires the SOS; released or unmounted, it
   // is cleared. There are NO post-fire timers: the acknowledgment comes from the
@@ -3401,6 +3445,7 @@ export default function App() {
   // requires a deliberate HOLD (neither accidental nor missable).
   const openSos = useCallback(() => {
     setSosDelivered(null);
+    setSosGarde('attente');
     sosShown.current = null;
     setSos('confirm');
   }, []);
@@ -3452,6 +3497,7 @@ export default function App() {
     });
     setWorld({ ...world });
     sosShown.current = commandId;
+    setSosGarde('attente');
     const sosIntent: SosRaiseIntent = {
       riderId: sosRiderId,
       hours: SANDBOX_DISPATCH_HOURS,
@@ -3464,6 +3510,7 @@ export default function App() {
     // real backlog count. The safety incident already showed instantly regardless.
     void appendSosRaise(outboxStore, commandId, sosIntent)
       .then(async () => {
+        if (sosShown.current === commandId) setSosGarde('oui');
         /**
          * ⚠ VERIFIER BLOCKER A4 — THE ALERT WAS NOT SENT WHEN IT WAS RAISED.
          * Appending to the outbox was the whole of `fireSos`, and the only
@@ -3477,38 +3524,40 @@ export default function App() {
          * It is sent HERE, now, and the entry keeps its persisted command_id,
          * so the reconnect drain remains the safety net rather than the plan.
          */
-        if (connectivity === 'online') await drainOnReconnect(outboxStore, reconnectSender);
-        // Delivered = the outbox no longer owes it. Never inferred from « the
-        // request did not throw ».
-        const owed = await stillPending(outboxStore, commandId);
-        if (sosShown.current === commandId) {
-          setSosPourquoi(sosRefus.current.get(commandId) ?? 'reseau');
-          setSosDelivered(owed ? 'owed' : 'reached');
+        // Delivered = the outbox no longer owes it, read when the last try lands.
+        // Never inferred from « the request did not throw ». Pressed offline,
+        // nothing was tried and nothing is said: the page waits for the network.
+        if (connectivity === 'online') {
+          sosDecolle(commandId);
+          await drainOnReconnect(outboxStore, reconnectSender).finally(() => sosAtterrit(commandId, false));
         }
         await refreshBacklog();
       }, async () => {
         setPersistFailed(true);
+        if (sosShown.current === commandId) setSosGarde('non');
         // The disk refused it: send it as is, and hold it in memory until Séra has it.
         const entry: OutboxEntry = { commandId, kind: SOS_RAISE_KIND, payload: sosIntent, status: 'pending' };
         unsavedSos.current = [...unsavedSos.current, entry];
-        const outcome: FlushOutcome = connectivity === 'online' ? await reconnectSender(entry) : 'collision-refused';
-        if (outcome !== 'collision-refused') {
-          unsavedSos.current = unsavedSos.current.filter((e) => e.commandId !== commandId);
-        }
-        if (sosShown.current === commandId) {
-          setSosPourquoi(sosRefus.current.get(commandId) ?? 'reseau');
-          setSosDelivered(outcome === 'collision-refused' ? 'owed' : 'reached');
-        }
+        if (connectivity !== 'online') return;
+        sosDecolle(commandId);
+        await reconnectSender(entry)
+          .then((outcome) => {
+            if (outcome !== 'collision-refused') {
+              unsavedSos.current = unsavedSos.current.filter((e) => e.commandId !== commandId);
+              leverAvisDisque();
+            }
+          })
+          .finally(() => sosAtterrit(commandId, false));
       });
     const status = raised.status;
     if (status === 'queued') setSos('queued');
     else if (status === 'escalated') setSos('escalated');
     else if (status === 'acknowledged') setSos('acknowledged');
     else setSos('raised');
-  }, [world, shift, activeId, connectivity, outboxStore, refreshBacklog, reconnectSender, WIRED, signInState, liveAssignment]);
+  }, [world, shift, activeId, connectivity, outboxStore, refreshBacklog, reconnectSender, sosDecolle, sosAtterrit, leverAvisDisque, WIRED, signInState, liveAssignment]);
   const sosHoldStart = useCallback(() => {
     if (holdTimer.current) clearTimeout(holdTimer.current);
-    holdTimer.current = setTimeout(fireSos, 650);
+    holdTimer.current = setTimeout(fireSos, SOS_HOLD_MS);
   }, [fireSos]);
   const sosHoldEnd = useCallback(() => clearHold(), [clearHold]);
   // The rider CANNOT self-acknowledge. This is the dispatch/network response
@@ -3537,6 +3586,75 @@ export default function App() {
     clearHold();
     setSos('closed');
   }, [world, clearHold]);
+  /**
+   * Pack R73 « Réessayer si permis ». The SAME alert again, under its own
+   * command_id, so Séra counts it once: an alert the disk never held goes
+   * from memory, a saved one drains with the outbox. Never a second alert, and
+   * never offered while a try is in the air (the page shows « Envoi du SOS »).
+   */
+  const renvoyerSos = useCallback(() => {
+    const shown = sosShown.current;
+    if (shown === null || connectivity !== 'online') return;
+    setSosDelivered(null);
+    // A try of this alert is already in the air (the reconnect drain went
+    // again): it speaks when it lands. A second send would add nothing.
+    if (sosEnVol.current.has(shown)) return;
+    sosDecolle(shown);
+    const enMemoire = unsavedSos.current.find((e) => e.commandId === shown);
+    const essai: Promise<unknown> =
+      enMemoire !== undefined
+        ? reconnectSender(enMemoire).then((outcome) => {
+            if (outcome !== 'collision-refused') {
+              unsavedSos.current = unsavedSos.current.filter((e) => e.commandId !== shown);
+              leverAvisDisque();
+            }
+          })
+        : drainOnReconnect(outboxStore, reconnectSender).then(setBacklog);
+    // A try that throws has not reached Séra: what is still owed says so.
+    void essai.catch(() => undefined).then(() => sosAtterrit(shown, false));
+  }, [connectivity, outboxStore, reconnectSender, sosDecolle, sosAtterrit, leverAvisDisque]);
+  /**
+   * ⚠ THE WIRED PAGE SAYS WHAT SÉRA HAS, NEVER WHAT THE RIDER DID (verifier
+   * blockers A2, then A5; pack R70–R73). The words follow the DELIVERY FACT,
+   * not the build flag and not the gesture:
+   *   · 'reached' — the outbox settled it against a real 200. « Séra a reçu
+   *     l'alerte » and that no human has answered yet: the server recorded
+   *     it, nobody has necessarily seen it, no phone has rung.
+   *   · 'owed'   — still on the phone. WHY picks the page (SOS-VRAI-1): only
+   *     'reseau' (no answer at all) says it waits for the network, and it
+   *     claims no refusal it never heard; 'refusee' and 'plein' are « SOS non
+   *     enregistré », and a full door says to call Séra now (his ruling).
+   *   · null     — in the air. « Envoi du SOS », never a claim.
+   * Whether the phone itself holds the alert (`sosGarde`) is said beside it:
+   * « enregistrée ici » only after the save answered yes.
+   */
+  const sosNonGardee = sosGarde === 'non' ? [t('sos.non_gardee')] : [];
+  const sosEnvoi: SosPage =
+    sosDelivered === 'reached'
+      ? { title: t('sos.titre_recu'), notice: [t('sos.reached'), t('sos.humain_non_confirme')] }
+      : sosDelivered === 'owed'
+        ? sosPourquoi === 'plein'
+          ? { title: t('sos.titre_refus'), notice: [t('sos.plein'), t('sos.plein_hint'), ...sosNonGardee] }
+          : sosPourquoi === 'refusee'
+            ? { title: t('sos.titre_refus'), notice: [t('sos.pas_notee_hint'), ...sosNonGardee] }
+            : {
+                title: t('sos.queued'),
+                // « repart avec le réseau » only while offline: online and signed
+                // out, nothing sends it again until the rider retries.
+                notice: [
+                  t('sos.sans_reponse'),
+                  ...(sosGarde === 'oui' ? [t(connectivity === 'online' ? 'sos.gardee_ici' : 'sos.reste_ici')] : sosNonGardee),
+                ],
+              }
+        : { title: t('sos.titre_envoi'), notice: [t('sos.envoi_en_cours'), ...sosNonGardee] };
+  /** Pressed offline: it has never left the phone. */
+  const sosEnAttente: SosPage = {
+    title: t('sos.queued'),
+    notice:
+      sosGarde === 'oui'
+        ? [t('sos.enregistree_ici')]
+        : [t('sos.pas_envoyee'), ...sosNonGardee],
+  };
 
   const arriving = world.courses.find((c) => !c.closed && c.step === 'affectation') ?? null;
   const shiftAction = shift === 'off' ? t('shift.start_action') : t('shift.end_action');
@@ -4087,7 +4205,10 @@ export default function App() {
         <FasoOfflineBanner
           label={
             backlog === 0
-              ? t('offline.banner')
+              ? // X03: on a live build nothing of the course waits on the phone —
+                // every act is refused offline — so the banner says that, not
+                // « vos actions attendent le réseau ».
+                WIRED ? t('offline.banner_wired') : t('offline.banner')
               : `${t('offline.backlog_prefix')} ${backlog} ${backlog === 1 ? t('offline.backlog_suffix_one') : t('offline.backlog_suffix_many')}`
           }
         />
@@ -6350,101 +6471,37 @@ export default function App() {
       <SosSheet
         state={sos}
         strings={{
-          title: t('sos.title'),
-          /**
-           * Before the hold, a wired sheet says only what the app does: the
-           * alert goes to Séra, and he should call Séra too. No position (the
-           * app has none) and no one on the way (nobody is woken). The demo
-           * world keeps its own line.
-           */
-          confirmHint: WIRED ? t('sos.confirm_hint_wired') : t('sos.confirm_hint'),
+          brand: t('app.title'),
+          lead: t('sos.lead'),
+          aide: t('sos.aide_locale'),
+          footer: t('sos.garde'),
+          // Pack R69: opening this page sends nothing, and it says so.
+          confirm: { title: t('sos.title'), notice: [t('sos.ouvrir_sans_envoi')] },
           hold: t('sos.hold'),
-          cancel: t('sos.cancel'),
-          holdNote: t('sos.hold_note'),
-          queued: t('sos.queued'),
-          queuedHint: t('sos.queued_hint'),
-          /**
-           * ⚠ THREE DIFFERENT TRUTHS, AND THE SCREEN MUST PICK THE RIGHT ONE
-           * (verifier blockers A2, then A5).
-           *
-           * A2 was « Alerte envoyée. / On cherche quelqu'un pour vous. » on a
-           * build with no SOS route at all — a false safety promise, the most
-           * dangerous string in the app. The fix then was to say the alert was
-           * stuck on the phone.
-           *
-           * A5 is that same sentence AFTER 4d built the route: `POST /rider/sos`
-           * exists, `httpSosSender` posts to it, and telling a rider in danger
-           * « le téléphone n'a pas encore de lien direct » now sends them off to
-           * find a phone number for no reason.
-           *
-           * So the words follow the DELIVERY FACT, not the build flag:
-           *   · 'reached' — the outbox settled it against a real 200. « Séra a
-           *     reçu l'alerte. » and NOT « quelqu'un arrive » — the server has
-           *     recorded it; nobody has necessarily seen it, and no phone has
-           *     rung (the escalation channel is still unbound).
-           *   · 'owed'   — it is queued and undelivered. Say so, and say to
-           *     call, because that is the rider's real fallback. WHY it is
-           *     owed picks the sentence (`sosPourquoi`, SOS-VRAI-1): only
-           *     'reseau' may say it leaves when the network returns; 'refusee'
-           *     says Séra has not received it; 'plein' — Séra's door for
-           *     alerts with no name is full — says to call Séra now.
-           *   · null     — in flight. The honest in-between, never a claim.
-           */
-          raised: WIRED
-            ? sosDelivered === 'reached'
-              ? t('sos.reached')
-              : sosDelivered === 'owed'
-                ? sosPourquoi === 'plein' ? t('sos.plein') : t('sos.not_wired')
-                : t('sos.sending')
-            : t('sos.raised'),
-          raisedHint: WIRED
-            ? sosDelivered === 'reached'
-              ? t('sos.reached_hint')
-              : sosDelivered === 'owed'
-                ? sosPourquoi === 'plein'
-                  ? t('sos.plein_hint')
-                  : sosPourquoi === 'refusee' ? t('sos.pas_notee_hint') : t('sos.not_wired_hint')
-                : t('sos.sending_hint')
-            : t('sos.raised_hint'),
-          /**
-           * ⚠ GATED FOR THE SAME REASON `raised` IS. « on alerte le
-           * responsable / On prévient le responsable pour vous » is true in the
-           * demo world and FALSE on a wired build: `ESCALATION_TRANSPORT` has
-           * no channel bound, so nothing rings out of hours. It is unreachable
-           * today only because `SANDBOX_DISPATCH_HOURS` is `'in_hours'` — one
-           * constant away from re-arming blocker A2's false safety promise on
-           * the most dangerous screen in the app. A wired build says what the
-           * server actually has, exactly as the raised path does.
-           */
+          queued: WIRED ? sosEnAttente : { title: t('sos.queued'), notice: [t('sos.queued_hint')] },
+          // The demo world keeps its stand-in words; a wired page says only
+          // what Séra has (`sosEnvoi`). « Escalated » is unreachable on a wired
+          // build today (the dispatch hours are a fixed in-hours value), and if
+          // it ever is reached it says the same delivery fact, never « on
+          // alerte le responsable » over a channel that is not bound.
+          raised: WIRED ? sosEnvoi : { title: t('sos.raised'), notice: [t('sos.raised_hint')] },
           escalated: WIRED
-            ? sosDelivered === 'reached'
-              ? t('sos.reached')
-              : sosDelivered === 'owed'
-                ? sosPourquoi === 'plein' ? t('sos.plein') : t('sos.not_wired')
-                : t('sos.sending')
-            : t('sos.escalated'),
-          escalatedHint: WIRED
-            ? sosDelivered === 'reached'
-              ? t('sos.reached_hint')
-              : sosDelivered === 'owed'
-                ? sosPourquoi === 'plein'
-                  ? t('sos.plein_hint')
-                  : sosPourquoi === 'refusee' ? t('sos.pas_notee_hint') : t('sos.not_wired_hint')
-                : t('sos.sending_hint')
-            : t('sos.escalated_hint'),
-          transportPending: t('sos.transport_pending'),
-          acknowledged: t('sos.acknowledged'),
-          acknowledgedHint: t('sos.acknowledged_hint'),
+            ? sosEnvoi
+            : { title: t('sos.escalated'), notice: [t('sos.escalated_hint'), t('sos.transport_pending')] },
+          acknowledged: { title: t('sos.acknowledged'), notice: [t('sos.acknowledged_hint')] },
+          over: { title: t('sos.over'), notice: [t('sos.over_hint')] },
           previewAck: t('sos.preview_ack'),
           previewAckEscalated: t('sos.preview_ack_escalated'),
           safe: t('sos.safe'),
-          over: t('sos.over'),
-          overHint: t('sos.over_hint'),
           close: t('sos.close'),
+          retry: t('sos.reessayer'),
         }}
         onHoldStart={sosHoldStart}
         onHoldEnd={sosHoldEnd}
         onCancel={cancelSos}
+        // R73: the same alert again, only while Séra has not taken it and the
+        // phone can reach Séra.
+        onRetry={WIRED && sosDelivered === 'owed' && connectivity === 'online' ? renvoyerSos : undefined}
         // A2: no dispatch stand-in exists on a wired build — see sosSandboxAck.
         {...(WIRED ? {} : { onSandboxAck: sosSandboxAck })}
         onSafe={sosSafe}

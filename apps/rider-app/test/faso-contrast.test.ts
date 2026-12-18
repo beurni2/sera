@@ -41,13 +41,12 @@ const PAIRINGS: ReadonlyArray<readonly [string, string, string]> = [
   [C.okFg, C.okBg, 'recorded-success chip'],
   [C.warnFg, C.warnBg, 'awaited / caution chip'],
   [C.dangerFg, C.dangerBg, 'danger chip and the SOS dock target'],
+  [C.card, C.dangerFg, 'the SOS page hold label on its red ground'],
   [C.mutedFg, C.mutedBg, 'muted chip'],
   [C.disabledCtaFg, C.disabledCta, 'disabled button label'],
   // The dark grounds that remain until their phases redraw them light: every
   // pair drawn ON them is listed, so a light-ground role moved onto slate goes red.
   [DARK.bandText, DARK.band, 'text on the dark band (relay bar, ink card)'],
-  [DARK.bandText, DARK.sosSheet, 'SOS sheet title and hints'],
-  [C.warnBg, DARK.sosSheet, 'SOS sheet awaited titles (escalated, acknowledged)'],
   [C.okBg, DARK.band, 'celebration sub line, rules and seal on the slate scrim'],
   [C.okFg, C.okBg, 'celebration check on the pale-green seal'],
   [C.ink, C.dim, 'pressed keypad key (ink on the pale fill)'],
@@ -79,7 +78,6 @@ describe('Séra R4 — what is drawn ON a dark ground reads only light roles (re
     readFileSync(join(new URL('.', import.meta.url).pathname, '..', rel), 'utf8');
   const ON_DARK = new Set(['DARK.bandText', 'C.warnBg', 'C.okBg', 'C.okFg', 'C.accentSoft', 'C.card', 'C.ink']);
   const CASES: ReadonlyArray<readonly [string, readonly string[]]> = [
-    ['src/ui/faso-sos.tsx', ['title', 'titleAmber']],
     ['src/ui/faso-kit.tsx', ['proofSeal', 'celRule', 'celNote', 'celTitle', 'celSub', 'relaisDot', 'relaisPrivacy']],
   ];
   it('every colour in those styles is a light role the gate has proven on slate', () => {
@@ -93,5 +91,22 @@ describe('Séra R4 — what is drawn ON a dark ground reads only light roles (re
         for (const r of roles) expect(ON_DARK.has(r ?? ''), `${file}: ${name} draws ${r} on a dark ground`).toBe(true);
       }
     }
+  });
+});
+
+describe('Séra R4 phase 8 — the SOS page is drawn light, and its hold label stays readable (revert-sensitive)', () => {
+  /**
+   * The SOS sheet left the dark slate in phase 8 (pack R69–R74). The pairs
+   * above prove white on the danger red; this reads the page's own styles, so
+   * a hold label moved back to a role never proven on red, or a page that
+   * slides back onto slate, goes red here.
+   */
+  const sos = readFileSync(join(new URL('.', import.meta.url).pathname, '..', 'src/ui/faso-sos.tsx'), 'utf8');
+  const style = (name: string): string => new RegExp(`\\n  ${name}: \\{([^}]*)\\}`).exec(sos)?.[1] ?? '';
+  it('the page is the canvas, the hold is red with a white label', () => {
+    expect(style('page')).toMatch(/backgroundColor: C\.paper/);
+    expect(style('hold')).toMatch(/backgroundColor: C\.dangerFg/);
+    expect(style('holdText')).toMatch(/color: C\.card\b/);
+    expect(sos, 'the slate sheet is back').not.toMatch(/DARK\./);
   });
 });

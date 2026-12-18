@@ -77,15 +77,13 @@ export const C = {
  * targets, the 64 dp SOS region) — numbers, straight from the canon. */
 export const L = seraR4CourierLayout;
 
-/** The dark surfaces still drawn (relay/ladder band, SOS sheet, celebration
- * scrim) — now the pack's slate ink, not the old warm brown, so no surface keeps
- * the retired palette. Each screen that the pack redraws light leaves this block
- * in its own phase. */
+/** The dark surfaces still drawn (relay/ladder band, celebration scrim) — now
+ * the pack's slate ink, not the old warm brown, so no surface keeps the retired
+ * palette. Each screen that the pack redraws light leaves this block in its own
+ * phase (the SOS sheet left it in phase 8). */
 export const DARK = {
   band: R4.ink,
   bandText: R4.surface,
-  sosSheet: R4.ink,
-  sosBorder: R4.danger,
   celebrationScrim: alpha(R4.ink, 0.95),
 } as const;
 

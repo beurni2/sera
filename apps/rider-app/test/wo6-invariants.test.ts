@@ -71,8 +71,16 @@ describe('R14 — SOS is reachable in one gesture from every screen', () => {
     expect(openBody, 'opening must never raise').not.toMatch(/fireSos|raiseSos|setSos\('raised'\)/);
     // firing is a HOLD: onPressIn arms a timer, onPressOut cancels it — asserted
     // on the sheet the app MOUNTS (faso-sos), not on a kit nothing rendered
-    expect(sos).toMatch(/onPressIn=\{onHoldStart\}/);
-    expect(sos).toMatch(/onPressOut=\{onHoldEnd\}/);
+    // (Phase 8: the hold button also fills a bar over the same threshold, so
+    // the press handlers wrap the app's two callbacks — each still calls one.)
+    expect(sos).toMatch(/onPressIn=\{tenir\}/);
+    expect(sos).toMatch(/onPressOut=\{lacher\}/);
+    expect(sos).toMatch(/const tenir = \(\) => \{[^}]*\}\)\.start\(\);\s*onHoldStart\(\);\s*\};/);
+    expect(sos).toMatch(/const lacher = \(\) => \{[^}]*onHoldEnd\(\);\s*\};/);
+    // the bar fills over the SAME number the app's timer fires on: full bar = sent
+    expect(sos).toMatch(/export const SOS_HOLD_MS = 650;/);
+    expect(sos).toMatch(/Animated\.timing\(fill, \{[^}]*duration: SOS_HOLD_MS[^}]*\}\)\.start\(\)/);
+    expect(app).toMatch(/holdTimer\.current = setTimeout\(fireSos, SOS_HOLD_MS\);/);
     // and the mounted sheet is that one: the hold gate cannot drift onto a file
     // the app does not import again
     expect(app).toMatch(/import \{ SosButton, SosSheet[^}]*\} from '\.\/src\/ui\/faso-sos'/);

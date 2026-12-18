@@ -522,6 +522,12 @@
     "screenClass": "status"
   },
   {
+    "key": "offline.banner_wired",
+    "fr": "Hors ligne : rien n'est envoyé sans réseau. La garde ne change pas.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
     "key": "offline.backlog_prefix",
     "fr": "Hors ligne :",
     "register": "neutral",
@@ -541,7 +547,7 @@
   },
   {
     "key": "offline.persist_failed",
-    "fr": "Un envoi n'a pas pu être enregistré. À refaire.",
+    "fr": "Un envoi n'est pas enregistré sur le téléphone. Ne supposez pas qu'il partira.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -1086,38 +1092,14 @@
     "screenClass": "general"
   },
   {
-    "key": "sos.confirm_hint",
-    "fr": "Pour vous, pas pour le colis. Le dispatch voit votre position et arrive.",
-    "register": "neutral",
-    "screenClass": "instruction"
-  },
-  {
-    "key": "sos.confirm_hint_wired",
-    "fr": "Pour vous, pas pour le colis. L'alerte part chez Séra. Appelez aussi Séra si vous pouvez.",
-    "register": "neutral",
-    "screenClass": "instruction"
-  },
-  {
     "key": "sos.hold",
-    "fr": "Maintenir pour déclencher",
+    "fr": "Maintenir pour envoyer",
     "register": "neutral",
     "screenClass": "general"
-  },
-  {
-    "key": "sos.cancel",
-    "fr": "Annuler",
-    "register": "neutral",
-    "screenClass": "general"
-  },
-  {
-    "key": "sos.hold_note",
-    "fr": "Maintenir, pas un simple appui. On ne le lance pas par erreur, on ne le rate pas.",
-    "register": "neutral",
-    "screenClass": "status"
   },
   {
     "key": "sos.queued",
-    "fr": "SOS en attente du réseau.",
+    "fr": "SOS en attente du réseau",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -1338,18 +1320,6 @@
     "screenClass": "label"
   },
   {
-    "key": "sos.not_wired",
-    "fr": "Alerte pas encore partie.",
-    "register": "neutral",
-    "screenClass": "status"
-  },
-  {
-    "key": "sos.not_wired_hint",
-    "fr": "Elle part dès que le réseau revient. Si c'est urgent, appelez Séra.",
-    "register": "neutral",
-    "screenClass": "instruction"
-  },
-  {
     "key": "sos.pas_notee_hint",
     "fr": "Séra ne l'a pas encore reçue. Appelez Séra si vous pouvez.",
     "register": "neutral",
@@ -1462,12 +1432,6 @@
     "fr": "Séra a reçu l'alerte.",
     "register": "neutral",
     "screenClass": "status"
-  },
-  {
-    "key": "sos.reached_hint",
-    "fr": "Restez où vous êtes si c'est sûr. Si vous pouvez, appelez aussi Séra.",
-    "register": "neutral",
-    "screenClass": "instruction"
   },
   {
     "key": "check.produit_conforme",
@@ -1584,16 +1548,100 @@
     "screenClass": "status"
   },
   {
-    "key": "sos.sending",
-    "fr": "Alerte en cours d'envoi…",
+    "key": "sos.lead",
+    "fr": "Votre sécurité passe avant la livraison.",
     "register": "neutral",
     "screenClass": "status"
   },
   {
-    "key": "sos.sending_hint",
-    "fr": "Restez où vous êtes si c'est sûr. On vous dit dès que c'est parti.",
+    "key": "sos.ouvrir_sans_envoi",
+    "fr": "Ouvrir cette fenêtre n'envoie pas d'alerte.",
     "register": "neutral",
     "screenClass": "status"
+  },
+  {
+    "key": "sos.aide_locale",
+    "fr": "Si besoin, cherchez de l'aide tout de suite près de vous.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "sos.garde",
+    "fr": "La garde ne change pas.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.titre_envoi",
+    "fr": "Envoi du SOS",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.envoi_en_cours",
+    "fr": "Envoi en cours. Pas encore de réponse de Séra.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.titre_recu",
+    "fr": "Séra a reçu l'alerte",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.humain_non_confirme",
+    "fr": "Cela ne veut pas dire qu'une personne l'a vue.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.titre_refus",
+    "fr": "SOS non enregistré",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.sans_reponse",
+    "fr": "Pas de réponse de Séra : l'alerte n'est pas confirmée.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.enregistree_ici",
+    "fr": "Alerte enregistrée ici. Elle n'est pas encore envoyée.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.pas_envoyee",
+    "fr": "L'alerte n'est pas encore envoyée.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.reste_ici",
+    "fr": "Elle reste enregistrée ici et repart avec le réseau.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.gardee_ici",
+    "fr": "L'alerte reste sur ce téléphone.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.non_gardee",
+    "fr": "Le téléphone n'a pas pu l'enregistrer : elle n'est gardée que tant que l'application reste ouverte.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.reessayer",
+    "fr": "Réessayer l'envoi",
+    "register": "neutral",
+    "screenClass": "general"
   },
   {
     "key": "acts.custody_next",

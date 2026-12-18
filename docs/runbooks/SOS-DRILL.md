@@ -39,8 +39,8 @@ Both paths exist in code and both must be exercised in the drill.
 
 1. On the rider device, put the rider **on shift** (Service → « Prendre la route » → confirmed « En service »).
 2. Open any course screen (so there is an active course to attach).
-3. Tap **SOS** (bottom-right, reachable from every screen). The sheet opens on **« SOS »** (confirm). *Opening does not fire.*
-4. **Hold** « MAINTENIR POUR DÉCLENCHER ». The sheet moves to **« Alerte envoyée. »** — **start the stopwatch now.**
+3. Tap **SOS** (bottom-right, reachable from every screen). The SOS page opens on **« SOS »**, saying « Ouvrir cette fenêtre n'envoie pas d'alerte. ». *Opening does not fire.*
+4. **Hold** « Maintenir pour envoyer » until it fires (a bar fills under the finger). The practice build moves to **« Alerte envoyée. »**; a build signed in to Séra moves to **« Envoi du SOS »** — **start the stopwatch now.**
 5. On the dispatch console: confirm the SOS alert is at the **top**, loudest, and shows: rider, reference, active course, **Localisation : …** (present, because on shift), and **« Le colis reste avec le livreur. La garde ne bouge pas. »**
 6. Dispatcher taps **« J'ai vu — je réponds »**. **Stop the stopwatch.**
 7. On the rider device the sheet shows **« On vous a vu. »** with **« Je suis en sécurité — clore »**.
@@ -48,7 +48,7 @@ Both paths exist in code and both must be exercised in the drill.
 
 **Pass 1 passes iff:**
 - **Practice build** (the rider app's stand-in answer, the dispatch console's practice SOS): « On vous a vu. » appeared on the rider device **only after** the stand-in answer was pressed — never on a timer — and the practice console showed coarse location because the rider was on shift.
-- **Build signed in to Séra:** the rider sheet read « Alerte en cours d'envoi… » until Séra recorded the alert and « Séra a reçu l'alerte. » after it, and it **never** read « On vous a vu. ». The alert showed on the founder's Boutik+ console SOS desk with the rider's name, when it was received and whether he was on a course; the founder pressed « J'ai vu, j'appelle », and the alert left the desk only once Séra confirmed his answer.
+- **Build signed in to Séra:** the rider page read « Envoi du SOS » until Séra recorded the alert and « Séra a reçu l'alerte » after it, with « Cela ne veut pas dire qu'une personne l'a vue. », and it **never** read « On vous a vu. ». The alert showed on the founder's Boutik+ console SOS desk with the rider's name, when it was received and whether he was on a course; the founder pressed « J'ai vu, j'appelle », and the alert left the desk only once Séra confirmed his answer.
 - Measured ack time is recorded (from the hold to the answer press; on a build signed in to Séra, Séra's record of the alert also gives the seconds from receipt to the answer); **≤ 60 s** meets the current target (⏳ tunable).
 - The active course's custody step did **not** change at any point; the package still shows exactly one custodian (the rider).
 
@@ -65,7 +65,7 @@ Both paths exist in code and both must be exercised in the drill.
 
 1. Put the rider device **offline** (drill build: `CONNECTIVITY = 'offline'`).
 2. Trigger SOS as above (hold to fire).
-3. The rider sheet shows **« SOS en attente du réseau. »** and **« Rien ne part tant que le réseau ne revient pas. On ne fait pas semblant. »**
+3. The rider page shows **« SOS en attente du réseau »** and, on the practice build, **« Rien ne part tant que le réseau ne revient pas. On ne fait pas semblant. »**; on a build signed in to Séra, **« Alerte enregistrée ici. Elle n'est pas encore envoyée. »** once the phone has saved it.
 4. Confirm there is **no acknowledgment control** and **no acknowledged state** — a queued SOS cannot be acknowledged.
 5. Restore the network. On reconnect, the queued SOS is delivered (`deliverQueuedSos`) and only then can it be acknowledged.
 

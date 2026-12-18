@@ -208,7 +208,7 @@ async function holdSos(s: Screen): Promise<void> {
   const textOf = (n: { children: readonly unknown[] }): string =>
     n.children.map((c) => (typeof c === 'string' ? c : textOf(c as { children: readonly unknown[] }))).join('');
   const controls = s.tree.root.findAll(
-    (n) => typeof n.type === 'string' && typeof n.props['onPressIn'] === 'function' && textOf(n).includes('Maintenir pour déclencher'),
+    (n) => typeof n.type === 'string' && typeof n.props['onPressIn'] === 'function' && textOf(n).includes('Maintenir pour envoyer'),
   );
   expect(controls).toHaveLength(1);
   await act(async () => {
