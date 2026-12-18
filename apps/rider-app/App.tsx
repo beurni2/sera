@@ -138,7 +138,19 @@ type EtatPorte =
   // before the first is shown, one article, the outcomes before her code.
   | 'colis_articles'
   | 'colis_article'
-  | 'colis_bilan';
+  | 'colis_bilan'
+  // Séra R4 phase 7 — when the door does not go as planned (pack R46–R53):
+  // the reason list, an article she refuses, what is wrong with it, the wait
+  // Séra opened, its answer that the wait is not over, her payment inside the
+  // wait, a new visit Séra fixed, and the delivery stopped for today.
+  | 'raisons'
+  | 'refus_article'
+  | 'probleme'
+  | 'attente_delai'
+  | 'delai_court'
+  | 'paye_fenetre'
+  | 'nouveau_passage'
+  | 'interrompue';
 const TITRE_PORTE: Record<EtatPorte, string> = {
   preuve: 'remise.titre_preuve',
   arrivee: 'remise.titre_arrivee',
@@ -153,6 +165,14 @@ const TITRE_PORTE: Record<EtatPorte, string> = {
   // « Article 2 sur 3 » is composed where it is drawn (no interpolation in t()).
   colis_article: 'colis.article',
   colis_bilan: 'colis.titre_bilan',
+  raisons: 'reason.titre',
+  refus_article: 'colis.titre_refus',
+  probleme: 'reject.titre_probleme',
+  attente_delai: 'retry.titre',
+  delai_court: 'retry.titre_non_termine',
+  paye_fenetre: 'retry.titre_paye',
+  nouveau_passage: 'reschedule.titre_nouveau_passage',
+  interrompue: 'reschedule.titre',
 };
 
 /** PORTE-CUSTODY part C — the conservative category the door inspection
@@ -253,7 +273,7 @@ import {
   type ActPhase,
 } from './src/net/act-model';
 import { forgetDerniereCourse, loadActMemory, loadDerniereCourse, rememberAct, rememberDerniereCourse, type ActStage } from './src/net/act-memory';
-import { FasoActCode, FasoCheckAnswer } from './src/ui/faso-act-code';
+import { FasoActCode, FasoCheckAnswer, FasoChoix } from './src/ui/faso-act-code';
 import { FpIn, FpPulseDot, QuoteRule as FasoQuoteRule, CornerTicks as FasoCornerTicks } from './src/ui/signature';
 import { C as FASO } from './src/ui/faso';
 import {
@@ -664,6 +684,17 @@ export default function App() {
    *  screen: turning them sends nothing, keyed to the package and passage. */
   const [colisVu, setColisVu] = useState<string | null>(null);
   const [bilanVu, setBilanVu] = useState<string | null>(null);
+  /** Phase 7 (pack R46–R48) — what he picked on a problem page. Picking sends
+   *  nothing; the page's one primary action records it. */
+  const [raisonChoisie, setRaisonChoisie] = useState<string | null>(null);
+  const [sceauChoisi, setSceauChoisi] = useState<'intact' | 'abime' | null>(null);
+  const [refusChoisi, setRefusChoisi] = useState<'probleme' | 'avis' | null>(null);
+  /** Phase 7 (pack R51, R52, R53) — pages read, keyed to the course and
+   *  passage: her payment inside the wait, the new visit Séra fixed, and his
+   *  last « Voir la prochaine action » that brought nothing new. */
+  const [payeVu, setPayeVu] = useState<string | null>(null);
+  const [passageVu, setPassageVu] = useState<string | null>(null);
+  const [suiteLue, setSuiteLue] = useState<string | null>(null);
   /** Pack R37 — Séra's last word on her code was « payment not confirmed »:
    *  the wait stays on screen while « Actualiser l'autorisation » asks again.
    *  Her code is kept in memory for that one resend, never stored. */
@@ -2010,6 +2041,14 @@ export default function App() {
     );
   }, [custodyActs, riderCode, liveAssignment, expirePhase, runAct, attemptFor, oublierTentative, surColis, ordresEchelle]);
 
+  /** Pack R50 « Retour au délai » — back to the wait; the answer Séra gave is
+   *  committed under its command id, so the next check is a fresh act. */
+  const retourAuDelai = useCallback(() => {
+    if (liveAssignment === null) return;
+    oublierTentative(`door-expire|${liveAssignment.orderId}`);
+    setExpirePhase(ACT_IDLE);
+  }, [liveAssignment, oublierTentative]);
+
   /**
    * The refused package is re-sealed for home with the NEW return seal (§6.4)
    * the session carries — minted by logistics beside the outbound seal and
@@ -2044,6 +2083,11 @@ export default function App() {
   /** Her door payment landed inside the window (custody refused its expiry
    *  `door_already_paid`): the window steps aside, and her code is the road. */
   const payeeDansFenetre = paidInsideWindow(expirePhase);
+  /** Pack R49 — the wait Séra opened holds the screen (he is not back at
+   *  her door inside it); R50 when Séra said its end has not come. */
+  const fenetreEcran = windowIsOpen(refusalPhase) && !reessaiEnCours && passageCourant < 2 && !payeeDansFenetre;
+  const delaiCourt =
+    expirePhase.kind === 'answered' && expirePhase.answer.kind === 'refused' && expirePhase.answer.reason === 'window_not_expired';
   /** A door act of this single order was refused because a return home is
    *  already decided — an answer this phone lost decided it (a relaunch).
    *  The road home takes the screen, so « Préparer le retour » is reachable. */
@@ -2108,6 +2152,11 @@ export default function App() {
     if (vu !== null && vu.orderId === dwellOrderId && passageCourant > vu.passage) {
       visitePorte.current += 1;
       oublierAccordsPorte();
+      // A page open on the last visit never rides into the new one (each
+      // page clears its own pick when it opens).
+      setRefusValideOuvert(false);
+      setRefusArticle(null);
+      setRaisonOuverte(false);
     }
   }, [dwellOrderId, passageCourant]);
   /** The dispatcher's decision sends home every article still with her —
@@ -2358,10 +2407,16 @@ export default function App() {
         },
         riderCode,
       );
-      if (answer.kind === 'recorded' && answer.body['kind'] === 'invalid_rejection') setReessaiEnCours(false);
+      if (answer.kind === 'recorded' && answer.body['kind'] === 'invalid_rejection') {
+        setReessaiEnCours(false);
+        /* Her window is renamed, same end: an expiry asked before is an old
+           question, as on card A — the wait page, never « Délai non terminé ». */
+        oublierTentative(`door-expire|${liveAssignment.orderId}`);
+        setExpirePhase(ACT_IDLE);
+      }
       return answer;
     });
-  }, [custodyActs, riderCode, liveAssignment, runAct, attemptFor, cleVisite, bornesPorte]);
+  }, [custodyActs, riderCode, liveAssignment, runAct, attemptFor, cleVisite, bornesPorte, oublierTentative]);
 
   /** The hour custody promised the buyer, from the ledger's answer — never
    *  from this phone's clock. Null when the answer carried none. */
@@ -2371,12 +2426,19 @@ export default function App() {
     return iso === null ? null : heureOuaga(new Date(iso));
   })();
 
+  /** Pack R48 — « La cliente refuse le colis » opens its own page, nothing
+   *  picked yet. */
+  const ouvrirProbleme = useCallback(() => {
+    setSceauChoisi(null);
+    setRefusValideOuvert(true);
+  }, []);
+
   /**
    * ═══ « UN SOUCI ? » — THE DOOR'S SECONDARY ROAD, on both door screens ═══
    *
    * Under the accept (door mode) and under the code card: the whispering
    * secondary that opens the ladder. Inside an open window it becomes the
-   * window itself — the hour, and « Le temps est passé ». On the door-mode
+   * window itself — the hour, and « Vérifier la fin du délai ». On the door-mode
    * screen it also offers the buyer's VALID refusal (`avecRefusValide`),
    * which is the inspection act's road, not the ladder's.
    *
@@ -2401,15 +2463,7 @@ export default function App() {
               }}
             />
           ) : null}
-          {avecRefusValide && refusValideOuvert ? (
-            <FasoCard>
-              <FasoBody>{t('reject.seal_question')}</FasoBody>
-              <FasoSecondaryButton label={t('reject.seal_intact')} onPress={() => sendValidRejection(true)} />
-              <FasoDangerButton label={t('reject.seal_broken')} onPress={() => sendValidRejection(false)} />
-            </FasoCard>
-          ) : avecRefusValide ? (
-            <FasoGhostButton label={t('reject.action')} onPress={() => setRefusValideOuvert(true)} />
-          ) : null}
+          {avecRefusValide ? <FasoGhostButton label={t('reject.action')} onPress={ouvrirProbleme} /> : null}
         </>
       );
     }
@@ -2471,15 +2525,6 @@ export default function App() {
         </>
       );
     }
-    if (avecRefusValide && refusValideOuvert) {
-      return (
-        <FasoCard>
-          <FasoBody>{t('reject.seal_question')}</FasoBody>
-          <FasoSecondaryButton label={t('reject.seal_intact')} onPress={() => sendValidRejection(true)} />
-          <FasoDangerButton label={t('reject.seal_broken')} onPress={() => sendValidRejection(false)} />
-        </FasoCard>
-      );
-    }
     return (
       <>
         {refusalPhase.kind === 'answered' ? (
@@ -2494,17 +2539,18 @@ export default function App() {
           })()
         ) : null}
         {ArriveeAReprendre(refusalPhase)}
-        {avecRefusValide ? (
-          <FasoGhostButton label={t('reject.action')} onPress={() => setRefusValideOuvert(true)} />
-        ) : null}
+        {avecRefusValide ? <FasoGhostButton label={t('reject.action')} onPress={ouvrirProbleme} /> : null}
         <FasoGhostButton
           label={t(refusalPhase.kind === 'working' ? 'acts.sending' : 'problem.action')}
           disabled={refusalPhase.kind === 'working'}
-          onPress={() => setRaisonOuverte(true)}
+          onPress={() => {
+            setRaisonChoisie(null);
+            setRaisonOuverte(true);
+          }}
         />
       </>
     );
-  }, [refusalPhase, expirePhase, fenetreJusqua, refusValideOuvert, sendExpire, sendValidRejection, ladderSpent, clientRevenu, payeeDansFenetre, ArriveeAReprendre, liveAssignment, oublierTentative, sendRefusal, colis, inspectionPhase, sendChangementAvisFenetre]);
+  }, [refusalPhase, expirePhase, fenetreJusqua, sendExpire, ladderSpent, clientRevenu, payeeDansFenetre, ArriveeAReprendre, liveAssignment, oublierTentative, sendRefusal, colis, inspectionPhase, sendChangementAvisFenetre, ouvrirProbleme]);
 
   /**
    * ═══ COLIS-FOURNISSEUR-1 — THE PACKAGE'S DOOR (decision c) ═══
@@ -2559,6 +2605,73 @@ export default function App() {
       );
     }
     const courant = articlesIndecis[0];
+    if (courant !== undefined && (etatPorte === 'refus_article' || etatPorte === 'probleme')) {
+      /* Pack R47 « Refus d'un article », then R48 « Problème avec le produit »:
+         the article, why she gives it back, and — for a problem — only what
+         the seal looks like. Picking sends nothing; Séra decides the rest. */
+      return (
+        <>
+          <FasoFactCard title={nom(courant)} lines={[t('colis.article_actuel')]} />
+          {scelleRetour === null ? (
+            <FasoCard>
+              <FasoBody>{t('retour.scelle_absent')}</FasoBody>
+            </FasoCard>
+          ) : etatPorte === 'probleme' ? (
+            <>
+              <FasoBody>{t('reject.probleme_aide')}</FasoBody>
+              <FasoChoix
+                label={t('reject.seal_question')}
+                options={[
+                  { id: 'intact', label: t('reject.seal_intact') },
+                  { id: 'abime', label: t('reject.seal_broken') },
+                ]}
+                choix={sceauChoisi}
+                onChoisir={(id) => setSceauChoisi(id === 'abime' ? 'abime' : 'intact')}
+              />
+              <FasoSealMark code={scelleRetour} label={t('retour.scelle_titre')} />
+              <FasoBody>{t('colis.refus_sac')}</FasoBody>
+              <FasoPrimaryButton
+                label={t('reject.enregistrer')}
+                disabled={sceauChoisi === null}
+                onPress={() => {
+                  if (sceauChoisi !== null) refuserArticle(courant.orderId, sceauChoisi);
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <FasoChoix
+                label={t('colis.refus_pourquoi')}
+                options={[
+                  { id: 'probleme', label: t('colis.refus_probleme') },
+                  { id: 'avis', label: t('colis.refus_avis') },
+                ]}
+                choix={refusChoisi}
+                onChoisir={(id) => setRefusChoisi(id === 'avis' ? 'avis' : 'probleme')}
+              />
+              <FasoSealMark code={scelleRetour} label={t('retour.scelle_titre')} />
+              <FasoBody>{t('colis.refus_sac')}</FasoBody>
+              {/* A problem is not recorded here: its page asks the seal first. */}
+              <FasoPrimaryButton
+                label={t(refusChoisi === 'probleme' ? 'colis.refus_suite' : 'colis.refus_enregistrer')}
+                disabled={refusChoisi === null}
+                onPress={() => {
+                  if (refusChoisi === 'avis') refuserArticle(courant.orderId, 'avis');
+                  else if (refusChoisi === 'probleme') {
+                    setSceauChoisi(null);
+                    setRefusProbleme(true);
+                  }
+                }}
+              />
+            </>
+          )}
+          <FasoGhostButton
+            label={t('nav.retour')}
+            onPress={() => (etatPorte === 'probleme' ? setRefusProbleme(false) : setRefusArticle(null))}
+          />
+        </>
+      );
+    }
     if (courant !== undefined) {
       const noteLa = porteColis[courant.orderId];
       const travail = noteLa?.phase.kind === 'working';
@@ -2596,31 +2709,6 @@ export default function App() {
                 onPress={() => reessayerRetourArticle(courant.orderId)}
               />
             </>
-          ) : refusArticle === courant.orderId ? (
-            scelleRetour === null ? (
-              <FasoCard>
-                <FasoBody>{t('retour.scelle_absent')}</FasoBody>
-              </FasoCard>
-            ) : refusProbleme ? (
-              <FasoCard>
-                <FasoSealMark code={scelleRetour} label={t('retour.scelle_titre')} />
-                <FasoBody>{t('colis.refus_sac')}</FasoBody>
-                <FasoBody>{t('reject.seal_question')}</FasoBody>
-                <FasoSecondaryButton label={t('reject.seal_intact')} onPress={() => refuserArticle(courant.orderId, 'intact')} />
-                <FasoDangerButton label={t('reject.seal_broken')} onPress={() => refuserArticle(courant.orderId, 'abime')} />
-                <FasoGhostButton label={t('nav.retour')} onPress={() => setRefusProbleme(false)} />
-              </FasoCard>
-            ) : (
-              /* RETOUR-CHANGEMENT-AVIS — why she gives it back, before anything is sent. */
-              <FasoCard>
-                <FasoSealMark code={scelleRetour} label={t('retour.scelle_titre')} />
-                <FasoBody>{t('colis.refus_sac')}</FasoBody>
-                <FasoBody>{t('colis.refus_pourquoi')}</FasoBody>
-                <FasoSecondaryButton label={t('colis.refus_probleme')} onPress={() => setRefusProbleme(true)} />
-                <FasoSecondaryButton label={t('colis.refus_avis')} onPress={() => refuserArticle(courant.orderId, 'avis')} />
-                <FasoGhostButton label={t('nav.retour')} onPress={() => setRefusArticle(null)} />
-              </FasoCard>
-            )
           ) : (
             <>
               <FasoPrimaryButton
@@ -2632,6 +2720,7 @@ export default function App() {
                 label={t('colis.refuse')}
                 disabled={travail}
                 onPress={() => {
+                  setRefusChoisi(null);
                   setRefusProbleme(false);
                   setRefusArticle(courant.orderId);
                 }}
@@ -3584,17 +3673,43 @@ export default function App() {
       : articlesIndecis.length > 0
         ? aucunChoixColis && colisVu !== cleColis
           ? 'colis_articles'
-          : 'colis_article'
+          : refusArticle === articlesIndecis[0]?.orderId
+            ? refusProbleme
+              ? 'probleme'
+              : 'refus_article'
+            : 'colis_article'
         : bilanVu !== cleColis
           ? 'colis_bilan'
           : etatCode;
-  const etatPorte: EtatPorte | null =
+  /** Phase 7 (pack R46, R49, R50, R53) — the ladder's own pages, in the
+   *  order the course screen draws them, once no road home holds it. */
+  const brasRetour =
+    returnDone(handoverPhase) ||
+    (colis === null ? returnRoadOpen(returnOpenPhase, liveAssignment?.codeRetour ?? null, remembered) : enRetourIds.length > 0 && !colisPorteDue) ||
+    refusedFinalDue(expirePhase, remembered) ||
+    validRejectionDue(inspectionPhase, remembered) ||
+    retourDecide ||
+    retourDejaDecide;
+  const etatEchelle: EtatPorte | null = brasRetour
+    ? null
+    : rescheduleDue(expirePhase, remembered, passageCourant) && !clientRevenu
+      ? 'interrompue'
+      : fenetreEcran
+        ? delaiCourt
+          ? 'delai_court'
+          : 'attente_delai'
+        : raisonOuverte
+          ? 'raisons'
+          : null;
+  const etatPorteBrut: EtatPorte | null =
     ecranService !== null || liveAssignment === null
       ? null
       : dropDone(dropPhase)
         ? 'confirmee'
         : !surLaRoute || !arrive
           ? null
+          : etatEchelle !== null
+            ? etatEchelle
           : !evidenceIsHeld(evidencePhase)
             ? brasAvantPreuve
               ? null
@@ -3603,6 +3718,8 @@ export default function App() {
               ? etatColis
               : !porteOuverte || raisonOuverte
                 ? null
+              : refusValideOuvert
+                ? 'probleme'
               : porteVierge && porteLue !== cleIntro
                 ? 'arrivee'
                 : liveAssignment.paymentMode === MODE_PORTE
@@ -3612,13 +3729,23 @@ export default function App() {
                   : liveAssignment.paymentMode === 'FULL_PREPAY' && porteVierge && remiseOuverte !== cleIntro
                     ? 'prepaye'
                     : etatCode;
+  /** A page of her door proper (not the ladder's, not the hand-over). */
+  const pageDePorte = etatPorteBrut !== null && etatPorteBrut !== 'confirmee' && etatEchelle === null;
+  /** Pack R52 then R51 — read once before her door, per course and passage:
+   *  the new visit Séra fixed, and her payment that landed inside the wait. */
+  const etatPorte: EtatPorte | null =
+    pageDePorte && passageCourant >= 2 && passageVu !== cleIntro
+      ? 'nouveau_passage'
+      : pageDePorte && payeeDansFenetre && payeVu !== cleIntro
+        ? 'paye_fenetre'
+        : etatPorteBrut;
   /** Pack R45 after her code: some articles are hers, some still ride home
    *  with him. The holder card leads every road and door screen until her
    *  hand-over, and stays on that page. */
   const bilanApresRemise = etatPorte === 'confirmee' && colis !== null && enRetourIds.length > 0;
   const gardeEnTete = cadreRoute || (etatPorte !== null && etatPorte !== 'confirmee') || bilanApresRemise;
-  /** The four stages, from confirmed acts only; the road home and the
-   *  ladder's screens get no strip. */
+  /** The four stages, from confirmed acts only; the road home gets no strip.
+   *  The ladder's pages are her door's: « Remise ». */
   const etapeStrip: EtapeCourse | null =
     allerAuRamassage || etatRamassage !== null || pretAPartir || (cadreRoute && !parti && liveAssignment?.passage === 1)
       ? 'ramassage'
@@ -4684,6 +4811,44 @@ export default function App() {
                             ) : null}
                           </>
                           )
+                        ) : etatPorte === 'nouveau_passage' ? (
+                          /* Pack R52 « Nouveau passage » — the visit Séra fixed
+                             (its window is above, on the course card), the
+                             parcel still his; turning the page sends nothing. */
+                          <>
+                            <FasoBody>{t('reschedule.nouveau_passage_aide')}</FasoBody>
+                            <FasoPrimaryButton label={t('reschedule.prochain_arret')} onPress={() => setPassageVu(cleIntro)} />
+                          </>
+                        ) : etatPorte === 'paye_fenetre' ? (
+                          /* Pack R51 — Séra's answer says she paid inside the
+                             wait: no new charge, her door's next step again. */
+                          <>
+                            <FasoNotice tone="ok" live lines={[t('retry.deja_paye')]} />
+                            <FasoPrimaryButton label={t('retry.reprendre')} onPress={() => setPayeVu(cleIntro)} />
+                          </>
+                        ) : etatPorte === 'probleme' && colis === null ? (
+                          /* Pack R48 « Problème avec le produit » — only what the
+                             Séra seal looks like; the SERVICE names the fault. */
+                          <>
+                            <FasoBody>{t('reject.probleme_aide')}</FasoBody>
+                            <FasoChoix
+                              label={t('reject.seal_question')}
+                              options={[
+                                { id: 'intact', label: t('reject.seal_intact') },
+                                { id: 'abime', label: t('reject.seal_broken') },
+                              ]}
+                              choix={sceauChoisi}
+                              onChoisir={(id) => setSceauChoisi(id === 'abime' ? 'abime' : 'intact')}
+                            />
+                            <FasoPrimaryButton
+                              label={t('reject.enregistrer')}
+                              disabled={sceauChoisi === null}
+                              onPress={() => {
+                                if (sceauChoisi !== null) sendValidRejection(sceauChoisi === 'intact');
+                              }}
+                            />
+                            <FasoGhostButton label={t('nav.retour')} onPress={() => setRefusValideOuvert(false)} />
+                          </>
                         ) : colis !== null && colisPorteDue && colisEchelleAuRepos && evidenceIsHeld(evidencePhase) ? (
                           /* COLIS-FOURNISSEUR-1 — the package's door: each
                              article kept or refused, then her one code. */
@@ -4870,6 +5035,20 @@ export default function App() {
                             <FasoCard>
                               <FasoBody>{t(colisRepartEnPartie ? 'reschedule.retour_seul_note' : 'reschedule.live_note')}</FasoBody>
                             </FasoCard>
+                            {/* Pack R53 « Livraison interrompue » — never a dead
+                                end: Séra's next word (a new visit, or the road
+                                home) is read now, on his tap; a read that brings
+                                nothing new says so. */}
+                            {suiteLue === cleIntro ? <FasoNotice tone="info" live lines={[t('reschedule.rien_nouveau')]} /> : null}
+                            <FasoPrimaryButton
+                              label={t(relecture ? 'acts.sending' : 'reschedule.prochaine_action')}
+                              disabled={relecture}
+                              onPress={() => {
+                                // The line speaks for his last read only.
+                                setSuiteLue(null);
+                                relireAvec(() => setSuiteLue(cleIntro));
+                              }}
+                            />
                             {/* REPROGRAMMATION-2 (founder, 2026-09-17): the buyer
                                 came back before a passage was fixed — the door
                                 road again, right now. Custody accepts the
@@ -4879,6 +5058,7 @@ export default function App() {
                               onPress={() => {
                                 setClientRevenu(true);
                                 setReessaiEnCours(true);
+                                setSuiteLue(null);
                                 visitePorte.current += 1;
                                 oublierAccordsPorte();
                               }}
@@ -4890,13 +5070,31 @@ export default function App() {
                            * opened, its hour from the LEDGER's answer (never
                            * this phone's clock). « Réessayer » returns the
                            * rider to the door — the same code card, inside the
-                           * window; « Le temps est passé » asks custody, whose
+                           * window; « Vérifier la fin du délai » asks custody, whose
                            * clock alone can say so.
                            */
+                          delaiCourt ? (
+                            /* Pack R50 « Délai non terminé » — Séra's clock said
+                               no; its hour stays. « Retour au délai » sends
+                               nothing: the next check is a fresh question. */
+                            <>
+                              <FasoNotice tone="warn" live lines={[t('retry.not_expired'), t('retry.revenir_delai')]} />
+                              <FasoFactCard
+                                title={t('retry.delai_sera')}
+                                lines={[fenetreJusqua === null ? t('retry.heure_absente') : `${t('retry.until')} ${fenetreJusqua}`]}
+                              />
+                              <FasoPrimaryButton label={t('retry.retour_delai')} onPress={retourAuDelai} />
+                            </>
+                          ) : (
                           <>
-                            <FasoPosterTitle>{t('retry.status')}</FasoPosterTitle>
-                            <FasoStatusChip tone="warn" label={fenetreJusqua === null ? t('retry.status') : `${t('retry.until')} ${fenetreJusqua}`} />
+                            {/* Pack R49 « On attend un peu » — the hour is Séra's,
+                                never this phone's countdown. */}
+                            <FasoFactCard
+                              title={t('retry.delai_sera')}
+                              lines={[fenetreJusqua === null ? t('retry.heure_absente') : `${t('retry.until')} ${fenetreJusqua}`]}
+                            />
                             <FasoBody>{t('retry.window_note')}</FasoBody>
+                            <FasoNotice tone="warn" lines={[t('retry.seul_sera')]} />
                             <FasoPrimaryButton label={t('retry.retry_action')} onPress={() => setReessaiEnCours(true)} />
                             <FasoGhostButton
                               label={t(expirePhase.kind === 'working' ? 'acts.sending' : 'retry.expired_action')}
@@ -4919,19 +5117,39 @@ export default function App() {
                             ) : null}
                             {ArriveeAReprendre(expirePhase)}
                           </>
+                          )
                         ) : raisonOuverte ? (
                           /**
                            * R12 « L'échelle des échecs », LIVE: the canon
                            * reasons, one tap each, straight to custody. No
                            * generic « échec » exists; the ledger names the arm.
                            */
-                          <>
-                            <FasoPosterTitle>{t('reason.title')}</FasoPosterTitle>
-                            {reasonIdsFor(liveAssignment.paymentMode, accordTenu).map((id) => (
-                              <FasoGhostButton key={id} label={t(`reason.${id}`)} onPress={() => sendRefusal(id)} />
-                            ))}
-                            <FasoSecondaryButton label={t('nav.retour')} onPress={() => setRaisonOuverte(false)} />
-                          </>
+                          (() => {
+                            /* Pack R46 « Quel est le blocage ? » — only the
+                               reasons this course allows; picking one sends
+                               nothing, « Enregistrer la situation » does. */
+                            const ids = reasonIdsFor(liveAssignment.paymentMode, accordTenu);
+                            const choisie = ids.find((id) => id === raisonChoisie) ?? null;
+                            return (
+                              <>
+                                <FasoBody>{t('reason.seul_sera')}</FasoBody>
+                                <FasoChoix
+                                  label={t('reason.choisir')}
+                                  options={ids.map((id) => ({ id, label: t(`reason.${id}`) }))}
+                                  choix={choisie}
+                                  onChoisir={setRaisonChoisie}
+                                />
+                                <FasoPrimaryButton
+                                  label={t('reason.enregistrer')}
+                                  disabled={choisie === null}
+                                  onPress={() => {
+                                    if (choisie !== null) sendRefusal(choisie);
+                                  }}
+                                />
+                                <FasoSecondaryButton label={t('nav.retour')} onPress={() => setRaisonOuverte(false)} />
+                              </>
+                            );
+                          })()
                         ) : !evidenceIsHeld(evidencePhase) ? (
                           /**
                            * ═══ PORTE-SANS-PHOTO — THERE IS NO PHOTO SCREEN AT

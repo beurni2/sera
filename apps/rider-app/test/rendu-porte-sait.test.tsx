@@ -395,6 +395,7 @@ describe('a prepaid single order: her refusal of a wrong or damaged parcel is of
     await s.press('La cliente refuse le colis');
     expect(s.shows('Le scellé Séra est-il intact ?'), ecran(s)).toBe(true);
     await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
 
     const act = w.calls.find((c) => c.path === '/rider/door/inspection');
     expect(act, 'the refusal never reached custody — a dead control').toBeDefined();
@@ -414,7 +415,7 @@ describe('a prepaid single order: her refusal of a wrong or damaged parcel is of
     const state: CourseState = { status: 'active_unacknowledged', paymentMode: PREPAID };
     const { s } = await aLaPorte([logistics(state), custody(freshMonde(PREPAID))]);
     await s.press('Un souci ?');
-    expect(s.shows('Dites-nous ce qui bloque.'), ecran(s)).toBe(true);
+    expect(s.shows('Quel est le blocage ?'), ecran(s)).toBe(true);
     for (const label of ['Cliente absente', 'Lieu introuvable', 'La cliente ne veut plus', 'Refus répétés', 'Tromperie']) {
       expect(s.canPress(label), `« ${label} »`).toBe(true);
     }
@@ -431,15 +432,21 @@ describe('her door payment, confirmed, is the road to her hands', () => {
     await s.press('Enregistrer son accord');
     await s.press('Un souci ?');
     await s.press('Argent pas prêt');
-    expect(s.shows('On attend un peu.'), ecran(s)).toBe(true);
+    await s.press('Enregistrer la situation');
+    expect(s.shows('On attend un peu'), ecran(s)).toBe(true);
 
     elleAPaye(m);
     m.expire = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(s.shows(PAYE), ecran(s)).toBe(true);
-    expect(s.shows(PAYE_SUITE)).toBe(true);
+    // Pack R51 — its own page first; nothing is charged again.
+    expect(s.shows("Paiement confirmé pendant l'attente"), ecran(s)).toBe(true);
+    expect(s.shows('Code de remise'), ecran(s)).toBe(false);
+    expect(s.shows(PAYE_SUITE), 'the next step is said on the door, not on this page').toBe(false);
+    await s.press('Reprendre la remise');
     expect(s.shows('Code de remise'), `the next step is her code: ${ecran(s)}`).toBe(true);
+    expect(s.shows(PAYE_SUITE)).toBe(true);
     expect(s.shows("La livraison s'arrête ici.")).toBe(false);
 
     await s.type(DROP);
@@ -456,23 +463,25 @@ describe('her door payment, confirmed, is the road to her hands', () => {
     await s.press('Enregistrer son accord');
     await s.press('Un souci ?');
     await s.press('Argent pas prêt');
-    expect(s.shows('On attend un peu.'), ecran(s)).toBe(true);
+    await s.press('Enregistrer la situation');
+    expect(s.shows('On attend un peu'), ecran(s)).toBe(true);
 
     elleAPaye(m);
     m.expire = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.shows(PAYE), ecran(s)).toBe(true);
+    await s.press('Reprendre la remise');
     expect(s.shows('Code de remise'), ecran(s)).toBe(true);
     expect(s.canPress('La cliente ne veut plus'), `paying does not take away her change of mind: ${ecran(s)}`).toBe(true);
 
     await s.press('La cliente ne veut plus');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(m.fenetre, 'custody renamed the open window on her change of mind').toEqual({ reason: 'change_of_mind', payeeDedans: false });
-    expect(s.shows('On attend un peu.'), `the window is back: ${ecran(s)}`).toBe(true);
+    expect(s.shows('On attend un peu'), `the window is back: ${ecran(s)}`).toBe(true);
     expect(s.shows(PAYE), 'the paid line was the answer before').toBe(false);
-    expect(s.canPress('Le temps est passé'), ecran(s)).toBe(true);
+    expect(s.canPress('Vérifier la fin du délai'), ecran(s)).toBe(true);
 
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(m.expireVers, 'the window passed into the return').toBe('return');
     expect(s.shows("La livraison s'arrête ici."), ecran(s)).toBe(true);
     await s.press('Préparer le retour');
@@ -499,19 +508,21 @@ describe('her door payment, confirmed, is the road to her hands', () => {
     await s.press('Enregistrer son accord');
     await s.press('Un souci ?');
     await s.press('La cliente ne veut plus');
-    expect(s.shows('On attend un peu.'), ecran(s)).toBe(true);
+    await s.press('Enregistrer la situation');
+    expect(s.shows('On attend un peu'), ecran(s)).toBe(true);
 
     elleAPaye(m);
     m.expire = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.shows(PAYE), ecran(s)).toBe(true);
+    await s.press('Reprendre la remise');
     expect(s.canPress('La cliente ne veut plus'), `paying does not take away her change of mind: ${ecran(s)}`).toBe(true);
 
     await s.press('La cliente ne veut plus');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(m.fenetre, 'custody recorded her change of mind on the same window').toEqual({ reason: 'change_of_mind', payeeDedans: false });
-    expect(s.shows('On attend un peu.'), `the window is back: ${ecran(s)}`).toBe(true);
-    await s.press('Le temps est passé');
+    expect(s.shows('On attend un peu'), `the window is back: ${ecran(s)}`).toBe(true);
+    await s.press('Vérifier la fin du délai');
     expect(m.expireVers, 'the window passed into the return').toBe('return');
     expect(s.shows("La livraison s'arrête ici."), ecran(s)).toBe(true);
     await s.press('Préparer le retour');
@@ -539,6 +550,7 @@ describe('her door payment, confirmed, is the road to her hands', () => {
 
     await s.press('Un souci ?');
     await s.press('Argent pas prêt');
+    await s.press('Enregistrer la situation');
     expect(s.shows(PAYE), ecran(s)).toBe(true);
     expect(s.shows('Code de remise'), 'the handover is still there').toBe(true);
     await s.type(DROP);
@@ -546,7 +558,8 @@ describe('her door payment, confirmed, is the road to her hands', () => {
 
     await s.press('Un souci ?');
     await s.press('La cliente ne veut plus');
-    expect(s.shows('On attend un peu.'), `her change of mind is recorded: ${ecran(s)}`).toBe(true);
+    await s.press('Enregistrer la situation');
+    expect(s.shows('On attend un peu'), `her change of mind is recorded: ${ecran(s)}`).toBe(true);
   });
 });
 
@@ -557,6 +570,7 @@ describe('the attempt’s one inspection: the screen follows what custody record
     const premier = await aLaPorte([logistics(state), custody(m)], () => perdreReponse('/rider/door/inspection'));
     await premier.s.press('La cliente refuse le colis');
     await premier.s.press('Oui, intact');
+    await premier.s.press('Enregistrer le constat');
     expect(m.inspection, 'custody recorded her refusal').toBe('valid_rejection');
     expect(premier.s.shows("La cliente refuse le colis. C'est son droit."), 'the phone never heard it').toBe(false);
 
@@ -579,10 +593,12 @@ describe('the attempt’s one inspection: the screen follows what custody record
     const premier = await aLaPorte([logistics(state), custody(m)], () => perdreReponse('/rider/door/inspection'));
     await premier.s.press('La cliente refuse le colis');
     await premier.s.press('Oui, intact');
+    await premier.s.press('Enregistrer le constat');
 
     const { s } = await relance(premier.s, [logistics(state), custody(m)]);
     await s.press('La cliente refuse le colis');
     await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
     expect(s.shows("La cliente refuse le colis. C'est son droit."), ecran(s)).toBe(true);
     await s.press('Préparer le retour');
     expect(m.retourOuvert).toBe(true);
@@ -599,6 +615,7 @@ describe('the attempt’s one inspection: the screen follows what custody record
     const { s, w } = await relance(premier.s, [logistics(state), custody(m)]);
     await s.press('La cliente refuse le colis');
     await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(s.shows('Code de remise'), `her code is the road: ${ecran(s)}`).toBe(true);
     expect(s.shows("L'accord de la cliente est noté.")).toBe(true);
@@ -619,6 +636,7 @@ describe('the attempt’s one inspection: the screen follows what custody record
     await s.press('Enregistrer son accord');
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     expect(s.shows(PRESENTE), ecran(s)).toBe(true);
     expect(s.shows(AUTRE)).toBe(true);
     expect(s.shows('Code de remise')).toBe(true);
@@ -694,17 +712,18 @@ describe('a door act custody refuses for want of his arrival leaves him the arri
     await s.press('Enregistrer son accord');
     await s.press('Un souci ?');
     await s.press('Argent pas prêt');
-    expect(s.shows('On attend un peu.'), ecran(s)).toBe(true);
+    await s.press('Enregistrer la situation');
+    expect(s.shows('On attend un peu'), ecran(s)).toBe(true);
 
     // Custody holds no arrival for this attempt (the TEST sets that state).
     m.arrivee = false;
     m.expire = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.shows(PAS_ARRIVE), ecran(s)).toBe(true);
     expect(s.canPress('Je suis arrivé'), ecran(s)).toBe(true);
     await s.press('Je suis arrivé');
     expect(m.arrivee, 'his arrival reached custody').toBe(true);
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.shows("La livraison s'arrête ici."), ecran(s)).toBe(true);
 
     m.arrivee = false;
@@ -730,9 +749,10 @@ describe('a return already decided, and the door that asks for no second window'
     const premier = await aLaPorte([logistics(state), custody(m)], () => perdreReponse('/rider/door/expire'));
     await premier.s.press('Un souci ?');
     await premier.s.press('La cliente ne veut plus');
-    expect(premier.s.shows('On attend un peu.'), ecran(premier.s)).toBe(true);
+    await premier.s.press('Enregistrer la situation');
+    expect(premier.s.shows('On attend un peu'), ecran(premier.s)).toBe(true);
     m.expire = true;
-    await premier.s.press('Le temps est passé');
+    await premier.s.press('Vérifier la fin du délai');
     expect(m.expireVers, 'custody decided the return home').toBe('return');
     expect(premier.s.shows("La livraison s'arrête ici."), 'the phone never heard it').toBe(false);
 
@@ -759,8 +779,9 @@ describe('a return already decided, and the door that asks for no second window'
     const premier = await aLaPorte([logistics(state), custody(m)], () => perdreReponse('/rider/door/expire'));
     await premier.s.press('Un souci ?');
     await premier.s.press('La cliente ne veut plus');
+    await premier.s.press('Enregistrer la situation');
     m.expire = true;
-    await premier.s.press('Le temps est passé');
+    await premier.s.press('Vérifier la fin du délai');
     expect(m.expireVers, 'custody decided the return home').toBe('return');
     expect(premier.s.shows("La livraison s'arrête ici."), 'the phone never heard it').toBe(false);
     const premiereFin = premier.w.calls.find((c) => c.path === '/rider/door/expire')?.body?.['command_id'];
@@ -769,9 +790,10 @@ describe('a return already decided, and the door that asks for no second window'
     expect(s.texts().length, 'the tree survived the relaunch').toBeGreaterThan(0);
     await s.press('Un souci ?');
     await s.press('La cliente ne veut plus');
-    expect(s.shows('On attend un peu.'), `the window custody holds is shown again: ${ecran(s)}`).toBe(true);
-    expect(s.canPress('Le temps est passé'), ecran(s)).toBe(true);
-    await s.press('Le temps est passé');
+    await s.press('Enregistrer la situation');
+    expect(s.shows('On attend un peu'), `the window custody holds is shown again: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Vérifier la fin du délai'), ecran(s)).toBe(true);
+    await s.press('Vérifier la fin du délai');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     const fin = w.calls.find((c) => c.path === '/rider/door/expire');
     expect(fin, 'the window\'s end was sent again').toBeDefined();
@@ -793,14 +815,17 @@ describe('a return already decided, and the door that asks for no second window'
     const { s, w } = await aLaPorte([logistics(state), custody(m)]);
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     m.expire = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(m.expireVers).toBe('reschedule');
     expect(s.shows('On repasse un autre jour.'), ecran(s)).toBe(true);
     state.passage = 2;
     state.window = { start: '2026-12-02T10:00:00.000Z', end: '2026-12-02T12:00:00.000Z' };
     await s.poll();
     expect(s.shows('2e passage'), ecran(s)).toBe(true);
+    // Pack R52 « Nouveau passage » — read before her door.
+    await s.press('Voir le prochain arrêt');
 
     // Custody keeps ONE window per order: nothing on this door can ask for another.
     expect(s.canPress('Enregistrer son accord')).toBe(true);
@@ -810,6 +835,7 @@ describe('a return already decided, and the door that asks for no second window'
 
     await s.press('La cliente refuse le colis');
     await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
     expect(s.shows("La cliente refuse le colis. C'est son droit."), ecran(s)).toBe(true);
     await s.press('Préparer le retour');
     expect(m.retourOuvert).toBe(true);
@@ -825,7 +851,8 @@ describe('absent, she comes back inside her window (card B)', () => {
     const { s, w } = await aLaPorte([logistics(state), custody(m)]);
     await s.press('Un souci ?');
     await s.press('Cliente absente');
-    expect(s.shows('On attend un peu.'), ecran(s)).toBe(true);
+    await s.press('Enregistrer la situation');
+    expect(s.shows('On attend un peu'), ecran(s)).toBe(true);
     const heure = s.texts().find((x) => x.startsWith('Nouvel essai avant :'));
     expect(heure, ecran(s)).toBeDefined();
 
@@ -835,11 +862,11 @@ describe('absent, she comes back inside her window (card B)', () => {
     await s.press('La cliente ne veut plus');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(m.fenetre, 'custody put her change of mind in the absence\'s place').toEqual({ reason: 'change_of_mind', payeeDedans: false });
-    expect(s.shows('On attend un peu.'), `the window is back: ${ecran(s)}`).toBe(true);
+    expect(s.shows('On attend un peu'), `the window is back: ${ecran(s)}`).toBe(true);
     expect(s.texts().find((x) => x.startsWith('Nouvel essai avant :')), 'the same hour').toBe(heure);
 
     m.expire = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(m.expireVers, 'her change of mind ends in the return').toBe('return');
     expect(s.shows("La livraison s'arrête ici."), ecran(s)).toBe(true);
     await s.press('Préparer le retour');
@@ -862,11 +889,12 @@ describe('absent, she comes back inside her window (card B)', () => {
     await s.press('Enregistrer son accord');
     await s.press('Un souci ?');
     await s.press('Argent pas prêt');
+    await s.press('Enregistrer la situation');
     await s.press('Réessayer');
     expect(s.shows('Code de remise'), `her accord is held: her code is the next step: ${ecran(s)}`).toBe(true);
     await s.type(DROP);
     expect(s.canPress('Valider le code'), `her code, typed, can be sent: ${ecran(s)}`).toBe(true);
-    expect(s.shows('Le temps est passé'), `the window is there: ${ecran(s)}`).toBe(true);
+    expect(s.shows('Vérifier la fin du délai'), `the window is there: ${ecran(s)}`).toBe(true);
     expect(s.shows('La cliente ne veut plus'), `not on a money window: ${ecran(s)}`).toBe(false);
     expect(w.calls.filter((c) => c.path === '/rider/door/inspection').map((c) => c.body?.['buyerAccepts']), 'her one accord, before the reason; nothing asked again on the money window').toEqual([true]);
     const porte = w.calls.filter((c) => c.path === '/rider/door/inspection' || c.path === '/rider/door/refusal');
@@ -885,13 +913,16 @@ describe('a later passage says « Appelez Séra » once: a refusal custody names
     const { s, w } = await aLaPorte([logistics(state), custody(m)]);
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     m.expire = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(m.expireVers).toBe('reschedule');
     state.passage = 2;
     state.window = { start: '2026-12-02T10:00:00.000Z', end: '2026-12-02T12:00:00.000Z' };
     await s.poll();
     expect(s.shows('2e passage'), ecran(s)).toBe(true);
+    // Pack R52 « Nouveau passage » — read before her door.
+    await s.press('Voir le prochain arrêt');
     expect(s.shows('Encore un souci ? Appelez Séra.')).toBe(true);
     // The door's acts of the first passage stand: no R33/R35 page again.
     expect(s.shows("Continuer l'inspection")).toBe(false);
@@ -929,10 +960,290 @@ describe('a later passage says « Appelez Séra » once: a refusal custody names
     m.gardien = false;
     await s.press('La cliente refuse le colis');
     await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(s.shows('Séra a refusé.'), ecran(s)).toBe(true);
     expect(appels(s), ecran(s)).toEqual(['Encore un souci ? Appelez Séra.']);
     await s.type(DROP);
     expect(s.canPress('Valider le code')).toBe(true);
+  });
+});
+
+/**
+ * ═══ Séra R4 phase 7 — when the door does not go as planned, pack R46–R53 ═══
+ *
+ * The reason list, what the seal looks like, the wait Séra opened and its
+ * answer that the wait is not over, her payment inside the wait, the delivery
+ * stopped for today and the new visit Séra fixed: each its own page under
+ * « Remise », the parcel still his. Picking an answer sends nothing; the
+ * page's one primary action records it. Only Séra's clock ends the wait.
+ */
+/** What the four-stage strip announces (its accessibility label — no appearance). */
+const etape = (s: Screen): string | null => {
+  const n = s.tree.root.findAll((x) => typeof x.props['accessibilityLabel'] === 'string' && String(x.props['accessibilityLabel']).startsWith('Étape en cours :'));
+  return n.length === 0 ? null : String(n[0]!.props['accessibilityLabel']);
+};
+const actesSur = (w: { calls: { path: string; body: Record<string, unknown> | null }[] }, path: string) => w.calls.filter((c) => c.path === path);
+
+describe('Séra R4 phase 7 — « Quel est le blocage ? », « On attend un peu », « Délai non terminé », « Livraison interrompue », « Nouveau passage »', () => {
+  it('R46: picking a reason sends nothing, « Retour » leaves nothing behind, a reopened list starts empty, and « Enregistrer la situation » sends the last one picked — then R49 with Séra’s hour', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: PREPAID };
+    const m = freshMonde(PREPAID);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('Un souci ?');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(s.texts(), ecran(s)).toContain('Quel est le blocage ?');
+    expect(etape(s)).toBe('Étape en cours : Remise');
+    expect(s.texts(), 'the parcel is still his').toContain('Garde : vous');
+    expect(s.shows('Un souci ?'), 'the list is its own page').toBe(false);
+    expect(s.canPress('Enregistrer la situation'), 'nothing picked yet').toBe(false);
+    await s.press('Lieu introuvable');
+    expect(actesSur(w, '/rider/door/refusal'), 'picking is not recording').toHaveLength(0);
+    expect(s.canPress('Enregistrer la situation')).toBe(true);
+
+    await s.press('Retour');
+    expect(s.shows('Code de remise'), ecran(s)).toBe(true);
+    expect(actesSur(w, '/rider/door/refusal')).toHaveLength(0);
+
+    await s.press('Un souci ?');
+    expect(s.canPress('Enregistrer la situation'), `a reopened list starts with nothing picked: ${ecran(s)}`).toBe(false);
+    await s.press('Lieu introuvable');
+    await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
+    expect(actesSur(w, '/rider/door/refusal').map((c) => c.body?.['reasonCode'])).toEqual(['honest_absence']);
+
+    // Pack R49 — the wait: Séra's hour, never a countdown of the phone's.
+    expect(s.texts(), ecran(s)).toContain('On attend un peu');
+    expect(etape(s)).toBe('Étape en cours : Remise');
+    expect(s.texts()).toContain('Garde : vous');
+    expect(s.shows('Délai fourni par Séra')).toBe(true);
+    expect(s.shows('Nouvel essai avant : 09:15'), ecran(s)).toBe(true);
+    expect(s.shows('Seul Séra peut dire que le délai est fini.')).toBe(true);
+    expect(s.canPress('Réessayer')).toBe(true);
+    expect(s.canPress('Vérifier la fin du délai')).toBe(true);
+    await s.press('Réessayer');
+    expect(s.shows('Code de remise'), `back at her door inside the wait: ${ecran(s)}`).toBe(true);
+  });
+
+  it('R50: Séra says the wait is not over — its hour stays, there is no second check on that page, « Retour au délai » sends nothing, and the next check is a NEW act Séra judges again — then R53', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: PREPAID };
+    const m = freshMonde(PREPAID);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('Un souci ?');
+    await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
+    await s.press('Vérifier la fin du délai');
+    expect(actesSur(w, '/rider/door/expire')).toHaveLength(1);
+    expect(s.texts(), ecran(s)).toContain('Délai non terminé');
+    expect(etape(s)).toBe('Étape en cours : Remise');
+    expect(s.texts()).toContain('Garde : vous');
+    expect(s.shows('Le délai court encore.')).toBe(true);
+    expect(s.shows("Revenez au délai, et vérifiez encore à l'heure écrite."), 'the way on is named').toBe(true);
+    expect(s.shows('vérifiez à nouveau ici'), 'never « ici » on a page with no check').toBe(false);
+    expect(s.shows('Nouvel essai avant : 09:15'), 'the hour Séra gave stays').toBe(true);
+    expect(s.shows('Vérifier la fin du délai'), 'no second check from this page').toBe(false);
+    expect(m.expireVers).toBeNull();
+
+    await s.press('Retour au délai');
+    expect(actesSur(w, '/rider/door/expire'), 'going back sends nothing').toHaveLength(1);
+    expect(s.texts(), ecran(s)).toContain('On attend un peu');
+
+    m.expire = true;
+    await s.press('Vérifier la fin du délai');
+    const ids = actesSur(w, '/rider/door/expire').map((c) => c.body?.['command_id']);
+    expect(ids).toHaveLength(2);
+    expect(ids[1], 'Séra keeps its first answer under its id: the next check is a new act').not.toBe(ids[0]);
+    expect(m.expireVers).toBe('reschedule');
+
+    // Pack R53 — stopped for today, never a dead end.
+    expect(s.texts(), ecran(s)).toContain('Livraison interrompue');
+    expect(s.shows('On repasse un autre jour.')).toBe(true);
+    expect(etape(s)).toBe('Étape en cours : Remise');
+    expect(s.texts()).toContain('Garde : vous');
+    expect(s.canPress('Voir la prochaine action')).toBe(true);
+    expect(s.canPress('La cliente est là')).toBe(true);
+  });
+
+  it('R53 « Voir la prochaine action » reads Séra on his tap: nothing new is said plainly, no network is said plainly, and a new visit is R52 « Nouveau passage » before her door', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: PREPAID };
+    const m = freshMonde(PREPAID);
+    // Séra's read can fail on demand (the same 503 logistics answers when down).
+    const panne = { on: false };
+    const lecturePanne: Route = (path) => (panne.on && path === '/rider/moi' ? { status: 503, json: { ok: false } } : null);
+    const { s, w } = await aLaPorte([lecturePanne, logistics(state), custody(m)]);
+    await s.press('Un souci ?');
+    await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
+    m.expire = true;
+    await s.press('Vérifier la fin du délai');
+    expect(s.texts(), ecran(s)).toContain('Livraison interrompue');
+
+    const lectures = (): number => actesSur(w, '/rider/moi').length;
+    const avant = lectures();
+    await s.press('Voir la prochaine action');
+    expect(lectures(), 'his tap reads Séra now').toBe(avant + 1);
+    expect(s.shows('Pas encore de nouvelle de Séra.'), ecran(s)).toBe(true);
+    expect(s.texts()).toContain('Livraison interrompue');
+    // She came, then went: the page is back without an answer it did not ask.
+    await s.press('La cliente est là');
+    await s.press("La cliente n'est pas là");
+    expect(s.texts(), ecran(s)).toContain('Livraison interrompue');
+    expect(s.shows('Pas encore de nouvelle de Séra.'), 'an old read is not said again').toBe(false);
+    await s.press('Voir la prochaine action');
+    expect(s.shows('Pas encore de nouvelle de Séra.'), ecran(s)).toBe(true);
+
+    panne.on = true;
+    await s.press('Voir la prochaine action');
+    expect(s.shows('Pas encore de nouvelle de Séra.'), 'a read that did not land says nothing about Séra').toBe(false);
+    expect(s.shows('Pas de réponse de Séra.'), ecran(s)).toBe(true);
+    expect(s.canPress('Voir la prochaine action'), 'the way on stays').toBe(true);
+    panne.on = false;
+
+    // Séra fixed the next visit: his tap brings it, no poll needed.
+    state.passage = 2;
+    state.window = { start: '2026-12-02T10:00:00.000Z', end: '2026-12-02T12:00:00.000Z' };
+    await s.press('Voir la prochaine action');
+    expect(s.texts(), ecran(s)).toContain('Nouveau passage');
+    expect(etape(s)).toBe('Étape en cours : Remise');
+    expect(s.texts()).toContain('Garde : vous');
+    expect(s.shows('2e passage')).toBe(true);
+    expect(s.shows('Prochain passage :'), ecran(s)).toBe(true);
+    expect(s.shows('Code de remise'), 'the visit is read before her door').toBe(false);
+    const actes = w.calls.length;
+    await s.press('Voir le prochain arrêt');
+    expect(w.calls.length, 'turning the page sends nothing').toBe(actes);
+    expect(s.shows('Code de remise'), ecran(s)).toBe(true);
+    expect(s.shows('Nouveau passage')).toBe(false);
+    await s.type(DROP);
+    await s.press('Valider le code');
+    expect(m.livree).toBe(true);
+  });
+
+  it('R51: Séra says she paid inside the wait — its own page, « Reprendre la remise », then her code once; no money act of any kind', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: DOOR };
+    const m = freshMonde(DOOR);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('Enregistrer son accord');
+    await s.press('Un souci ?');
+    await s.press('Argent pas prêt');
+    await s.press('Enregistrer la situation');
+    elleAPaye(m);
+    await s.press('Vérifier la fin du délai');
+    expect(s.texts(), ecran(s)).toContain("Paiement confirmé pendant l'attente");
+    expect(etape(s)).toBe('Étape en cours : Remise');
+    expect(s.texts()).toContain('Garde : vous');
+    expect(s.shows(PAYE)).toBe(true);
+    expect(s.shows('Code de remise')).toBe(false);
+    const avant = w.calls.length;
+    await s.press('Reprendre la remise');
+    expect(w.calls.length, 'resuming sends nothing').toBe(avant);
+    expect(s.shows('Code de remise'), ecran(s)).toBe(true);
+    await s.type(DROP);
+    await s.press('Valider le code');
+    expect(m.livree).toBe(true);
+    const apres = w.calls.slice(avant).map((c) => c.path).filter((p) => p !== '/rider/moi');
+    expect(apres, 'her code, and nothing else').toEqual(['/rider/delivery/drop']);
+  });
+
+  it('R48 « Problème avec le produit »: only the seal is asked, picking sends nothing, « Retour » leaves nothing behind, and the service names the fault', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: DOOR };
+    const m = freshMonde(DOOR);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('La cliente refuse le colis');
+    expect(s.texts(), ecran(s)).toContain('Problème avec le produit');
+    expect(etape(s)).toBe('Étape en cours : Remise');
+    expect(s.texts()).toContain('Garde : vous');
+    expect(s.shows('Le scellé Séra est-il intact ?')).toBe(true);
+    expect(s.shows('Un souci ?'), 'one problem at a time').toBe(false);
+    expect(s.canPress('Enregistrer le constat'), 'nothing picked yet').toBe(false);
+    await s.press('Non, abîmé');
+    expect(actesSur(w, '/rider/door/inspection'), 'picking is not recording').toHaveLength(0);
+    await s.press('Retour');
+    expect(s.canPress('Enregistrer son accord'), ecran(s)).toBe(true);
+    expect(actesSur(w, '/rider/door/inspection')).toHaveLength(0);
+
+    await s.press('La cliente refuse le colis');
+    expect(s.canPress('Enregistrer le constat'), 'a reopened page starts with nothing picked').toBe(false);
+    await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
+    expect(actesSur(w, '/rider/door/inspection').map((c) => [c.body?.['buyerAccepts'], c.body?.['refusalColumn'], c.body?.['custodySealIntact']])).toEqual([
+      [false, 'valid', true],
+    ]);
+    expect(m.faute, 'the service named it from the seal').toBe('seller');
+    expect(s.shows("La cliente refuse le colis. C'est son droit."), ecran(s)).toBe(true);
+  });
+
+  it('card B after Séra said the wait is not over (asked from her door): her change of mind brings back « On attend un peu », never « Délai non terminé », and the next check is a new act', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: DOOR };
+    const m = freshMonde(DOOR);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('Un souci ?');
+    await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
+    await s.press('Réessayer');
+    await s.press('Vérifier la fin du délai');
+    expect(s.shows('Le délai court encore.'), `answered on her door: ${ecran(s)}`).toBe(true);
+    expect(s.texts()).not.toContain('Délai non terminé');
+
+    await s.press('La cliente ne veut plus');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(m.fenetre).toEqual({ reason: 'change_of_mind', payeeDedans: false });
+    expect(s.texts(), `the renamed wait, not an old answer: ${ecran(s)}`).toContain('On attend un peu');
+    expect(s.texts()).not.toContain('Délai non terminé');
+    expect(s.canPress('Vérifier la fin du délai'), ecran(s)).toBe(true);
+
+    m.expire = true;
+    await s.press('Vérifier la fin du délai');
+    const ids = actesSur(w, '/rider/door/expire').map((c) => c.body?.['command_id']);
+    expect(ids).toHaveLength(2);
+    expect(ids[1], 'the renamed wait is a new question').not.toBe(ids[0]);
+    expect(m.expireVers).toBe('return');
+    expect(s.shows("La livraison s'arrête ici."), ecran(s)).toBe(true);
+  });
+
+  it('a new visit forgets the last visit’s open page: R48 open with a pick, Séra fixes passage 2 — R52, then her accord asked afresh, no problem page, nothing picked', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: DOOR };
+    const m = freshMonde(DOOR);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('Un souci ?');
+    await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
+    m.expire = true;
+    await s.press('Vérifier la fin du délai');
+    expect(s.texts(), ecran(s)).toContain('Livraison interrompue');
+    await s.press('La cliente est là');
+    await s.press('La cliente refuse le colis');
+    expect(s.texts(), ecran(s)).toContain('Problème avec le produit');
+    await s.press('Non, abîmé');
+
+    state.passage = 2;
+    state.window = { start: '2026-12-02T10:00:00.000Z', end: '2026-12-02T12:00:00.000Z' };
+    await s.poll();
+    expect(s.texts(), ecran(s)).toContain('Nouveau passage');
+    await s.press('Voir le prochain arrêt');
+    expect(s.texts(), `the last visit's page stays behind: ${ecran(s)}`).not.toContain('Problème avec le produit');
+    expect(s.canPress('Enregistrer son accord'), ecran(s)).toBe(true);
+    await s.press('La cliente refuse le colis');
+    expect(s.canPress('Enregistrer le constat'), 'nothing picked from the last visit').toBe(false);
+    expect(actesSur(w, '/rider/door/inspection'), 'nothing was recorded on the way').toHaveLength(0);
+  });
+
+  it('a new visit closes « Quel est le blocage ? » left open: Séra fixes passage 2 while the list is up — R52, then her door, no list, nothing sent', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: PREPAID };
+    const m = freshMonde(PREPAID);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('Un souci ?');
+    await s.press('Cliente absente');
+    expect(s.texts(), ecran(s)).toContain('Quel est le blocage ?');
+
+    state.passage = 2;
+    state.window = { start: '2026-12-02T10:00:00.000Z', end: '2026-12-02T12:00:00.000Z' };
+    await s.poll();
+    expect(s.texts(), ecran(s)).toContain('Nouveau passage');
+    await s.press('Voir le prochain arrêt');
+    expect(s.texts(), `the last visit's list stays behind: ${ecran(s)}`).not.toContain('Quel est le blocage ?');
+    // A new visit opens on her door's first page again (pack R33).
+    expect(s.canPress("Continuer l'inspection"), ecran(s)).toBe(true);
+    expect(actesSur(w, '/rider/door/refusal'), 'picking was never recording').toHaveLength(0);
   });
 });

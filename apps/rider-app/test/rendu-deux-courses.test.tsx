@@ -221,6 +221,7 @@ describe('two courses in a row on one phone', () => {
     await jusquALaPorte(s);
     await s.press('La cliente refuse le colis');
     await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
     await s.press('Préparer le retour');
     Object.assign(retourA, { codeRetour: 'RTR-K7M', codeRetourFournisseur: 'F2N-8QW', retourConfirmeAt: '2026-12-06T09:00:00.000Z' });
     await s.poll();

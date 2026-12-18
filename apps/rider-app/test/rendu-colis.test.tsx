@@ -450,10 +450,12 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     expect(s.shows(RETSEAL)).toBe(true);
     expect(actes(w.calls, '/rider/door/inspection').filter((f) => f.orderId === B), 'nothing sent before a reason').toEqual([]);
     await s.press('L’article a un problème');
+    await s.press('Continuer');
     // Then the seal question.
     expect(s.shows('Le scellé Séra est-il intact ?')).toBe(true);
     await s.poll(3); // one more minute on the sandals
     await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
     expect(world.ledgers[B]!.inspection, 'her refusal is on the SANDALS’ ledger').toBe('valid_rejection');
     expect(secondesALaPorte(w, B), 'the sandals: the whole time since the bag was opened').toBeGreaterThanOrEqual(175);
     expect(secondesALaPorte(w, B)).toBeLessThanOrEqual(185);
@@ -514,6 +516,7 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     await s.press('La cliente le refuse');
     expect(s.shows('Pourquoi elle le rend ?'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Elle a changé d’avis');
+    await s.press('Enregistrer le refus');
     // HER choice on the sandals' own ledger: a buyer-risk refusal, final — the seal is not asked about.
     const avis = actes(w.calls, '/rider/door/inspection').filter((f) => f.orderId === B);
     expect(avis).toHaveLength(1);
@@ -546,6 +549,7 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
     await s.press('La cliente le refuse');
     await s.press('Elle a changé d’avis');
+    await s.press('Enregistrer le refus');
     expect(world.ledgers[B]!.inspection).toBeNull();
     expect(world.ledgers[B]!.returnOpen).toBe(false);
     expect(actes(w.calls, '/rider/return/open')).toEqual([]);
@@ -572,6 +576,7 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
     await s.press('La cliente le refuse');
     await s.press('Elle a changé d’avis');
+    await s.press('Enregistrer le refus');
     expect(world.ledgers[B]!.returnOpen, 're-sealed for home on the ledger’s own word').toBe(true);
     expect(actes(w.calls, '/rider/return/open').map((f) => f.orderId)).toEqual([B]);
     expect(s.shows('1 article à remettre.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -635,10 +640,11 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     await s.press('Un souci ?');
     expect(s.canPress('Argent pas prêt'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Argent pas prêt');
+    await s.press('Enregistrer la situation');
     expect(actes(w.calls, '/rider/door/refusal').map((f) => f.orderId)).toEqual([A]);
     expect(world.ledgers[A]!.ladder).toBe('insufficient_balance');
     expect(world.ledgers[B]!.ladder, 'the delivered sandals are never on the ladder').toBeNull();
-    expect(s.shows('On attend un peu.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('On attend un peu'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });
 
   it('prepaid, she keeps both: one code hands over BOTH articles, each on its own ledger, and the rider is back in service', async () => {
@@ -861,6 +867,7 @@ describe('Séra R4 phase 6 — « Articles du colis », « Article n sur m », �
     await first.s.press('Vérifier le premier article');
     await first.s.press('La cliente le refuse');
     await first.s.press('Elle a changé d’avis');
+    await first.s.press('Enregistrer le refus');
     expect(world.ledgers[A]!.returnOpen, ecran(first.s)).toBe(true);
     state.etats = { [A]: 'en_retour', [B]: 'en_cours' }; // logistics heard custody's return
     const { s } = await relance(first.s, state, world);
@@ -947,6 +954,7 @@ describe('Séra R4 phase 6 — « Articles du colis », « Article n sur m », �
     await s.press('La cliente le garde');
     await s.press('La cliente le refuse');
     await s.press('Elle a changé d’avis');
+    await s.press('Enregistrer le refus');
     expect(world.ledgers[B]!.returnOpen, ecran(s)).toBe(true);
     expect(s.shows('Bilan des articles'), ecran(s)).toBe(true);
     expect(s.texts().filter((x) => x === 'Accord enregistré' || x === 'En retour')).toEqual(['Accord enregistré', 'En retour']);
@@ -1005,5 +1013,73 @@ describe('Séra R4 phase 6 — « Articles du colis », « Article n sur m », �
     expect(world.ledgers[A]!.delivered && world.ledgers[B]!.delivered, ecran(s)).toBe(true);
     const ids = actes(w.calls, '/rider/delivery/drop').map((f) => f.id);
     expect(new Set(ids).size, 'the retry after the wait is a new act').toBe(ids.length);
+  });
+});
+
+/**
+ * ═══ Séra R4 phase 7 — an article she gives back, pack R47 / R48 ═══
+ *
+ * Why she gives it back is picked, then recorded: her change of mind at once
+ * (final on a package's article, no window), a problem only once the Séra
+ * seal is described on its own page. « Retour » on each page sends nothing.
+ */
+describe('Séra R4 phase 7 — « Refus d\'un article », « Problème avec le produit »', () => {
+  it('R47 then R48: the article named, the reason picked then recorded; a problem asks the seal first; « Retour » sends nothing; a change of mind is recorded on « Enregistrer le refus »', async () => {
+    const state = course(PORTE);
+    const world = freshWorld();
+    const { s, w } = await toTheDoor(state, world);
+    if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
+    await s.press('La cliente le refuse');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(s.texts(), ecran(s)).toContain("Refus d'un article");
+    expect(etape(s)).toBe('Étape en cours : Remise');
+    expect(s.texts(), 'the parcel is still his').toContain('Garde : vous');
+    expect(s.texts()).toContain('Le pagne wax');
+    expect(s.shows(RETSEAL), 'the return seal to write on the bag').toBe(true);
+    expect(s.shows('Un souci ?'), 'one problem at a time').toBe(false);
+    expect(s.canPress('Enregistrer le refus'), 'nothing picked yet').toBe(false);
+
+    await s.press('L’article a un problème');
+    expect(s.canPress('Continuer'), `a problem is not recorded here: ${ecran(s)}`).toBe(true);
+    expect(s.shows('Enregistrer le refus')).toBe(false);
+    expect(actes(w.calls, '/rider/door/inspection'), 'picking is not recording').toEqual([]);
+    await s.press('Continuer');
+    expect(s.texts(), ecran(s)).toContain('Problème avec le produit');
+    expect(s.texts()).toContain('Le pagne wax');
+    expect(s.shows('Le scellé Séra est-il intact ?')).toBe(true);
+    expect(s.canPress('Enregistrer le constat'), 'nothing picked yet').toBe(false);
+    await s.press('Non, abîmé');
+    await s.press('Retour');
+    expect(s.texts(), `back to why she gives it back: ${ecran(s)}`).toContain("Refus d'un article");
+    await s.press('Retour');
+    expect(s.canPress('La cliente le garde'), ecran(s)).toBe(true);
+    expect(actes(w.calls, '/rider/door/inspection'), '« Retour » sends nothing').toEqual([]);
+
+    await s.press('La cliente le refuse');
+    // A stale « problème » would show « Continuer » instead: both are asked.
+    expect(s.shows('Enregistrer le refus'), `a reopened page starts with nothing picked: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Enregistrer le refus') || s.canPress('Continuer'), 'a reopened page starts with nothing picked').toBe(false);
+    await s.press('L’article a un problème');
+    await s.press('Continuer');
+    expect(s.canPress('Enregistrer le constat'), 'the seal page starts with nothing picked').toBe(false);
+    await s.press('Non, abîmé');
+    await s.press('Enregistrer le constat');
+    expect(actes(w.calls, '/rider/door/inspection').map((f) => [f.orderId, f.body?.['refusalColumn'], f.body?.['custodySealIntact']])).toEqual([
+      [A, 'valid', false],
+    ]);
+    expect(world.ledgers[A]!.returnOpen, 're-sealed for home at once').toBe(true);
+
+    // The sandals: her change of mind, recorded on the primary.
+    if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
+    expect(s.shows('Article 2 sur 2'), ecran(s)).toBe(true);
+    await s.press('La cliente le refuse');
+    expect(s.texts()).toContain('Les sandales');
+    await s.press('Elle a changé d’avis');
+    expect(actes(w.calls, '/rider/door/inspection').filter((f) => f.orderId === B)).toEqual([]);
+    await s.press('Enregistrer le refus');
+    const avis = actes(w.calls, '/rider/door/inspection').filter((f) => f.orderId === B);
+    expect(avis.map((f) => [f.body?.['refusalColumn'], f.body?.['definitive']])).toEqual([['buyer_risk', true]]);
+    expect(s.shows('Le scellé Séra est-il intact ?'), 'a change of mind asks nothing about the seal').toBe(false);
+    expect(actes(w.calls, '/rider/door/refusal'), 'no window: her decision is final').toEqual([]);
   });
 });

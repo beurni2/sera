@@ -373,23 +373,24 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     expect(s.canPress('Un souci ?'), 'the ladder must be reachable from the code card').toBe(true);
 
     await s.press('Un souci ?');
-    expect(s.shows('Dites-nous ce qui bloque.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Quel est le blocage ?'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     for (const label of ['Cliente absente', 'Lieu introuvable', 'Argent pas prêt', 'La cliente ne veut plus', 'Refus répétés', 'Tromperie', 'Panne du paiement']) {
       expect(s.canPress(label), `reason « ${label} » must be present and pressable`).toBe(true);
     }
 
     await s.press('Argent pas prêt');
+    await s.press('Enregistrer la situation');
     // The port was CALLED with the fixed contract — the canon id, no clock, no identity.
     const refusal = w.calls.find((c) => c.path === '/rider/door/refusal');
     expect(refusal, 'the refusal act was never called — a dead reason button').toBeDefined();
     expect(refusal?.body).toEqual({ orderId: ORDER, command_id: refusal?.body?.['command_id'], reasonCode: 'insufficient_balance' });
 
     // The window is an honest, usable state: the ledger's hour, two ways out.
-    expect(s.shows('On attend un peu.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('On attend un peu'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     // 09:15 in Ouagadougou (UTC+0), in French, whatever the phone is set to.
     expect(s.shows('Nouvel essai avant : 09:15'), 'the hour must be the LEDGER’s windowExpiresAt').toBe(true);
     expect(s.canPress('Réessayer')).toBe(true);
-    expect(s.canPress('Le temps est passé')).toBe(true);
+    expect(s.canPress('Vérifier la fin du délai')).toBe(true);
 
     // « Réessayer » puts the rider back at the door, INSIDE the window: the
     // same code card, the hour still shown, expiry still reachable — and the
@@ -401,19 +402,19 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     await s.type(DROP);
     expect(s.canPress('Valider le code')).toBe(true);
     expect(s.shows('Nouvel essai avant : 09:15')).toBe(true);
-    expect(s.canPress('Le temps est passé')).toBe(true);
+    expect(s.canPress('Vérifier la fin du délai')).toBe(true);
     expect(s.shows('Un souci ?')).toBe(false);
 
     // The rider's tap cannot shorten the window: custody's clock refuses by
     // name, the sentence is the waiting one, and the same control stays usable.
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.shows('Le délai court encore.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows("Attendez l'heure indiquée")).toBe(true);
-    expect(s.canPress('Le temps est passé'), 'the expiry must stay pressable through the wait').toBe(true);
+    expect(s.shows("Attendez l'heure écrite")).toBe(true);
+    expect(s.canPress('Vérifier la fin du délai'), 'the expiry must stay pressable through the wait').toBe(true);
 
     // Time passes on custody's clock (never the phone's) — the retry lands.
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.shows("La livraison s'arrête ici."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Les frais de course restent pris.'), 'the money register: the fee’s fate, stated').toBe(true);
     expect(s.shows('Le colis retourne au vendeur.')).toBe(true);
@@ -495,7 +496,8 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Cliente absente');
-    expect(s.shows('On attend un peu.')).toBe(true);
+    await s.press('Enregistrer la situation');
+    expect(s.shows('On attend un peu')).toBe(true);
     // The reason list is gone from the door; the window is the door's state.
     await s.press('Réessayer');
     expect(s.shows('Un souci ?')).toBe(false);
@@ -532,8 +534,9 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     await first.s.press('Enregistrer son accord');
     await first.s.press('Un souci ?');
     await first.s.press('Argent pas prêt');
+    await first.s.press('Enregistrer la situation');
     world.expired = true;
-    await first.s.press('Le temps est passé');
+    await first.s.press('Vérifier la fin du délai');
     await first.s.press('Préparer le retour');
     expect(first.s.shows('Rendre le colis au vendeur')).toBe(true);
     // The fifth wire landed while the phone was in his pocket.
@@ -561,8 +564,9 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('La cliente ne veut plus');
+    await first.s.press('Enregistrer la situation');
     world.expired = true;
-    await first.s.press('Le temps est passé');
+    await first.s.press('Vérifier la fin du délai');
     expect(first.s.shows("La livraison s'arrête ici.")).toBe(true);
 
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
@@ -580,6 +584,7 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('La cliente refuse le colis');
     await first.s.press('Non, abîmé');
+    await first.s.press('Enregistrer le constat');
     expect(first.s.shows("La cliente refuse le colis. C'est son droit.")).toBe(true);
 
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
@@ -598,8 +603,9 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('Cliente absente');
+    await first.s.press('Enregistrer la situation');
     world.expired = true;
-    await first.s.press('Le temps est passé');
+    await first.s.press('Vérifier la fin du délai');
     const { s } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Code de remise')).toBe(false);
@@ -613,8 +619,9 @@ describe('⚠ RETOUR-VIVANT — the non-escalating arm: honest absence reschedul
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('La cliente garde sa commande.')).toBe(true);
     expect(s.shows('Gardez le colis avec vous.')).toBe(true);
@@ -641,6 +648,7 @@ describe('⚠ RETOUR-VIVANT — the buyer’s VALID refusal at a pay-at-door ins
     expect(s.canPress('Non, abîmé')).toBe(true);
 
     await s.press('Non, abîmé');
+    await s.press('Enregistrer le constat');
     const act = w.calls.find((c) => c.path === '/rider/door/inspection');
     expect(act, 'the inspection act was never called on the refusal road').toBeDefined();
     expect(secondesALaPorte(w), 'her refusal carries the two minutes she looked').toBeGreaterThanOrEqual(115);
@@ -677,6 +685,7 @@ describe('⚠ RETOUR-VIVANT — the buyer’s VALID refusal at a pay-at-door ins
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('La cliente refuse le colis');
     await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
     expect(w.calls.find((c) => c.path === '/rider/door/inspection')?.body).toMatchObject({ custodySealIntact: true, buyerAccepts: false, refusalColumn: 'valid' });
     expect(s.shows('La faute est notée pour le vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('La faute est notée pour Séra')).toBe(false);
@@ -702,8 +711,9 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     // Honest about what happens next: the passage arrives on this screen —
     // no longer « Séra vous appelle ».
@@ -715,9 +725,11 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     passageFixe(state);
     await s.poll();
     expect(s.shows('2e passage'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    // Pack R52 « Nouveau passage » — read before her door.
+    await s.press('Voir le prochain arrêt');
     expect(s.shows(fenetreAttendue()), 'the window, in the rider’s own words').toBe(true);
     expect(s.shows('On repasse un autre jour.'), 'the poster yields to the door road').toBe(false);
-    expect(s.shows('On attend un peu.'), 'the spent window is not re-offered').toBe(false);
+    expect(s.shows('On attend un peu'), 'the spent window is not re-offered').toBe(false);
     // The door road is back — and the ladder is NOT: one window per order.
     expect(s.shows('Code de remise')).toBe(true);
     expect(s.canPress('Un souci ?')).toBe(false);
@@ -737,14 +749,17 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('Cliente absente');
+    await first.s.press('Enregistrer la situation');
     world.expired = true;
-    await first.s.press('Le temps est passé');
+    await first.s.press('Vérifier la fin du délai');
     expect(first.s.shows('On repasse un autre jour.')).toBe(true);
     expect(world.preuveTenue, 'the first passage held the evidence').toBe(true);
 
     passageFixe(state);
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('2e passage'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    // Pack R52 « Nouveau passage » — read before her door.
+    await s.press('Voir le prochain arrêt');
     expect(s.shows(fenetreAttendue())).toBe(true);
     expect(s.shows('On repasse un autre jour.')).toBe(false);
     // The remise composed WITHOUT this session’s seal answer: the ids are the
@@ -772,12 +787,15 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     await s.poll(30); // ten minutes waiting for a buyer who never comes
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.shows('On repasse un autre jour.')).toBe(true);
     passageFixe(state);
     await s.poll();
     expect(s.shows('2e passage'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    // Pack R52 « Nouveau passage » — read before her door.
+    await s.press('Voir le prochain arrêt');
     await s.poll(3); // one minute with her, at the 2e passage
     // The §6.3 stage, again: her accord is the one primary action; her valid
     // refusal is the inspection's road and stays; the ladder does not.
@@ -826,8 +844,9 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('La cliente est là'), 'the way back to the door must be on the poster').toBe(true);
     expect(s.shows('Code de remise')).toBe(false);
@@ -837,7 +856,7 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     // offered (the one window is spent), the phone line instead.
     expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('On repasse un autre jour.')).toBe(false);
-    expect(s.shows('On attend un peu.'), 'the spent window is not re-offered').toBe(false);
+    expect(s.shows('On attend un peu'), 'the spent window is not re-offered').toBe(false);
     expect(s.canPress('Un souci ?')).toBe(false);
     expect(s.shows('Encore un souci ? Appelez Séra.')).toBe(true);
     // No act fired by itself: nothing was sent to custody on the tap.
@@ -855,8 +874,9 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     await s.press('La cliente est là');
     expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress("La cliente n'est pas là"), 'the way back must be on the door').toBe(true);
@@ -874,8 +894,9 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('Cliente absente');
+    await first.s.press('Enregistrer la situation');
     world.expired = true;
-    await first.s.press('Le temps est passé');
+    await first.s.press('Vérifier la fin du délai');
     // Logistics carries the chain ids for a live course (what the remise
     // composes from after a relaunch — REPROGRAMMATION-1's D3).
     state.chaine = CHAINE;
@@ -898,8 +919,9 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     await s.poll(30); // ten minutes waiting for her
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     await s.press('La cliente est là');
     expect(s.canPress('Enregistrer son accord'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('La cliente refuse le colis')).toBe(true);
@@ -918,6 +940,7 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     await s.poll(30); // ten minutes knocking
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     await s.poll(6); // two minutes of the window
     await s.press('Réessayer');
     expect(s.canPress('Enregistrer son accord'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -936,8 +959,9 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     expect(s.shows('On repasse un autre jour.')).toBe(true);
     expect(s.shows('Préparer le retour'), 'no return before the decision').toBe(false);
 
@@ -960,10 +984,12 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     await s.press('Un souci ?');
     await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
     world.expired = true;
-    await s.press('Le temps est passé');
+    await s.press('Vérifier la fin du délai');
     passageFixe(state);
     await s.poll();
+    await s.press('Voir le prochain arrêt');
     expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     retourDecide(state, world);
@@ -980,8 +1006,9 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     const first = await toTheDoor([logistics(state), custody(world, state)]);
     await first.s.press('Un souci ?');
     await first.s.press('Cliente absente');
+    await first.s.press('Enregistrer la situation');
     world.expired = true;
-    await first.s.press('Le temps est passé');
+    await first.s.press('Vérifier la fin du délai');
     retourDecide(state, world);
 
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);

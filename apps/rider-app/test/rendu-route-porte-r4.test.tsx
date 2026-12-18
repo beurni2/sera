@@ -423,6 +423,7 @@ describe('R33 « Arrivée chez la cliente », then R35 or R36 by the course\'s o
     expect(s.shows('Le scellé Séra est-il intact ?'), ecran(s)).toBe(true);
     const ouvrir = f.retenir('/rider/door/inspection');
     await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(s.shows('Inspection du colis'), `the page stays while Séra answers: ${ecran(s)}`).toBe(true);
     expect(s.shows('Code de remise'), 'never the code card while her refusal is on its way').toBe(false);

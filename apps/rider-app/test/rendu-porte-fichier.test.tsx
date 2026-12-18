@@ -304,6 +304,7 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
     await s.press('La cliente refuse le colis');
     await s.press('Non, abîmé');
+    await s.press('Enregistrer le constat');
     await s.press('Préparer le retour');
     expect(s.shows('Rendre le colis au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
@@ -373,6 +374,7 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
     await s.press('La cliente refuse le colis');
     await s.press('Non, abîmé');
+    await s.press('Enregistrer le constat');
     await s.press('Préparer le retour');
     state.codeRetour = CLE_COURSIER;
     state.retourConfirmeAt = '2026-12-02T09:30:00.000Z';
