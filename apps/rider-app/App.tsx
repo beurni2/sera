@@ -124,7 +124,21 @@ const TITRE_ROUTE: Record<EtatRoute, string> = {
  *  proof on its way, the arrival, the inspection by payment mode, the
  *  payment wait, her code and what Séra answered to it, the confirmed
  *  hand-over. A package's door keeps its own screens. */
-type EtatPorte = 'preuve' | 'arrivee' | 'prepaye' | 'accord' | 'attente' | 'code' | 'code_refuse' | 'code_bloque' | 'confirmee';
+type EtatPorte =
+  | 'preuve'
+  | 'arrivee'
+  | 'prepaye'
+  | 'accord'
+  | 'attente'
+  | 'code'
+  | 'code_refuse'
+  | 'code_bloque'
+  | 'confirmee'
+  // Séra R4 phase 6 — a package's door (pack R40, R44, R45): the articles
+  // before the first is shown, one article, the outcomes before her code.
+  | 'colis_articles'
+  | 'colis_article'
+  | 'colis_bilan';
 const TITRE_PORTE: Record<EtatPorte, string> = {
   preuve: 'remise.titre_preuve',
   arrivee: 'remise.titre_arrivee',
@@ -135,6 +149,10 @@ const TITRE_PORTE: Record<EtatPorte, string> = {
   code_refuse: 'remise.titre_code_refuse',
   code_bloque: 'remise.titre_code_bloque',
   confirmee: 'remise.titre_confirmee',
+  colis_articles: 'colis.titre_articles',
+  // « Article 2 sur 3 » is composed where it is drawn (no interpolation in t()).
+  colis_article: 'colis.article',
+  colis_bilan: 'colis.titre_bilan',
 };
 
 /** PORTE-CUSTODY part C — the conservative category the door inspection
@@ -642,6 +660,10 @@ export default function App() {
    *  passage. Nothing is sent; a relaunch shows them again. */
   const [porteLue, setPorteLue] = useState<string | null>(null);
   const [remiseOuverte, setRemiseOuverte] = useState<string | null>(null);
+  /** Pack R40 / R45 — a package's list and its outcomes are pages of this
+   *  screen: turning them sends nothing, keyed to the package and passage. */
+  const [colisVu, setColisVu] = useState<string | null>(null);
+  const [bilanVu, setBilanVu] = useState<string | null>(null);
   /** Pack R37 — Séra's last word on her code was « payment not confirmed »:
    *  the wait stays on screen while « Actualiser l'autorisation » asks again.
    *  Her code is kept in memory for that one resend, never stored. */
@@ -882,6 +904,8 @@ export default function App() {
    *  never shown at her door, counted in his bag, or waited on. */
   const articlesPortes = colis === null ? [] : colis.articles.filter((a) => a.etat !== 'non_enlevee');
   const articlesIndecis = articlesPortes.filter((a) => choixArticle(a) === null);
+  /** What still rides with him: not handed over to her, not back at its supplier. */
+  const avecLui = articlesPortes.filter((a) => a.etat !== 'livree' && a.etat !== 'retournee' && !livresLocal.includes(a.orderId));
   /**
    * Part of the package rides home — an article in the return bag or already
    * handed back, on logistics' own word for each article (`colis.articles[].etat`,
@@ -1207,6 +1231,8 @@ export default function App() {
     setVerifyBundleId(null);
     // COLIS-FOURNISSEUR-1 — the door of one package never leaks onto the next.
     setPorteColis({});
+    setColisVu(null);
+    setBilanVu(null);
     setRefusArticle(null);
     setRefusProbleme(false);
     setLivresLocal([]);
@@ -2060,6 +2086,9 @@ export default function App() {
    * to her again. Refused or handed over stays as is.
    */
   const oublierAccordsPorte = (): void => {
+    // A new visit at her door: the list and the outcomes are shown again.
+    setColisVu(null);
+    setBilanVu(null);
     if (liveAssignment?.paymentMode !== MODE_PORTE) return;
     if (colis === null) {
       setInspectionPhase((p) => (inspectionIsHeld(p) ? ACT_IDLE : p));
@@ -2489,12 +2518,48 @@ export default function App() {
    *
    * Called as `{PorteColisVue()}`, never as an element (the RepereVoix law).
    */
+  const nom = (a: ArticleColis): string =>
+    a.libelle ?? `${t('colis.article')} ${articlesPortes.findIndex((x) => x.orderId === a.orderId) + 1}`;
+  /** Pack R40/R44/R45 — each article's own outcome, from the session's word
+   *  or an act Séra answered; « Accord enregistré » is never « Remis ». */
+  const etiquette = (a: ArticleColis): string =>
+    t(
+      a.etat === 'livree' || livresLocal.includes(a.orderId)
+        ? 'colis.etat_remis'
+        : a.etat === 'retournee'
+          ? 'colis.etat_rendu'
+          : a.etat === 'en_retour' || retourLocal.includes(a.orderId)
+            ? 'colis.etat_en_retour'
+            : choixArticle(a) === 'garde'
+              ? 'colis.etat_accord'
+              : 'colis.etat_a_verifier',
+    );
+  /** One row per article he carries: its name, then its own outcome. */
+  const lignes = (): React.JSX.Element => (
+    <>
+      {articlesPortes.map((a) => (
+        <FasoFactCard key={a.orderId} title={nom(a)} lines={[etiquette(a)]} />
+      ))}
+    </>
+  );
   const PorteColisVue = (): React.JSX.Element | null => {
     if (colis === null) return null;
-    const total = articlesPortes.length;
+    if (etatPorte === 'colis_articles') {
+      /* Pack R40 « Articles du colis » — what the one package holds, before
+         the first article is shown to her. Turning the page sends nothing. */
+      const n = articlesIndecis.length;
+      return (
+        <>
+          <FasoBody>{t('colis.porte_aide')}</FasoBody>
+          {lignes()}
+          <FasoBody>{`${n} ${t(n === 1 ? 'colis.a_verifier_un' : 'colis.a_verifier_plusieurs')}`}</FasoBody>
+          <FasoPrimaryButton label={t('colis.verifier_premier')} onPress={() => setColisVu(cleColis)} />
+          {PorteSoucis(false)}
+        </>
+      );
+    }
     const courant = articlesIndecis[0];
     if (courant !== undefined) {
-      const rang = articlesPortes.findIndex((a) => a.orderId === courant.orderId) + 1;
       const noteLa = porteColis[courant.orderId];
       const travail = noteLa?.phase.kind === 'working';
       const issue =
@@ -2504,14 +2569,22 @@ export default function App() {
             : inspectionOutcome(noteLa.phase.answer)
           : null;
       const retourEnAttente = noteLa?.choix === 'refuse' && noteLa.etape === 'retour';
+      /* Pack R44 — the articles already decided, read only, each its own fact. */
+      const avant = articlesPortes.filter((a) => a.orderId !== courant.orderId && etiquette(a) !== t('colis.etat_a_verifier'));
+      const accordAvant = avant.some((a) => etiquette(a) === t('colis.etat_accord'));
       return (
         <>
-          <FasoPosterTitle>{t('colis.porte_titre')}</FasoPosterTitle>
+          <FasoFactCard
+            title={nom(courant)}
+            lines={[retourEnAttente ? t('colis.article_actuel') : `${t('colis.etat_a_verifier')} · ${t('colis.article_actuel')}`]}
+          />
           <FasoBody>{t('colis.porte_aide')}</FasoBody>
-          <FasoStatusChip tone="info" label={`${t('colis.article')} ${rang} ${t('colis.sur')} ${total}`} />
-          <FasoCard>
-            <ProofLine label={courant.libelle ?? `${t('colis.article')} ${rang}`} />
-          </FasoCard>
+          {avant.length > 0 ? (
+            <FasoNotice
+              tone="info"
+              lines={[...avant.map((a) => `${nom(a)} : ${etiquette(a)}`), ...(accordAvant ? [t('colis.accord_pas_remis')] : [])]}
+            />
+          ) : null}
           {retourEnAttente && scelleRetour !== null ? (
             /* Her refusal is recorded; only the re-seal is left to land. */
             <>
@@ -2566,10 +2639,11 @@ export default function App() {
             </>
           )}
           {issue !== null && issue.tone !== 'ok' ? (
-            <>
-              <FasoStatusChip tone={issue.tone === 'waiting' ? 'warn' : 'bad'} label={t(issue.title)} />
-              {issue.hint === undefined ? null : <FasoBody>{t(issue.hint)}</FasoBody>}
-            </>
+            <FasoNotice
+              tone={issue.tone === 'waiting' ? 'warn' : 'bad'}
+              live
+              lines={[t(issue.title), ...(issue.hint === undefined ? [] : [t(issue.hint)])]}
+            />
           ) : null}
           {noteLa === undefined ? null : ArriveeAReprendre(noteLa.phase)}
           {aucunChoixColis ? PorteSoucis(false) : null}
@@ -2577,22 +2651,60 @@ export default function App() {
       );
     }
     const refuses = colis.articles.filter((a) => choixArticle(a) === 'refuse').length;
-    return (
+    /* Part of the package may already be hers (the one code hands over each
+       paid article, an unpaid one waits): its row says « Remis », and the
+       wait never says no hand-over happened. */
+    const dejaRemis = articlesPortes.some((a) => a.etat === 'livree' || livresLocal.includes(a.orderId));
+    const reste = (
       <>
-        <FasoPosterTitle>{t('delivery.code_title')}</FasoPosterTitle>
         <FasoBody>{`${aRemettreIds.length} ${t(aRemettreIds.length === 1 ? 'colis.a_remettre_un' : 'colis.a_remettre_plusieurs')}`}</FasoBody>
         {refuses > 0 ? <FasoBody>{t('colis.refuses_retour')}</FasoBody> : null}
+      </>
+    );
+    if (etatPorte === 'colis_bilan') {
+      /* Pack R45 « Bilan des articles » — every article's own outcome, then
+         what is left: her code for what she kept. Nothing is sent here. */
+      return (
+        <>
+          {lignes()}
+          {reste}
+          <FasoPrimaryButton label={t('colis.continuer')} onPress={() => setBilanVu(cleColis)} />
+          {/* What she kept and cannot pay for keeps its way out here too. */}
+          {PorteSoucis(false)}
+        </>
+      );
+    }
+    return (
+      <>
+        {dejaRemis ? lignes() : null}
+        {reste}
+        {etatPorte === 'attente' ? (
+          /* Pack R37 on a package: Séra has not cleared the door payment of
+             what she kept; her code is typed again once she has paid. */
+          <>
+            <FasoNotice tone="warn" live lines={[t('remise.verifie_autorisation')]} />
+            {dejaRemis ? (
+              <FasoBody>{t('remise.capture_pas_preuve')}</FasoBody>
+            ) : (
+              <FasoFactCard title={t('remise.aucune_confirmee')} lines={[t('remise.capture_pas_preuve')]} />
+            )}
+            <FasoBody>{t('colis.paie_puis_code')}</FasoBody>
+          </>
+        ) : null}
         <FasoActCode
+          champ
+          note={t('remise.soumise')}
           strings={{
-            title: t('delivery.code_overline'),
-            hint: t('delivery.code_hint'),
-            placeholder: t('delivery.code_placeholder'),
-            action: t('delivery.code_send'),
+            title: t('remise.code_label'),
+            hint: t('remise.code_aide'),
+            placeholder: t('remise.code_placeholder'),
+            action: t('remise.valider_code'),
             working: t('acts.sending'),
           }}
           working={dropPhase.kind === 'working'}
           outcome={
-            dropPhase.kind === 'answered'
+            // On the wait, its notice says Séra's refusal; no network or no answer still shows.
+            dropPhase.kind === 'answered' && !(etatPorte === 'attente' && dropPhase.answer.kind === 'refused')
               ? (() => {
                   const o = dropOutcome(dropPhase.answer);
                   return { title: t(o.title), hint: o.hint === undefined ? undefined : t(o.hint), tone: o.tone };
@@ -3463,6 +3575,19 @@ export default function App() {
         : dropPhase.kind === 'answered' && dropPhase.answer.kind === 'refused' && dropPhase.answer.reason === 'drop_code_locked'
           ? 'code_bloque'
           : 'code';
+  const cleColis = colis === null ? null : `${colis.packageId}|${passageCourant}`;
+  /** The package's door, as the course screen draws it: the list before
+   *  anything is shown to her, one article, then the outcomes and her code. */
+  const etatColis: EtatPorte | null =
+    colis === null || !colisPorteDue || !colisEchelleAuRepos
+      ? null
+      : articlesIndecis.length > 0
+        ? aucunChoixColis && colisVu !== cleColis
+          ? 'colis_articles'
+          : 'colis_article'
+        : bilanVu !== cleColis
+          ? 'colis_bilan'
+          : etatCode;
   const etatPorte: EtatPorte | null =
     ecranService !== null || liveAssignment === null
       ? null
@@ -3474,8 +3599,10 @@ export default function App() {
             ? brasAvantPreuve
               ? null
               : 'preuve'
-            : colis !== null || !porteOuverte || raisonOuverte
-              ? null
+            : colis !== null
+              ? etatColis
+              : !porteOuverte || raisonOuverte
+                ? null
               : porteVierge && porteLue !== cleIntro
                 ? 'arrivee'
                 : liveAssignment.paymentMode === MODE_PORTE
@@ -3485,8 +3612,11 @@ export default function App() {
                   : liveAssignment.paymentMode === 'FULL_PREPAY' && porteVierge && remiseOuverte !== cleIntro
                     ? 'prepaye'
                     : etatCode;
-  /** The holder card leads every road and door screen until her hand-over. */
-  const gardeEnTete = cadreRoute || (etatPorte !== null && etatPorte !== 'confirmee');
+  /** Pack R45 after her code: some articles are hers, some still ride home
+   *  with him. The holder card leads every road and door screen until her
+   *  hand-over, and stays on that page. */
+  const bilanApresRemise = etatPorte === 'confirmee' && colis !== null && enRetourIds.length > 0;
+  const gardeEnTete = cadreRoute || (etatPorte !== null && etatPorte !== 'confirmee') || bilanApresRemise;
   /** The four stages, from confirmed acts only; the road home and the
    *  ladder's screens get no strip. */
   const etapeStrip: EtapeCourse | null =
@@ -3520,9 +3650,11 @@ export default function App() {
               ? TITRE_ROUTE[etatRoute]
               : pretAPartir
                 ? 'route.pret_titre'
-                : etatPorte !== null
-                  ? TITRE_PORTE[etatPorte]
-                  : 'signin.greeting';
+                : bilanApresRemise
+                  ? 'colis.titre_bilan'
+                  : etatPorte !== null
+                    ? TITRE_PORTE[etatPorte]
+                    : 'signin.greeting';
   /** The custody read in the rider's words (pack R12/R60/R61): a package the
    *  ledger places with him, none, or a read Séra could not make — never
    *  « aucun colis » for a read that failed. */
@@ -3623,7 +3755,7 @@ export default function App() {
         * that section »). Expo SDK 54 draws Android edge-to-edge, and an
         * edge-to-edge window does NOT resize for the IME — so the scroll
         * surface kept its full height and the keyboard simply sat on top of the
-        * code card and its « Confirmer la remise ». This view gives the
+        * code card and its « Valider le code ». This view gives the
         * keyboard its own space back; the focus handler below scrolls the field
         * into what is left.
         */}
@@ -3772,7 +3904,11 @@ export default function App() {
              */
             <FpIn style={styles.stackGap}>
               {etapeStrip !== null ? <FasoStageStrip current={etapeStrip} /> : null}
-              <FasoScreenTitle>{t(titreEcran)}</FasoScreenTitle>
+              <FasoScreenTitle>
+                {etatPorte === 'colis_article' && articlesIndecis[0] !== undefined
+                  ? `${t('colis.article')} ${articlesPortes.findIndex((a) => a.orderId === articlesIndecis[0]?.orderId) + 1} ${t('colis.sur')} ${articlesPortes.length}`
+                  : t(titreEcran)}
+              </FasoScreenTitle>
               {/**
                 * ═══ COURSIER-EN-SERVICE (founder report 2026-08-08) ═══
                 *
@@ -4255,9 +4391,12 @@ export default function App() {
                     <FasoFactCard
                       title={t('ramassage.garde_vous')}
                       lines={[
-                        ...(colis !== null
-                          ? [`${t('colis.un_colis')} ${articlesPortes.length} ${t(articlesPortes.length === 1 ? 'colis.article_un' : 'colis.articles')}`]
-                          : []),
+                        ...(colis === null
+                          ? []
+                          : avecLui.length < articlesPortes.length
+                            ? // Part of the package is hers: only what still rides with him.
+                              [`${avecLui.length} ${t(avecLui.length === 1 ? 'colis.encore_avec_vous_un' : 'colis.encore_avec_vous_plusieurs')}`]
+                            : [`${t('colis.un_colis')} ${articlesPortes.length} ${t(articlesPortes.length === 1 ? 'colis.article_un' : 'colis.articles')}`]),
                         ...(cadreRoute ? [t(parti ? 'route.depart_confirme' : 'ramassage.prise_confirmee')] : []),
                       ]}
                     />
@@ -4378,18 +4517,20 @@ export default function App() {
                        * Séra's recorded answer says it; no scrim, no payout.
                        */
                       <>
-                        <FasoNotice tone="ok" live lines={[t('delivery.done'), t('remise.sera_confirme')]} />
                         {/* COLIS-FOURNISSEUR-1 — a split package is not over at
                             the buyer's door: what she kept is remis, what she
-                            refused still rides home. The way out says so. */}
-                        {colis !== null && enRetourIds.length > 0 ? (
+                            refused still rides home. Pack R45 says each
+                            article's own outcome, then the way on. */}
+                        {bilanApresRemise ? (
                           <>
-                            <FasoBody>{t('colis.livre_suite')}</FasoBody>
+                            <FasoNotice tone="ok" live lines={[t('remise.sera_confirme'), t('colis.livre_suite')]} />
+                            {lignes()}
                             <FasoBody>{t('colis.vers_retour_note')}</FasoBody>
-                            <FasoPrimaryButton label={t('colis.vers_retour')} onPress={() => setDropPhase(ACT_IDLE)} />
+                            <FasoPrimaryButton label={t('colis.continuer')} onPress={() => setDropPhase(ACT_IDLE)} />
                           </>
                         ) : (
                           <>
+                            <FasoNotice tone="ok" live lines={[t('delivery.done'), t('remise.sera_confirme')]} />
                             <FasoBody>{t('delivery.done_next')}</FasoBody>
                             <FasoBody>{t('delivered.retour_service')}</FasoBody>
                             {/* The read comes first: once it lands the course
@@ -5026,7 +5167,7 @@ export default function App() {
                               onSubmit={sendDrop}
                               // The keyboard rises the moment this is tapped;
                               // the card is the end of the scroll, so this puts
-                              // the field and « Confirmer la remise » back in
+                              // the field and « Valider le code » back in
                               // the space the keyboard left.
                               onFocus={() => scrollRef.current?.scrollToEnd({ animated: true })}
                             />

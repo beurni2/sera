@@ -293,6 +293,7 @@ describe('SAC-RETOUR-1 — the rider’s return screen when the bag grows after 
 
     // She refuses both, one after the other, each re-sealed for home on its own ledger.
     for (const o of [A, B]) {
+      if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
       await s.press('La cliente le refuse');
       await s.press('L’article a un problème');
       await s.press('Oui, intact');

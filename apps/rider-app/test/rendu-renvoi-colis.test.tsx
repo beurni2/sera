@@ -358,6 +358,7 @@ describe('« Renvoyer au vendeur » reaches the article still with the rider', (
     state.etapes = 'livraison';
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
+    if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
     expect(s.shows('Article 1 sur 2'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     // The buyer is absent: the one window opens on both articles, then passes.
@@ -373,6 +374,9 @@ describe('« Renvoyer au vendeur » reaches the article still with the rider', (
     // She is back: the pagne has a real problem — into the return bag at once.
     await s.press('La cliente est là');
     expect(s.shows('Le pagne wax'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    // Pack R40: a new visit at her door, nothing decided on it yet — the list again.
+    expect(s.shows('Articles du colis'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Vérifier le premier article');
     await s.press('La cliente le refuse');
     await s.press('L’article a un problème');
     await s.press('Oui, intact');
