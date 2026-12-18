@@ -143,7 +143,7 @@ const ecran = (s: Screen): string => JSON.stringify(s.texts());
 /** From the road to « Livré », for the one article he carries. */
 async function jusquALaRemise(s: Screen): Promise<void> {
   expect(s.shows(MOT_I), `at the stall until he sets off: ${ecran(s)}`).toBe(true);
-  await s.press('En route');
+  await s.press('Confirmer le départ');
   for (let i = 0; i < 2; i += 1) await s.settle();
   expect(s.shows(MOT_I), `gone once he is on the road: ${ecran(s)}`).toBe(false);
   await s.press('Je suis arrivé');
@@ -172,7 +172,7 @@ describe('one article of the bag cancelled at the stall', () => {
     for (let i = 2; i >= 0; i -= 1) await s.press('Oui', i);
     await s.press('Envoyer la vérification');
     for (let i = 0; i < 4; i += 1) await s.settle();
-    expect(s.canPress('En route'), ecran(s)).toBe(true);
+    expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
     await jusquALaRemise(s);
 
     expect(actesPour(w, B), 'nothing is ever sent for the cancelled article').toEqual([]);
@@ -202,7 +202,7 @@ describe('one article of the bag cancelled at the stall', () => {
       w.calls.slice(avantLecture).filter((c) => c.path === '/rider/custody/begin').map(ordreDe),
       'after the read the seal fires once more, for exactly what he carries',
     ).toEqual([A]);
-    expect(s.canPress('En route'), `a way on with the rest of the bag: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Confirmer le départ'), `a way on with the rest of the bag: ${ecran(s)}`).toBe(true);
     expect(s.shows(MOT_I), `still at the stall, the line says to leave it: ${ecran(s)}`).toBe(true);
 
     const scellesA = w.calls.filter((c) => c.path === '/rider/custody/begin' && ordreDe(c) === A);
@@ -236,7 +236,7 @@ describe('one article of the bag cancelled at the stall', () => {
     for (let i = 2; i >= 0; i -= 1) await s.press('Oui', i);
     await s.press('Envoyer la vérification');
     for (let i = 0; i < 4; i += 1) await s.settle();
-    expect(s.canPress('En route'), ecran(s)).toBe(true);
+    expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
     await jusquALaRemise(s);
     expect(actesPour(w, B), 'nothing is ever sent for the cancelled article').toEqual([]);
     s.unmount();

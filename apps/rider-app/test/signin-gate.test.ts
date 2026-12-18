@@ -345,7 +345,9 @@ describe('⚠ an unfinished checklist can never reach the pickup code (A4 + A8)'
     // field is gone, so the gate now lives on the primary button itself —
     // still ANSWERED, still never the photo.
     expect(app).toMatch(/const allAnswered = POLICY_CHECK_IDS\.every\(\(id\) => checks\[id\] !== undefined\)/);
-    expect(app).toMatch(/disabled=\{!allAnswered \|\| verifyPhase\.kind === 'working' \|\| capturing\}/);
+    // Séra R4 phase 4: a check in flight is its own screen (R24), so the
+    // button no longer needs to read the flight.
+    expect(app).toMatch(/disabled=\{!allAnswered \|\| capturing\}/);
   });
 
   it('and the screen says what is missing rather than a dead button', () => {
@@ -514,9 +516,11 @@ describe('⚠ the ports are CALLED, not merely present (blockers A1 + A2, round 
     // `taken` must read the ref the bucket returned — never « the camera
     // opened », which would re-admit the fabricated-ref bug (A7). On the
     // verify card (inline since VRAI-ROUTE) the same truth drives the
-    // take/retake label and the « Photo enregistrée. » line.
+    // take/retake label and the « Photo envoyée. » line.
     expect(app).toMatch(/label=\{t\(verifyBundleId !== null \? 'photo\.retake' : 'photo\.take'\)\}/);
-    expect(app).toMatch(/\{verifyBundleId !== null \? <FasoBody>\{t\('photo\.taken'\)\}<\/FasoBody> : null\}/);
+    // Séra R4 phase 4 (R22/R23): before the picture, what it is for; after,
+    // where it stands — both read the bucket's ref.
+    expect(app).toMatch(/\{verifyBundleId === null \? \([\s\S]{0,400}?\) : \(\s*<FasoBody>\{t\('verify\.photo_envoyee'\)\}<\/FasoBody>/);
     /**
      * The founder's ruling, twice given (2026-08-09, restated 2026-08-10):
      * « photo capture is optional and only required when one the 3 answers is
@@ -526,7 +530,7 @@ describe('⚠ the ports are CALLED, not merely present (blockers A1 + A2, round 
      */
     expect(kit).toMatch(/const photoReady = photo === undefined \|\| photo\.optional === true \|\| photo\.taken/);
     expect(app, 'the verify send never waits on the photo').toMatch(
-      /disabled=\{!allAnswered \|\| verifyPhase\.kind === 'working' \|\| capturing\}/,
+      /disabled=\{!allAnswered \|\| capturing\}/,
     );
     /**
      * ⚠ AND THE DOOR SENDS AN EMPTY LIST — never a fabricated artifact to fill

@@ -115,7 +115,7 @@ describe('⚠ ÉCRAN BLANC — the accept tap, driven', () => {
      * in a source scan could ever have seen it.
      */
     expect(s.texts().length, 'the tree unmounted — this is the white screen').toBeGreaterThan(0);
-    expect(s.shows('Vérifier le colis')).toBe(true);
+    expect(s.shows('Code de ramassage')).toBe(true);
   });
 });
 
@@ -126,8 +126,28 @@ describe('⚠ ROUTE-DIRECTE — the seal fires itself, and the road opens', () =
     await s.press('Accepter la course');
     await s.press('Continuer le ramassage');
 
+    /**
+     * ⚠ THE FOUNDER'S ACTUAL SEQUENCE, INCLUDING THE WAIT. At the stall BEFORE
+     * the supplier has confirmed, the session carries no pickup code: the
+     * check is not there to send (pack R18), and a read he asks for that
+     * still has no confirmation says the wait (R19). That honest waiting
+     * state is half the ruling and is asserted here.
+     */
+    expect(s.shows('Code de ramassage'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.canPress('Envoyer la vérification'), 'no check before the supplier confirms').toBe(false);
+    await s.press('Actualiser');
+    expect(s.shows('Ramassage en attente'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows("Le fournisseur n'a pas encore confirmé.")).toBe(true);
+    expect(s.canPress('Confirmer le départ'), 'the road must NOT open before the supplier confirms').toBe(false);
+
+    // The supplier confirms at his console; the 20 s poll carries the codes.
+    state.ramassageConfirmeAt = '2026-08-10T10:00:00.000Z';
+    state.codeVerification = PICKUP;
+    state.codeScelle = SEAL;
+    await s.poll();
+
     // The three checks — all conforming, so by the founder's ruling NO camera.
-    for (const q of ["C'est bien ce produit", 'La quantité est complète', "L'emballage est intact"]) {
+    for (const q of ['Le bon produit ?', 'La bonne quantité ?', "L'emballage est intact ?"]) {
       expect(s.shows(q), `the checklist must ask « ${q} » — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     }
     expect(s.shows('Prendre la photo'), 'no camera when nothing is wrong').toBe(false);
@@ -135,22 +155,6 @@ describe('⚠ ROUTE-DIRECTE — the seal fires itself, and the road opens', () =
     await s.press('Oui', 2);
     await s.press('Oui', 1);
     await s.press('Oui', 0);
-
-    /**
-     * ⚠ THE FOUNDER'S ACTUAL SEQUENCE, INCLUDING THE WAIT. The rider taps
-     * « Envoyer » at the stall BEFORE the supplier has confirmed — the port
-     * refuses locally, by name, because the session carries no pickup code
-     * yet. That honest waiting state is half the ruling and is asserted here.
-     */
-    await s.press('Envoyer la vérification');
-    expect(s.shows("Séra attend encore l'accord du fournisseur.")).toBe(true);
-    expect(s.canPress('En route'), 'the road must NOT open before the supplier confirms').toBe(false);
-
-    // The supplier confirms at his console; the 20 s poll carries the codes.
-    state.ramassageConfirmeAt = '2026-08-10T10:00:00.000Z';
-    state.codeVerification = PICKUP;
-    state.codeScelle = SEAL;
-    await s.poll();
     await s.press('Envoyer la vérification');
 
     /**
@@ -159,7 +163,7 @@ describe('⚠ ROUTE-DIRECTE — the seal fires itself, and the road opens', () =
      * prendre la route ». No seal number, no seal photo, in between.
      */
     expect(s.shows('Numéro du scellé'), 'the seal screen must be gone').toBe(false);
-    expect(s.canPress('En route'), `« En route » unreachable. On screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.canPress('Confirmer le départ'), `« En route » unreachable. On screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     // …and the seal really was registered, with no photo and no tap.
     const seal = w.calls.find((c) => c.path === '/rider/custody/begin');
@@ -226,7 +230,7 @@ describe('⚠ ROUTE-DIRECTE — the seal fires itself, and the road opens', () =
     await s.press('Réessayer');
 
     expect(w.calls.filter((c) => c.path === '/rider/custody/begin')).toHaveLength(2);
-    expect(s.canPress('En route'), 'the retry must actually open the road').toBe(true);
+    expect(s.canPress('Confirmer le départ'), 'the retry must actually open the road').toBe(true);
   });
 });
 
@@ -278,7 +282,7 @@ describe('the buyer\'s code locks after five wrong tries — the door, driven', 
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
@@ -326,7 +330,7 @@ describe('⚠ PORTE-SANS-PHOTO — arrival goes straight to the buyer’s code',
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     return { s, w };
   }
@@ -455,7 +459,7 @@ describe('⚠ PORTE-SANS-PHOTO — arrival goes straight to the buyer’s code',
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
 
     // The door's evidence went by itself under the old code and was refused.
@@ -516,7 +520,7 @@ describe('⚠ REPÈRE-ROUTE — the repère is written once and can be heard all
 
     expect(s.tree.root.findAllByType(LandmarkCard), 'the departure screen').toHaveLength(1);
 
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     expect(s.shows('En route vers la cliente'), 'this is the founder’s screen').toBe(true);
     expect(
       s.tree.root.findAllByType(LandmarkCard),
@@ -577,7 +581,7 @@ describe('⚠ REPÈRE-ROUTE — the repère is written once and can be heard all
     const s = await surLaRoute(state);
 
     expect(s.canPress('Écouter le repère'), 'once the package is sealed').toBe(true);
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     expect(s.canPress('Écouter le repère'), 'on the road — the founder’s screen').toBe(true);
     await s.press('Je suis arrivé');
     expect(s.shows('Le code de la cliente'), 'the door was reached').toBe(true);
@@ -617,7 +621,7 @@ describe('⚠ CLAVIER-CODE — the buyer’s code field is inside the keyboard-a
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     expect(s.shows('Le code de la cliente')).toBe(true);
 

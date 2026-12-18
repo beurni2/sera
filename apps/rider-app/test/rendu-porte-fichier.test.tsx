@@ -153,20 +153,20 @@ describe('the pickup check locks after five wrong checks — the stall, driven',
     await s.press('Envoyer la vérification');
     expect(s.texts().length, 'the tree unmounted on the lock').toBeGreaterThan(0);
     expect(s.shows('La vérification est bloquée.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows('Cinq essais ont été refusés. Ne prenez pas le colis et appelez Séra. Quand Séra débloque, appuyez encore sur « Envoyer la vérification ».')).toBe(true);
+    expect(s.shows('Cinq essais ont été refusés. Ne prenez pas le colis et appelez Séra. Quand Séra débloque, réessayez.')).toBe(true);
     expect(s.shows('Séra a refusé.'), 'the lock is not told as a bare refusal').toBe(false);
-    expect(s.canPress('Envoyer la vérification'), 'the send stays reachable').toBe(true);
-    expect(s.shows('En route')).toBe(false);
+    expect(s.canPress('Réessayer'), 'the send stays reachable').toBe(true);
+    expect(s.canPress('Confirmer le départ')).toBe(false);
 
     // Still locked: the same sentence, the same control.
-    await s.press('Envoyer la vérification');
+    await s.press('Réessayer');
     expect(s.shows('La vérification est bloquée.')).toBe(true);
-    expect(s.canPress('Envoyer la vérification')).toBe(true);
+    expect(s.canPress('Réessayer')).toBe(true);
 
     lock.rearm(PICKUP);
     lock.founderUnlocks();
-    await s.press('Envoyer la vérification');
-    expect(s.canPress('En route'), `the unlock must open the road — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Réessayer');
+    expect(s.canPress('Confirmer le départ'), `the unlock must open the road — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     // The press after the lock was a FRESH command: the held id would have
     // replayed the committed lock for ever.
@@ -297,7 +297,7 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     await s.press('La cliente refuse le colis');
     await s.press('Non, abîmé');
@@ -363,7 +363,7 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     await s.press('La cliente refuse le colis');
     await s.press('Non, abîmé');
@@ -426,7 +426,7 @@ describe('the rider door\'s ceiling — the buyer\'s door, driven', () => {
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 

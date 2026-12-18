@@ -79,7 +79,7 @@ describe('the pickup code leaves the phone only after the supplier confirmed', (
     const sent = w.calls.filter((c) => c.path === '/rider/verification');
     expect(sent, ecran(s)).toHaveLength(1);
     expect(sent[0]?.body?.['presentedPickupCode']).toBe(PICKUP);
-    expect(s.canPress('En route'), ecran(s)).toBe(true);
+    expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
     s.unmount();
   });
 });

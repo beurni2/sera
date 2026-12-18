@@ -99,7 +99,8 @@ async function onCourse(routes: readonly Route[], around?: (inner: typeof fetch)
   await s.press('Accepter la course');
   // R16 first: the way to the stall, then the pickup on his tap.
   await s.press('Continuer le ramassage');
-  expect(s.shows('Vérifier le colis'), JSON.stringify(s.texts())).toBe(true);
+  // R18: the stall, the supplier not yet confirmed.
+  expect(s.shows('Code de ramassage'), JSON.stringify(s.texts())).toBe(true);
   return { s, w };
 }
 
@@ -127,10 +128,10 @@ describe('⚠ an SOS the phone could not save is still sent', () => {
     expect(sosCalls(w), 'closing the sheet sent nothing').toHaveLength(1);
 
     // …and the course is still his: its next control is there and answers.
-    expect(s.canPress('Oui')).toBe(true);
-    await s.press('Oui', 2);
+    expect(s.canPress('Retour à la course')).toBe(true);
+    await s.press('Retour à la course');
     expect(s.texts().length, 'the tree survived').toBeGreaterThan(0);
-    expect(s.shows('Vérifier le colis')).toBe(true);
+    expect(s.shows('Aller au ramassage')).toBe(true);
 
     // A second alert can be raised — the disk has room again, so this one is
     // saved, and it is a SECOND incident, not the first one repeated.

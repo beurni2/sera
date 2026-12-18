@@ -14,7 +14,7 @@ import { armerAppareil, lancementsAppareil } from './doubles/expo-image-picker';
  * carry a GPS position (Exif, XMP), IPTC, an ICC profile, comments and bytes
  * after the image — the manipulator double is armed to save it that way. On
  * the real screen and the app's real ports:
- *  · the photo still goes, « Photo enregistrée. » shows, and what the media
+ *  · the photo still goes, « Photo envoyée. » shows, and what the media
  *    service received is the picture alone, byte for byte;
  *  · the verification send is reached and carries the photo's ref;
  *  · a save that cannot be read to its end is never sent: the screen says the
@@ -184,7 +184,7 @@ describe('RENDU-RÉEL — the proof photo leaves the stall without camera metada
     const { s, w, m } = await aLEcart();
     ecran = s;
     await s.press('Prendre la photo');
-    await jusqua(s, () => s.shows('Photo enregistrée.'), '« Photo enregistrée. »');
+    await jusqua(s, () => s.shows('Photo envoyée.'), '« Photo envoyée. »');
 
     expect(m.bodies, 'one upload').toHaveLength(1);
     nette(m.bodies[0]!, imagesManipulateur()[0]!);
@@ -207,13 +207,13 @@ describe('RENDU-RÉEL — the proof photo leaves the stall without camera metada
     await jusqua(s, () => s.shows("La photo n'est pas partie. Réessayez."), 'the failure sentence');
 
     expect(m.bodies, 'nothing reached the media service').toEqual([]);
-    expect(s.shows('Photo enregistrée.')).toBe(false);
+    expect(s.shows('Photo envoyée.')).toBe(false);
     expect(s.shows('Un instant…'), 'the wait is over').toBe(false);
     expect(s.canPress('Prendre la photo'), 'the camera is offered again').toBe(true);
 
     armerManipulateur({ source: { width: 1024, height: 768 }, conteneur: 'telephone' });
     await s.press('Prendre la photo');
-    await jusqua(s, () => s.shows('Photo enregistrée.'), '« Photo enregistrée. » on the second shot');
+    await jusqua(s, () => s.shows('Photo envoyée.'), '« Photo envoyée. » on the second shot');
     expect(lancementsAppareil(), 'two shots, two cameras').toHaveLength(2);
     expect(m.bodies, 'one upload, the second shot').toHaveLength(1);
     nette(m.bodies[0]!, imagesManipulateur()[0]!);

@@ -74,7 +74,7 @@ describe('the two locks are told by name, as a wait the founder ends', () => {
   it('the four sentences are in the catalog, neutral, with their exact words', () => {
     const lines: Record<string, string> = {
       'verify.bloque': 'La vérification est bloquée.',
-      'verify.bloque_hint': 'Cinq essais ont été refusés. Ne prenez pas le colis et appelez Séra. Quand Séra débloque, appuyez encore sur « Envoyer la vérification ».',
+      'verify.bloque_hint': 'Cinq essais ont été refusés. Ne prenez pas le colis et appelez Séra. Quand Séra débloque, réessayez.',
       'retour.bloque': 'La remise est bloquée.',
       'retour.bloque_hint': 'Cinq essais ont été refusés. Gardez le colis et appelez Séra. Quand Séra débloque, échangez encore les deux codes.',
     };
