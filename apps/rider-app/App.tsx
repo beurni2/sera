@@ -84,6 +84,34 @@ const SANS_PHOTO = 'sans-photo';
  *  only keys the attempt so a code arriving later is a NEW attempt. */
 const SANS_CODE = 'sans-code';
 
+/** Séra R4 phase 4 — the stall's screens (pack R18–R29), one at a time:
+ *  the pickup code, the wait for the supplier, the check and the supplier's
+ *  photos, the check on its way, not recorded, or refused, then the seal
+ *  Séra registers by itself, missing, or not confirmed. */
+type EtatRamassage =
+  | 'code'
+  | 'attente'
+  | 'verif'
+  | 'photos'
+  | 'envoi'
+  | 'non_enregistree'
+  | 'refuse'
+  | 'scelle'
+  | 'scelle_absent'
+  | 'scelle_non_confirme';
+const TITRE_RAMASSAGE: Record<EtatRamassage, string> = {
+  code: 'ramassage.titre',
+  attente: 'ramassage.titre_attente',
+  verif: 'verify.title',
+  photos: 'verify.photos_titre',
+  envoi: 'verify.titre_envoi',
+  non_enregistree: 'verify.titre_non_enregistree',
+  refuse: 'verify.titre_refus',
+  scelle: 'seal.auto_titre',
+  scelle_absent: 'seal.titre_absent',
+  scelle_non_confirme: 'seal.titre_non_confirme',
+};
+
 /** PORTE-CUSTODY part C — the conservative category the door inspection
  *  sends while no category rides the task (founder ruling 2026-08-14,
  *  decision (b): category-less products inspect under the conservative
@@ -1255,6 +1283,17 @@ export default function App() {
    *  then an accepted course whose pickup has not begun shows the way there.
    *  The screen's choice only: no act, no arrival recorded. */
   const [ramassageOuvert, setRamassageOuvert] = useState<string | null>(null);
+  /** R19 — the stall read again on his tap while the supplier had not yet
+   *  confirmed: the code gives way to the wait. Kept per course. */
+  const [attenteRelue, setAttenteRelue] = useState<string | null>(null);
+  /** R21 — the supplier's photos opened over the check (per course); the
+   *  answers stay where he left them. */
+  const [photosOuvertes, setPhotosOuvertes] = useState<string | null>(null);
+  /** R25/R26 « Retour à la course » — the check shown again over THIS answer;
+   *  the next answer brings its own screen back. */
+  const [revoirVerif, setRevoirVerif] = useState<ActPhase | null>(null);
+  /** R26 — « Retour au service » read the session and the course was still there. */
+  const [refusRelu, setRefusRelu] = useState<string | null>(null);
   const finDeServiceAutorisee = liveSession?.manifest.finDeServiceAutorisee === true;
   // After the reset above, so a course that arrives already confirmed keeps its flag.
   const retourConfirmeAt = liveAssignment?.retourConfirmeAt ?? null;
@@ -3262,6 +3301,55 @@ export default function App() {
     liveAssignment.ramassageConfirmeAt === null &&
     liveAssignment.passage === 1 &&
     colisGardes === 0;
+  /** Phase 4 (pack R18–R29) — the stall: accepted, past the way there, and
+   *  the parcel not yet placed with him by Séra's word. Which screen comes
+   *  from Séra's read and the acts' own answers, never from a tap alone. */
+  const etatRamassage: EtatRamassage | null =
+    ecranService !== null || liveAssignment === null || liveAssignment.status !== 'acknowledged' || allerAuRamassage || packageIsHeld(sealPhase, remembered)
+      ? null
+      : sealScreenIsDue(verifyPhase, remembered)
+        ? liveAssignment.codeScelle === null
+          ? 'scelle_absent'
+          : sealPhase.kind === 'answered'
+            ? 'scelle_non_confirme'
+            : 'scelle'
+        : verifyPhase.kind === 'working'
+          ? 'envoi'
+          : verifyPhase.kind === 'answered' && revoirVerif !== verifyPhase
+            ? verifyPhase.answer.kind === 'recorded'
+              ? 'refuse'
+              : 'non_enregistree'
+            : liveAssignment.ramassageConfirmeAt === null || liveAssignment.codeVerification === null
+              ? liveAssignment.codeRamassage !== null && liveAssignment.ramassageConfirmeAt === null && attenteRelue !== liveAssignment.assignmentId
+                ? 'code'
+                : 'attente'
+              : photosOuvertes === liveAssignment.assignmentId
+                ? 'photos'
+                : 'verif';
+  /** The stall's screens draw no voice row: the note stops when he steps
+   *  onto them, as it does whenever the control that governs it leaves the
+   *  screen. */
+  const auStand = etatRamassage !== null;
+  /** Séra's answer to the check is unknown (it may have recorded it): the
+   *  answers and the photo stay as sent, so the next send is the SAME act
+   *  under the same command id and custody replays what it recorded —
+   *  never a new check over one that may have landed. */
+  const reponsesFigees = verifyPhase.kind === 'answered' && verifyPhase.answer.kind === 'unreachable';
+  useEffect(() => {
+    if (auStand) repereAudio?.stop();
+  }, [auStand, repereAudio]);
+  /** R30 « Prêt à partir » — Séra placed the parcel with him on the first
+   *  passage; the departure is his next act. A later passage or the road home
+   *  keeps its own words. */
+  const pretAPartir =
+    ecranService === null &&
+    liveAssignment !== null &&
+    liveAssignment.status === 'acknowledged' &&
+    liveAssignment.passage === 1 &&
+    liveSession?.manifest.currentStop?.kind !== 'retour' &&
+    !allerAuRamassage &&
+    packageIsHeld(sealPhase, remembered) &&
+    !roadDeparted(departPhase, remembered);
   const titreEcran = coursePerdue
     ? 'course.titre_indispo'
     : ecranService !== null
@@ -3270,7 +3358,11 @@ export default function App() {
         ? (accordEnvoi ? 'course.titre_acceptation' : 'assignment.title')
         : allerAuRamassage
           ? 'course.titre_ramassage'
-          : 'signin.greeting';
+          : etatRamassage !== null
+            ? TITRE_RAMASSAGE[etatRamassage]
+            : pretAPartir
+              ? 'route.pret_titre'
+              : 'signin.greeting';
   /** The custody read in the rider's words (pack R12/R60/R61): a package the
    *  ledger places with him, none, or a read Séra could not make — never
    *  « aucun colis » for a read that failed. */
@@ -3519,7 +3611,7 @@ export default function App() {
              * instead of offering a button that would record nothing.
              */
             <FpIn style={styles.stackGap}>
-              {allerAuRamassage ? <FasoStageStrip current="ramassage" /> : null}
+              {allerAuRamassage || etatRamassage !== null || pretAPartir ? <FasoStageStrip current="ramassage" /> : null}
               <FasoScreenTitle>{t(titreEcran)}</FasoScreenTitle>
               {/**
                 * ═══ COURSIER-EN-SERVICE (founder report 2026-08-08) ═══
@@ -3752,6 +3844,237 @@ export default function App() {
                     />
                   )}
                 </>
+              ) : etatRamassage !== null && liveAssignment !== null ? (
+                /* Phase 4 (pack R18–R29) — the stall, one screen at a time.
+                   The supplier keeps the parcel on every one of them: Séra's
+                   word alone places it with him (then « Prêt à partir »). */
+                <>
+                  <FasoFactCard
+                    title={t('ramassage.garde_fournisseur')}
+                    lines={[
+                      ...(colis !== null
+                        ? [`${t('colis.un_colis')} ${articlesPortes.length} ${t(articlesPortes.length === 1 ? 'colis.article_un' : 'colis.articles')}`]
+                        : []),
+                      t('ramassage.reste_fournisseur'),
+                      // R29: the last holder Séra confirmed, not a new check.
+                      ...(etatRamassage === 'scelle_non_confirme' ? [t('seal.dernier_confirme')] : []),
+                    ]}
+                  />
+                  {/* An article of the bag cancelled at the stall stays with
+                      its supplier: said at the stall, never at her door. */}
+                  {colis !== null && colis.articles.some((a) => a.etat === 'non_enlevee') ? (
+                    <FasoCard>
+                      <FasoBody>{t('colis.annule_laisser')}</FasoBody>
+                    </FasoCard>
+                  ) : null}
+                  {etatRamassage === 'code' || etatRamassage === 'attente' ? (
+                    /* R18 « Code de ramassage »: the code he says at the stall
+                       (logistics', shown to its own rider only; never the
+                       machine-carried check code). The supplier confirms in
+                       her own console; he cannot. R19 once a read he asked
+                       for still had no confirmation, or the check code has
+                       not reached his phone: nothing to send yet. */
+                    <>
+                      {etatRamassage === 'attente' ? (
+                        <FasoNotice
+                          tone="warn"
+                          live
+                          lines={[t(liveAssignment.ramassageConfirmeAt === null ? 'ramassage.attente_fournisseur' : 'verify.code_pas_encore')]}
+                        />
+                      ) : null}
+                      {liveAssignment.codeRamassage !== null && liveAssignment.ramassageConfirmeAt === null ? (
+                        <>
+                          <FasoSealMark code={liveAssignment.codeRamassage} label={t('ramassage.titre')} />
+                          <FasoBody>{t('ramassage.dire')}</FasoBody>
+                        </>
+                      ) : null}
+                      {etatRamassage === 'code' ? <FasoNotice tone="info" lines={[t('ramassage.confirme_espace')]} /> : null}
+                      <FasoPrimaryButton
+                        label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                        disabled={relecture}
+                        onPress={() => {
+                          const id = liveAssignment.assignmentId;
+                          relireAvec(() => setAttenteRelue(id));
+                        }}
+                      />
+                      {etatRamassage === 'code' && liveAssignment.passage === 1 && colisGardes === 0 ? (
+                        <FasoSecondaryButton label={t('course.retour_course')} onPress={() => setRamassageOuvert(null)} />
+                      ) : null}
+                    </>
+                  ) : etatRamassage === 'photos' ? (
+                    /* R21 — the supplier's readiness photos, larger, with what
+                       they can and cannot show; his answers wait behind. */
+                    <>
+                      {preuveUrls.length > 0 ? <PreuvePhotos /> : <FasoBody>{t('verify.photos_aucune')}</FasoBody>}
+                      <FasoBody>{t('verify.photos_limite')}</FasoBody>
+                      <FasoPrimaryButton label={t('verify.retour_verif')} onPress={() => setPhotosOuvertes(null)} />
+                      <FasoSecondaryButton label={t(relecture ? 'acts.sending' : 'verify.actualiser_photos')} onPress={relire} />
+                    </>
+                  ) : etatRamassage === 'verif' ? (
+                    /**
+                     * R20 « Vérifier le colis » — the three objective checks
+                     * (SE-I12), each ANSWERED « Oui » or « Non », none chosen
+                     * for him (blockers A4+A8: a partial list burned the code,
+                     * an untouched box became a supplier fault). « Non » is a
+                     * valid answer to send. The code is machine-carried
+                     * (VRAI-ROUTE): nothing to type, nothing shown. The photo
+                     * is offered only after a « Non », never demanded (founder
+                     * ruling 2026-08-09): R22 says what it is for before the
+                     * camera opens, R23 says where the picture stands.
+                     */
+                    <>
+                      <FasoBody>{t('verify.body')}</FasoBody>
+                      {/* The check is answered against the supplier's photos
+                          (founder ruling 2026-08-09): the way to them comes
+                          before the questions. */}
+                      {preuveUrls.length > 0 ? (
+                        <>
+                          <FasoBody>{t('check.aide_photos')}</FasoBody>
+                          <FasoSecondaryButton label={t('verify.photos_action')} onPress={() => setPhotosOuvertes(liveAssignment.assignmentId)} />
+                        </>
+                      ) : null}
+                      {POLICY_CHECK_IDS.map((id) => (
+                        <FasoCheckAnswer
+                          key={id}
+                          label={t(`check.${id}`)}
+                          answer={checks[id]}
+                          locked={reponsesFigees}
+                          labels={{ yes: t('check.yes'), no: t('check.no') }}
+                          onAnswer={(value) => setChecks((c) => ({ ...c, [id]: value }))}
+                        />
+                      ))}
+                      {!allAnswered ? <FasoBody>{t('verify.answer_all')}</FasoBody> : null}
+                      {reponsesFigees ? <FasoBody>{t('verify.reponses_gardees')}</FasoBody> : null}
+                      {ecartConstate ? (
+                        <FasoCard>
+                          {verifyBundleId === null ? (
+                            <>
+                              <FasoBody>{t('verify.photo_ecart')}</FasoBody>
+                              <FasoBody>{t('verify.photo_cadre')}</FasoBody>
+                            </>
+                          ) : (
+                            <FasoBody>{t('verify.photo_envoyee')}</FasoBody>
+                          )}
+                          {(() => {
+                            const key = captureIssueKey(captureIssue);
+                            return key === undefined ? null : <FasoBody>{t(key)}</FasoBody>;
+                          })()}
+                          {/* The wait is said; no second tap opens a second camera. */}
+                          {reponsesFigees ? null : capturing ? (
+                            <FasoPendingNotice lines={[t('acts.sending')]} />
+                          ) : (
+                            <FasoSecondaryButton
+                              label={t(verifyBundleId !== null ? 'photo.retake' : 'photo.take')}
+                              onPress={() => takePhoto((art) => setVerifyBundleId(art.ref))}
+                            />
+                          )}
+                          <FasoBody>{t('verify.photo_facultative')}</FasoBody>
+                        </FasoCard>
+                      ) : null}
+                      <FasoBody>{t('verify.par_sera')}</FasoBody>
+                      <FasoPrimaryButton
+                        label={t('verify.action_send')}
+                        // Gated on ANSWERED (never on all-conforme) and while the
+                        // camera is out — NEVER on the photo: it is facultative.
+                        disabled={!allAnswered || capturing}
+                        onPress={sendVerification}
+                      />
+                      {verifyPhase.kind === 'answered' ? (
+                        (() => {
+                          const o = verifyOutcome(verifyPhase.answer);
+                          return (
+                            <>
+                              <FasoStatusChip
+                                tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
+                                label={t(o.title)}
+                              />
+                              {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
+                            </>
+                          );
+                        })()
+                      ) : null}
+                    </>
+                  ) : etatRamassage === 'envoi' ? (
+                    /* R24 — on its way: one send, nothing to tap twice. */
+                    <FasoPendingNotice lines={[t('verify.envoi_note')]} />
+                  ) : etatRamassage === 'non_enregistree' && verifyPhase.kind === 'answered' ? (
+                    /* R25 — the check did not land, by its own named answer.
+                       « Réessayer » sends the same answers under the same
+                       command id (custody replays what it may already have
+                       recorded), always by his tap, never by itself; his
+                       answers wait behind « Retour à la course ». */
+                    (() => {
+                      const o = verifyOutcome(verifyPhase.answer);
+                      return (
+                        <>
+                          <FasoNotice
+                            tone={o.tone === 'waiting' ? 'warn' : 'bad'}
+                            live
+                            lines={[t(o.title), ...(o.hint === undefined ? [] : [t(o.hint)])]}
+                          />
+                          <FasoBody>{t('verify.reponses_gardees')}</FasoBody>
+                          <FasoPrimaryButton label={t('verify.reessayer')} onPress={sendVerification} />
+                          <FasoSecondaryButton label={t('course.retour_course')} onPress={() => setRevoirVerif(verifyPhase)} />
+                        </>
+                      );
+                    })()
+                  ) : etatRamassage === 'refuse' ? (
+                    /* R26 « Colis non conforme » — the refusal the ledger
+                       recorded: the supplier keeps the parcel, no seal, no
+                       road, nothing invented about what follows. */
+                    <>
+                      {/* A recorded refusal is not an error: the rider did his job. */}
+                      <FasoNotice tone="warn" live lines={[t('acts.verify_refused'), t('verify.refus_suite')]} />
+                      {refusRelu === liveAssignment.assignmentId ? <FasoBody>{t('verify.refus_pas_ferme')}</FasoBody> : null}
+                      <FasoPrimaryButton
+                        label={t(relecture ? 'acts.sending' : 'service.retour_service')}
+                        disabled={relecture}
+                        onPress={() => {
+                          const id = liveAssignment.assignmentId;
+                          relireAvec(() => setRefusRelu(id));
+                        }}
+                      />
+                    </>
+                  ) : etatRamassage === 'scelle' ? (
+                    /* R27 — ROUTE-DIRECTE (founder ruling 2026-08-10): the
+                       seal registers by itself once Séra accepted the check;
+                       nothing here is tapped, and custody is his only on
+                       Séra's answer. */
+                    <FasoPendingNotice lines={[t('seal.attente_garde'), t('seal.auto_note')]} />
+                  ) : etatRamassage === 'scelle_absent' ? (
+                    /* R28 — Séra's read carries no seal for this course: never
+                       one invented. He stays, and reads again. */
+                    <>
+                      <FasoNotice tone="bad" live lines={[t('seal.ne_partez_pas'), t('seal.absent')]} />
+                      <FasoPrimaryButton
+                        label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                        disabled={relecture}
+                        onPress={relire}
+                      />
+                    </>
+                  ) : sealPhase.kind === 'answered' ? (
+                    /* R29 — the seal's answer, by name. « Réessayer » is the
+                       same command id (order + seal): custody replays what it
+                       recorded rather than moving custody twice. A named
+                       refusal keeps its sentence and no button. */
+                    (() => {
+                      const o = sealOutcome(sealPhase.answer);
+                      const scelle = liveAssignment.codeScelle;
+                      return (
+                        <>
+                          <FasoNotice
+                            tone={o.tone === 'waiting' ? 'warn' : 'bad'}
+                            live
+                            lines={[t(o.title), ...(o.hint === undefined ? [] : [t(o.hint)])]}
+                          />
+                          {o.tone === 'waiting' && scelle !== null ? (
+                            <FasoPrimaryButton label={t('seal.reessayer')} onPress={() => sendSeal(scelle)} />
+                          ) : null}
+                        </>
+                      );
+                    })()
+                  ) : null}
+                </>
               ) : liveAssignment !== null ? (
                 <>
                   {/**
@@ -3830,31 +4153,9 @@ export default function App() {
                     </>
                   ) : null}
 
-                  {/* RAMASSAGE (founder order 2026-08-09) — the handover code
-                      the rider SAYS to the supplier at the stall; the
-                      supplier's console confirms it before handing the
-                      package over. SE5's two-party pickup, the supplier's
-                      half — logistics-owned, and NOT the custody pickup code,
-                      which rides the session and is never typed or shown
-                      (VRAI-ROUTE), nor the seal, machine-carried too since
-                      ROUTE-DIRECTE. */}
-                  {liveAssignment.codeRamassage !== null ? (
-                    <>
-                      <FasoSealMark code={liveAssignment.codeRamassage} label={t('ramassage.titre')} />
-                      <FasoBody>{t('ramassage.dire')}</FasoBody>
-                    </>
-                  ) : null}
-
-                  {/**
-                    * ⚠ SE-I05, IN THE ORDER THE SPEC GIVES IT: « Custody begins
-                    * only after rider pickup verification AND custody-seal
-                    * registration. » So the seal screen does not exist for the
-                    * rider until the LEDGER has accepted the verification —
-                    * `maySeal` reads the server's answer, never « the request
-                    * worked ». A refused package stops here, with the seller
-                    * keeping it, which is the correct and safe end.
-                    */}
-                  {packageIsHeld(sealPhase, remembered) ? (
+                  {/* Held: Séra's word placed the parcel with him (the stall's
+                      screens, before it, are their own arm above). */}
+                  {(
                     /**
                      * ═══ RIDER-DELIVERY-SCREEN (founder order 2026-08-08) ═══
                      *
@@ -3920,9 +4221,12 @@ export default function App() {
                       </FasoCard>
                     ) : (
                       <>
-                        <FasoCard>
-                          <ProofLine label={t('acts.custody_taken')} />
-                        </FasoCard>
+                        {/* R30 says it itself, in its own card. */}
+                        {pretAPartir ? null : (
+                          <FasoCard>
+                            <ProofLine label={t('acts.custody_taken')} />
+                          </FasoCard>
+                        )}
                         {/**
                           * ═══ VRAI-ROUTE (founder ruling 2026-08-10) — THE ROAD
                           * IS REAL ═══
@@ -3941,7 +4245,10 @@ export default function App() {
                           */}
                         {!roadDeparted(departPhase, remembered) ? (
                           <>
-                            <FasoPosterTitle>{t('route.depart_titre')}</FasoPosterTitle>
+                            {/* R30 « Prêt à partir » — custody is his by Séra's
+                                answer; leaving is its own act, recorded only on
+                                Séra's word, never on this tap. */}
+                            <FasoFactCard title={t('ramassage.garde_vous')} lines={[t('ramassage.prise_confirmee')]} />
                             <FasoBody>{t('route.depart_body')}</FasoBody>
                             <FasoPrimaryButton
                               label={t(departPhase.kind === 'working' ? 'acts.sending' : 'route.en_route_action')}
@@ -4450,184 +4757,6 @@ export default function App() {
                         )}
                       </>
                     )
-                  ) : sealScreenIsDue(verifyPhase, remembered) ? (
-                    /**
-                     * ═══ ROUTE-DIRECTE — THERE IS NO SEAL SCREEN ANY MORE ═══
-                     *
-                     * Founder ruling 2026-08-10: « terminate that sealing code
-                     * and the sealing photo proof requirement … the next screen
-                     * is prendre la route ». So this arm is not a screen the
-                     * rider works — it is the half-second while the seal the
-                     * app carried registers itself, and the honest sentence for
-                     * the two ways that can fail to complete.
-                     *
-                     * On success the effect above flips `packageIsHeld` and the
-                     * road takes over; nothing here is ever tapped.
-                     */
-                    <>
-                      {liveAssignment.codeScelle === null ? (
-                        /* Logistics minted no seal for this course (composed
-                           before ROUTE-DIRECTE). Never invent one — say it. */
-                        <FasoCard>
-                          <FasoBody>{t('seal.absent')}</FasoBody>
-                        </FasoCard>
-                      ) : sealPhase.kind === 'answered' ? (
-                        (() => {
-                          const o = sealOutcome(sealPhase.answer);
-                          const scelle = liveAssignment.codeScelle;
-                          return (
-                            <>
-                              <FasoCard>
-                                <FasoStatusChip
-                                  tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
-                                  label={t(o.title)}
-                                />
-                                {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
-                              </FasoCard>
-                              {/**
-                                * ⚠ « RÉESSAYEZ » MUST HAVE SOMETHING TO TAP.
-                                * The auto-effect fires ONCE (it requires
-                                * `sealPhase.kind === 'idle'`, and nothing resets
-                                * it mid-course), so a rider whose signal dropped
-                                * in the two seconds after the verification was
-                                * accepted read « Réessayez ici même » on a card
-                                * with no button and no way forward but killing
-                                * the app. That is the dead end the founder hit
-                                * this morning, one screen earlier.
-                                *
-                                * Offered ONLY on the waiting tones — offline and
-                                * unreachable, the two a retry can actually fix.
-                                * A NAMED refusal keeps its sentence and no
-                                * button: retrying changes nothing, and a lever
-                                * that cannot work is the defect this screen
-                                * exists to avoid.
-                                *
-                                * Safe to press: `attemptFor` keys the command on
-                                * order+seal, so the retry is the SAME command_id
-                                * and custody replays its recorded answer rather
-                                * than moving custody twice.
-                                */}
-                              {o.tone === 'waiting' && scelle !== null ? (
-                                <FasoPrimaryButton
-                                  label={t('seal.reessayer')}
-                                  onPress={() => sendSeal(scelle)}
-                                />
-                              ) : null}
-                            </>
-                          );
-                        })()
-                      ) : (
-                        <FasoPendingNotice title={t('seal.auto_titre')} lines={[t('seal.auto_note')]} />
-                      )}
-                    </>
-                  ) : (
-                    <>
-                      {/* SE4.2 — objective conformity only (SE-I12). The
-                          checklist the app has always had; the SERVICE judges
-                          it, this only collects it. */}
-                      {/**
-                        * ⚠ EVERY CHECK IS ANSWERED — « Oui » or « Non », never
-                        * implied by an untouched box (blockers A4+A8). An
-                        * unfinished list used to SEND, and `verifyPickup`
-                        * consumes the single-use pickup code BEFORE the policy
-                        * runs — so a partial submit burned the code and left
-                        * the order unverifiable for ever. And an unticked box
-                        * became a REFUSAL, which permanently records the
-                        * supplier at fault. Neither can happen by omission now.
-                        */}
-                      {/**
-                        * ⚠ VERIFIER BLOCKER A5 — THE WIRED SCREEN HAD NO TITLE
-                        * AND NO BOUNDARY. A rider on a real build saw a
-                        * landmark, a chip, then NINE unheaded questions. The
-                        * demo screen has always carried both lines; the wired
-                        * arm dropped them. « Vérifiez ce qui se voit. Pas la
-                        * qualité, pas le vrai ou le faux. » is not decoration —
-                        * it is SE-I12 in one sentence, and without it a rider
-                        * reading « C'est le bon produit » as « is it genuine »
-                        * answers Non and records a supplier at fault for ever.
-                        */}
-                      <FasoPosterTitle>{t('verify.title')}</FasoPosterTitle>
-                      <FasoBody>{t('verify.body')}</FasoBody>
-                      {/**
-                        * ⚠ THE PHOTOS BELONG HERE, ON THE WIRED SCREEN.
-                        * The founder's order is « the check up will be against
-                        * these photos ». The first cut rendered them on the
-                        * PROPOSAL card (before acceptance) and on the DEMO
-                        * verify screen — never on the screen a real rider
-                        * answers, so the three questions were answered from
-                        * memory: exactly the « nine fields in your head at a
-                        * market stall » problem policy v2 exists to remove.
-                        */}
-                      <PreuvePhotos />
-                      {POLICY_CHECK_IDS.map((id) => (
-                        <FasoCheckAnswer
-                          key={id}
-                          label={t(`check.${id}`)}
-                          answer={checks[id]}
-                          labels={{ yes: t('check.yes'), no: t('check.no') }}
-                          onAnswer={(value) => setChecks((c) => ({ ...c, [id]: value }))}
-                        />
-                      ))}
-                      {preuveUrls.length > 0 ? <FasoBody>{t('check.aide_photos')}</FasoBody> : null}
-                      {!allAnswered ? <FasoBody>{t('verify.answer_all')}</FasoBody> : null}
-                      {/**
-                        * VRAI-ROUTE (founder ruling 2026-08-10) — THE TYPED
-                        * PICKUP-CODE FIELD IS GONE. The code is machine-carried:
-                        * it rides the session read and the act presents it
-                        * itself. The checklist stays (SE §6.1 — objective
-                        * checks); one quiet line names the mechanism; the code
-                        * itself is never displayed. The camera stays exactly as
-                        * ruled on 2026-08-09: offered only when a check was
-                        * answered « Non », never demanded.
-                        */}
-                      {ecartConstate ? (
-                        <FasoCard>
-                          {/* A DIFFERENCE WAS REPORTED — the camera appears,
-                              and its sentence says what the picture is for. */}
-                          <FasoBody>{t('verify.photo_ecart')}</FasoBody>
-                          {verifyBundleId !== null ? <FasoBody>{t('photo.taken')}</FasoBody> : null}
-                          {(() => {
-                            const key = captureIssueKey(captureIssue);
-                            return key === undefined ? null : <FasoBody>{t(key)}</FasoBody>;
-                          })()}
-                          {/* The wait is said; no second tap opens a second camera. */}
-                          {capturing ? (
-                            <FasoPendingNotice lines={[t('acts.sending')]} />
-                          ) : (
-                            <FasoSecondaryButton
-                              label={t(verifyBundleId !== null ? 'photo.retake' : 'photo.take')}
-                              onPress={() => takePhoto((art) => setVerifyBundleId(art.ref))}
-                            />
-                          )}
-                          {/* Offered, never demanded — the send below never
-                              waits on this photo. */}
-                          <FasoBody>{t('verify.photo_facultative')}</FasoBody>
-                        </FasoCard>
-                      ) : null}
-                      <FasoBody>{t('verify.par_sera')}</FasoBody>
-                      <FasoPrimaryButton
-                        label={t(verifyPhase.kind === 'working' ? 'acts.sending' : 'verify.action_send')}
-                        // Gated on ANSWERED (never on all-conforme), locked
-                        // while in flight or while the camera is out — and
-                        // NEVER on the photo: it is facultative by ruling.
-                        disabled={!allAnswered || verifyPhase.kind === 'working' || capturing}
-                        onPress={sendVerification}
-                      />
-                      {verifyPhase.kind === 'answered' ? (
-                        (() => {
-                          const o = verifyOutcome(verifyPhase.answer);
-                          return (
-                            <>
-                              <FasoStatusChip
-                                tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
-                                label={t(o.title)}
-                              />
-                              {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
-                            </>
-                          );
-                        })()
-                      ) : null}
-                    </>
                   )}
                 </>
               ) : coursePerdue ? (

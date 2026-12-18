@@ -207,7 +207,7 @@ describe('a course taken back and replaced before the phone reads again', () => 
     const checks = w.calls.filter((c) => c.path === '/rider/verification');
     expect(checks.map((c) => c.body?.['orderId']), 'the check went out under the new order only').toEqual([seconde.orderId]);
     expect(m.gardien.get(seconde.orderId), `the new course reached its seal: ${ecran(s)}`).toBe(`courier:${RIDER}`);
-    expect(s.canPress('En route'), ecran(s)).toBe(true);
+    expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
     s.unmount();
   });
 
@@ -249,7 +249,7 @@ describe('a course taken back and replaced before the phone reads again', () => 
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     await s.type(DROP);
     await s.press('Confirmer la remise');

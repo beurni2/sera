@@ -232,7 +232,8 @@ describe('RAMASSAGE — the handover code reaches the rider, bounded, and the sc
 
   it('the ACCEPTED course SHOWS it (call site): the seal mark + the say-it line', () => {
     const app = readFileSync(join(import.meta.dirname, '..', 'App.tsx'), 'utf8');
-    expect(app).toMatch(/liveAssignment\.codeRamassage !== null \? \(/);
+    // Séra R4 phase 4 (R18): shown at the stall until the supplier confirms.
+    expect(app).toMatch(/liveAssignment\.codeRamassage !== null && liveAssignment\.ramassageConfirmeAt === null \? \(/);
     expect(app).toContain("<FasoSealMark code={liveAssignment.codeRamassage} label={t('ramassage.titre')} />");
     expect(app).toContain("<FasoBody>{t('ramassage.dire')}</FasoBody>");
   });

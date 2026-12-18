@@ -131,7 +131,7 @@ describe('an article of the bag left at its supplier', () => {
     for (let i = 2; i >= 0; i -= 1) await s.press('Oui', i);
     await s.press('Envoyer la vérification');
     for (let i = 0; i < 4; i += 1) await s.settle();
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     for (let i = 0; i < 4; i += 1) await s.settle();
 

@@ -194,7 +194,7 @@ describe('a stage the phone could not keep', () => {
 
     expect(s.shows(ETAPE), `the rider is told the stage was not kept: ${ecran(s)}`).toBe(true);
     expect(s.canPress('Réessayer'), ecran(s)).toBe(true);
-    expect(s.canPress('En route'), 'the course goes on meanwhile').toBe(true);
+    expect(s.canPress('Confirmer le départ'), 'the course goes on meanwhile').toBe(true);
 
     await act(async () => reseau.__couper());
     await act(async () => reseau.__retablir());
@@ -211,7 +211,7 @@ describe('a stage the phone could not keep', () => {
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(s.shows(ETAPE), `kept now: ${ecran(s)}`).toBe(false);
     expect(disk.__files()[ACT_MEMORY] ?? '', 'the stage is on the disk').toContain(c.orderId);
-    expect(s.canPress('En route'), ecran(s)).toBe(true);
+    expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
     s.unmount();
   });
 });

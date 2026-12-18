@@ -173,7 +173,7 @@ async function jusquALaPorte(s: Screen): Promise<void> {
   await repondre(s);
   await s.press('Envoyer la vérification');
   for (let i = 0; i < 4; i += 1) await s.settle();
-  await s.press('En route');
+  await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
   for (let i = 0; i < 4; i += 1) await s.settle();
 }
@@ -203,7 +203,7 @@ describe('two courses in a row on one phone', () => {
     await s.press('Envoyer la vérification');
     for (let i = 0; i < 4; i += 1) await s.settle();
     expect(pour(w, 'ord-B', '/rider/verification').map((c) => c.body?.['checkResults'])).toEqual([{ produit_conforme: true, quantite_complete: true, emballage_intact: true }]);
-    expect(s.canPress('En route'), ecran(s)).toBe(true);
+    expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
     s.unmount();
   }, 30_000);
 
@@ -234,8 +234,8 @@ describe('two courses in a row on one phone', () => {
     await s.press('Envoyer la vérification');
     for (let i = 0; i < 6; i += 1) await s.settle();
     expect(pour(w, 'ord-B', '/rider/custody/begin'), 'the seal is sent for B').toHaveLength(1);
-    expect(s.canPress('En route'), ecran(s)).toBe(true);
-    await s.press('En route');
+    expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
+    await s.press('Confirmer le départ');
     expect(s.canPress('Je suis arrivé'), ecran(s)).toBe(true);
     s.unmount();
   }, 40_000);
@@ -292,7 +292,7 @@ describe('two courses in a row on one phone', () => {
     await repondre(s);
     await s.press('Envoyer la vérification');
     for (let i = 0; i < 4; i += 1) await s.settle();
-    expect(s.canPress('En route'), ecran(s)).toBe(true);
+    expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
     s.unmount();
   }, 30_000);
 });

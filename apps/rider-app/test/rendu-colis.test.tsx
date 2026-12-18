@@ -402,7 +402,7 @@ async function toTheDoor(state: CourseState, world: World) {
   await s.press('Oui', 1);
   await s.press('Oui', 0);
   await s.press('Envoyer la vérification');
-  await s.press('En route');
+  await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
   return { s, w };
 }
@@ -717,13 +717,14 @@ describe('PICKUP-REFUS — the rider refuses the bag at the stall', () => {
     expect(actes(w.calls, '/rider/custody/begin'), 'nothing is sealed over refused goods').toEqual([]);
     expect(world.ledgers[A]!.sealed || world.ledgers[B]!.sealed).toBe(false);
     expect(s.shows('Colis refusé. Le vendeur garde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.canPress('En route'), 'no road over a refused bag').toBe(false);
+    expect(s.canPress('Confirmer le départ'), 'no road over a refused bag').toBe(false);
 
-    // A second tap is the SAME act: each ledger replays its refusal, nothing new.
-    await s.press('Envoyer la vérification');
-    const encore = actes(w.calls, '/rider/verification');
-    expect(encore.slice(2).map((f) => f.id)).toEqual(verifs.map((f) => f.id));
-    expect(s.shows('Colis refusé. Le vendeur garde le colis.')).toBe(true);
+    // R26 « Colis non conforme » (pack: « Retour au service », then SOS): no
+    // way back to questions every ledger already answered — nothing moves.
+    expect(s.shows('Colis non conforme'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.canPress('Retour à la course'), 'no second check over a recorded refusal').toBe(false);
+    expect(s.canPress('Envoyer la vérification')).toBe(false);
+    expect(actes(w.calls, '/rider/verification')).toHaveLength(2);
 
     // The founder clears the course from his console: the rider is free.
     state.closed = true;
@@ -747,29 +748,34 @@ describe('PICKUP-REFUS — the rider refuses the bag at the stall', () => {
     await s.press('Envoyer la vérification');
     expect(world.ledgers[A]!.refusEnlevement, 'the pagne holds the refusal').toBe(true);
     expect(world.ledgers[B]!.pickupUsed, 'the sandals were never reached').toBe(false);
+    // R25: not recorded; his answers wait behind « Retour à la course ».
+    expect(s.shows('Vérification non enregistrée'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Retour à la course');
     return { s, w, world };
   }
 
-  it('verifier MAJOR 1 — the second article’s link drops, the rider changes an answer (still refusing): the new attempt reaches it and it records the refusal too', async () => {
+  it('verifier MAJOR 1 — the second article’s link drops: his answers stay as sent, and the same send reaches it and records the refusal too', async () => {
     const { s, w, world } = await refusedWithBDown();
-    await s.press('Non', 1);
     await s.press('Envoyer la vérification');
     expect(world.ledgers[B]!.refusEnlevement, 'the sandals now hold the refusal: her refund can open').toBe(true);
     const ids = actes(w.calls, '/rider/verification').map((f) => f.id);
-    expect(new Set(ids).size, 'a changed answer is a new attempt — new ids').toBeGreaterThan(2);
+    // Séra R4 (pack R25: reconcile before retrying an unknown answer): the
+    // same attempt, one id per article — the pagne replays its refusal.
+    expect(ids, 'three sends: two, then the sandals again').toHaveLength(4);
+    expect(new Set(ids).size, `the same attempt, one id per article: ${JSON.stringify(ids)}`).toBe(2);
     expect(actes(w.calls, '/rider/custody/begin')).toEqual([]);
     expect(s.shows('Colis refusé. Le vendeur garde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });
 
-  it('verifier MAJOR 1 — answers flipped to « all good » after the refusal are never taken over the refused bag: the sandals stay untouched, the screen says refused, and a « Non » again finishes the job', async () => {
-    const { s, world } = await refusedWithBDown();
-    await s.press('Oui', 0);
+  it('verifier MAJOR 1 — answers can never be flipped to « all good » over a bag whose refusal may have landed: the sandals only ever hear the refusal', async () => {
+    const { s, w, world } = await refusedWithBDown();
+    expect(s.canPress('Oui'), 'his answers are kept as sent while Séra’s answer is unknown').toBe(false);
+    expect(s.canPress('Non')).toBe(false);
+    expect(s.shows('Vos réponses sont gardées.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Envoyer la vérification');
-    expect(world.ledgers[B]!.pickupUsed, 'never verified on answers that contradict the bag’s refusal').toBe(false);
-    expect(world.ledgers[A]!.sealed || world.ledgers[B]!.sealed).toBe(false);
-    expect(s.shows('Colis refusé. Le vendeur garde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press('Non', 0);
-    await s.press('Envoyer la vérification');
+    const versB = w.calls.filter((c) => c.path === '/rider/verification' && c.body?.['orderId'] === B);
+    expect(versB, 'the dropped send, then the same one again').toHaveLength(2);
+    expect(versB.every((c) => Object.values((c.body?.['checkResults'] ?? {}) as Record<string, unknown>).includes(false)), 'never an « all good » check').toBe(true);
     expect(world.ledgers[B]!.refusEnlevement).toBe(true);
     expect(world.ledgers[A]!.sealed || world.ledgers[B]!.sealed).toBe(false);
   });

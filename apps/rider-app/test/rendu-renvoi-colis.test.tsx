@@ -356,7 +356,7 @@ describe('« Renvoyer au vendeur » reaches the article still with the rider', (
     await s.press('Envoyer la vérification');
     // Custody is with the rider: the manifest's next stop is the buyer.
     state.etapes = 'livraison';
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     expect(s.shows('Article 1 sur 2'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 

@@ -106,13 +106,15 @@ async function signedIn(routes: readonly Route[]) {
 }
 
 describe('MANIFESTE-1 — the one current stop on the course screen', () => {
-  it('after the accept the stop reads « ramassage chez le vendeur »; when custody is his (the next poll), it reads « livraison chez la cliente »; a return reads « retour chez le vendeur »', async () => {
+  it('after the accept the strip names the pickup; when custody is his (the next poll), it reads « livraison chez la cliente »; a return reads « retour chez le vendeur »', async () => {
     const state = etat();
     const { s } = await signedIn([logistics(state)]);
     await s.press('Accepter la course');
     expect(s.texts().length, 'the tree unmounted').toBeGreaterThan(0);
     await s.press('Continuer le ramassage');
-    expect(s.shows('Étape en cours : ramassage chez le vendeur'), JSON.stringify(s.texts())).toBe(true);
+    // Séra R4 (pack R18): on the pickup screens the four-stage strip names the stop.
+    expect(s.shows('Code de ramassage'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.texts().includes('Ramassage'), JSON.stringify(s.texts())).toBe(true);
 
     state.carried = true;
     state.etape = 'livraison';

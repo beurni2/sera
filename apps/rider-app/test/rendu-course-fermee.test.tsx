@@ -239,7 +239,7 @@ async function scelle(s: Screen, m: Monde): Promise<void> {
   await s.press('Oui', 0);
   await s.press('Envoyer la vérification');
   expect(m.gardien, `sealed: ${ecran(s)}`).toBe(`courier:${RIDER}`);
-  expect(s.canPress('En route'), ecran(s)).toBe(true);
+  expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
 }
 
 const finDeService = (w: ReturnType<typeof wire>): number => w.calls.filter((c) => c.path === '/rider/shift/end' && c.method === 'POST').length;
@@ -287,7 +287,7 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     const m = monde();
     const { s, w } = await ouvrir(m);
     await scelle(s, m);
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     expect(m.partie).toBe(true);
     expect(s.canPress('Je suis arrivé'), ecran(s)).toBe(true);
 
@@ -344,7 +344,7 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     const m = monde();
     const { s, w } = await ouvrir(m);
     await scelle(s, m);
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     expect(s.shows('Le code de la cliente'), ecran(s)).toBe(true);
     await s.type(DROP);
@@ -412,7 +412,7 @@ describe('the card outlives a kill: the phone remembers the course it last carri
     const m = monde();
     const { s } = await ouvrir(m);
     await scelle(s, m);
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     m.gardien = 'courier:rider-autre';
     m.course = false;
 
@@ -450,7 +450,7 @@ describe('the card outlives a kill: the phone remembers the course it last carri
     const m = monde();
     const { s } = await ouvrir(m);
     await scelle(s, m);
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     await s.type(DROP);
     await s.press('Confirmer la remise');

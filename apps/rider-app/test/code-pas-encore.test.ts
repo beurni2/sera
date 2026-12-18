@@ -35,8 +35,10 @@ describe('a code still on its way is told as waiting', () => {
     ] as const) {
       expect(byKey.get(key), key).toMatchObject({ register: 'neutral', screenClass });
     }
-    // The pickup hint names the button the rider presses again, by its own label.
-    expect(byKey.get('verify.code_pas_encore_hint')?.fr).toContain(`« ${byKey.get('verify.action_send')!.fr} »`);
+    // The pickup hint names what the rider does again: R25's own button,
+    // « Réessayer » (Séra R4 phase 4 — the answer has its own screen now).
+    expect(byKey.get('verify.code_pas_encore_hint')?.fr).toContain('réessayez');
+    expect(byKey.get('verify.reessayer')?.fr).toBe('Réessayer');
   });
 });
 

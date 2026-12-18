@@ -39,8 +39,8 @@ describe('PHOTO-FACULTATIVE — a conforming pickup sends WITHOUT a photo', () =
     // …and it is still announced as facultative, never demanded.
     expect(app).toContain("<FasoBody>{t('verify.photo_facultative')}</FasoBody>");
     // The send never waits on the photo: the gate reads the checklist and the
-    // flight, and nothing else.
-    expect(app).toContain("disabled={!allAnswered || verifyPhase.kind === 'working' || capturing}");
+    // camera, and nothing else (a check in flight has its own screen, R24).
+    expect(app).toContain('disabled={!allAnswered || capturing}');
   });
 
   it('⚠ THE SEAL PHOTO IS RETIRED — the founder ruled it out, twice', () => {

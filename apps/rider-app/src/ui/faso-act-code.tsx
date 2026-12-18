@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { C, GEO, rad, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
 import { Body, Card, PrimaryButton, ScreenTitle } from './faso-kit';
@@ -220,25 +220,30 @@ const styles = StyleSheet.create({
   outcomePlain: { backgroundColor: C.paper },
   outcomeTitle: { ...ty('body'), fontFamily: textFace(700), color: C.ink },
   outcomeHint: { ...ty('body', 'min'), fontFamily: textFace(400), color: C.sub },
-  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
-  checkLabel: { ...ty('body'), color: C.ink, flex: 1 },
+  checkRow: { gap: 8, paddingVertical: 8 },
+  checkLabel: { ...ty('body'), fontFamily: textFace(700), color: C.ink },
   checkAnswers: { flexDirection: 'row', gap: 8 },
   checkChoice: {
-    ...ty('body'),
-    fontFamily: textFace(700),
-    color: C.sub,
-    // ≥44px target on both answers — a mis-tap here costs a supplier a
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    // ≥48 dp on both answers (pack R20) — a mis-tap here costs a supplier a
     // fault record, so neither is a small one.
-    minWidth: 60,
-    minHeight: 44,
-    lineHeight: 44,
-    textAlign: 'center',
+    minHeight: 48,
+    paddingHorizontal: 14,
     borderRadius: rad('card'),
-    backgroundColor: C.paper,
-    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: C.hairlineInput,
+    backgroundColor: C.card,
   },
-  checkYes: { backgroundColor: C.okBg, color: C.okFg },
-  checkNo: { backgroundColor: C.warnBg, color: C.warnFg },
+  checkChoiceText: { ...ty('body'), fontFamily: textFace(700), color: C.sub },
+  checkMark: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: C.sub },
+  checkMarkOn: { borderWidth: 6, borderColor: C.ink },
+  checkYes: { backgroundColor: C.okBg, borderColor: C.okFg },
+  checkNo: { backgroundColor: C.warnBg, borderColor: C.warnFg },
+  checkYesText: { color: C.okFg },
+  checkNoText: { color: C.warnFg },
 });
 
 /**
@@ -275,29 +280,42 @@ export function FasoCheckAnswer({
   answer,
   onAnswer,
   labels,
+  locked = false,
 }: {
   readonly label: string;
   /** `undefined` = not yet answered. It never means « no ». */
   readonly answer: boolean | undefined;
+  /** The answer as sent, kept while Séra's reply is unknown. */
+  readonly locked?: boolean;
   readonly onAnswer: (value: boolean) => void;
   /** From the catalog — this component never spells a word. */
   readonly labels: { readonly yes: string; readonly no: string };
 }) {
+  // Séra R4 (pack R20): the question above, its two answers below as one
+  // radio group; the chosen one carries a filled mark AND its colour, so it
+  // reads without colour too. Neither is chosen until he chooses.
   return (
     <View style={styles.checkRow}>
       <Text style={styles.checkLabel}>{label}</Text>
-      <View style={styles.checkAnswers}>
-        {[true, false].map((value) => (
-          <Text
-            key={String(value)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: answer === value }}
-            onPress={() => onAnswer(value)}
-            style={[styles.checkChoice, answer === value && (value ? styles.checkYes : styles.checkNo)]}
-          >
-            {value ? labels.yes : labels.no}
-          </Text>
-        ))}
+      <View style={styles.checkAnswers} accessibilityRole="radiogroup" accessibilityLabel={label}>
+        {[true, false].map((value) => {
+          const choisi = answer === value;
+          return (
+            <Pressable
+              key={String(value)}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: choisi, disabled: locked }}
+              disabled={locked}
+              onPress={() => onAnswer(value)}
+              style={[styles.checkChoice, choisi && (value ? styles.checkYes : styles.checkNo)]}
+            >
+              <View style={[styles.checkMark, choisi && styles.checkMarkOn]} />
+              <Text style={[styles.checkChoiceText, choisi && (value ? styles.checkYesText : styles.checkNoText)]}>
+                {value ? labels.yes : labels.no}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );

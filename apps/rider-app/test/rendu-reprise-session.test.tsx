@@ -206,8 +206,8 @@ const verifiee = (w: ReturnType<typeof wire>): boolean =>
 
 /** The road from « En route », one `deja` at a time, to her code and her hands. */
 async function jusquALaRemise(s: Screen, m: Monde): Promise<void> {
-  expect(s.canPress('En route'), `the road is the next step: ${ecran(s)}`).toBe(true);
-  await s.press('En route');
+  expect(s.canPress('Confirmer le départ'), `the road is the next step: ${ecran(s)}`).toBe(true);
+  await s.press('Confirmer le départ');
   expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
   expect(s.canPress('Je suis arrivé'), `custody's departure moved him on: ${ecran(s)}`).toBe(true);
   await s.press('Je suis arrivé');
@@ -246,7 +246,7 @@ describe('a phone that kept no memory of the course resumes where custody is', (
     await premiere.s.press('Oui', 0);
     await premiere.s.press('Envoyer la vérification');
     expect(m.gardien, 'sealed in the phone’s first life').toBe(`courier:${RIDER}`);
-    await premiere.s.press('En route');
+    await premiere.s.press('Confirmer le départ');
     expect(m.partie).toBe(true);
     expect(disk.__files()['sera-act-memory.json'], 'the disk kept nothing').toBeUndefined();
     premiere.s.unmount();
@@ -289,7 +289,7 @@ describe('a phone that kept no memory of the course resumes where custody is', (
     const premierId = premiere.w.calls.find((c) => c.path === '/rider/verification')?.body?.['command_id'];
     expect(verifs[0]?.body?.['command_id'], 'a phone that kept nothing sends it under a new id').not.toBe(premierId);
     expect(m.gardien, `custody's recorded acceptance let the seal follow: ${ecran(s)}`).toBe(`courier:${RIDER}`);
-    expect(s.canPress('En route'), `the road is the next step: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Confirmer le départ'), `the road is the next step: ${ecran(s)}`).toBe(true);
     await jusquALaRemise(s, m);
     s.unmount();
   });
@@ -297,15 +297,16 @@ describe('a phone that kept no memory of the course resumes where custody is', (
   it('control — nothing in his hands yet: the stall’s checklist is the screen, and the road is not offered', async () => {
     const m = monde();
     const { s, w } = await ouvrir([logistics(m), custody(m)]);
-    expect(s.shows('Étape en cours : ramassage'), ecran(s)).toBe(true);
+    // Séra R4 (pack R20): the four-stage strip names the pickup above the checklist.
+    expect(s.texts().includes('Ramassage'), ecran(s)).toBe(true);
     expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
-    expect(s.canPress('En route'), 'no road before the seal').toBe(false);
+    expect(s.canPress('Confirmer le départ'), 'no road before the seal').toBe(false);
     await s.press('Oui', 2);
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
     expect(verifiee(w)).toBe(true);
-    expect(s.canPress('En route'), ecran(s)).toBe(true);
+    expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
     s.unmount();
   });
 });

@@ -201,7 +201,7 @@ describe('the same order, given again after « Le coursier ne revient pas »', (
     const verifs = w.calls.slice(avant).filter((c) => c.path === '/rider/verification');
     expect(verifs.at(-1)?.body?.['presentedPickupCode'], 'the new code is the one sent').toBe(PICKUP_2);
     expect(m.gardien, `sealed: ${ecran(s)}`).toBe(`courier:${RIDER}`);
-    expect(s.canPress('En route'), ecran(s)).toBe(true);
+    expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
     s.unmount();
   });
 
@@ -229,7 +229,7 @@ describe('the same order, given again after « Le coursier ne revient pas »', (
     expect(s2.shows('Vérifier le colis'), ecran(s2)).toBe(true);
     await verifier(s2);
     expect(m.gardien, ecran(s2)).toBe(`courier:${RIDER}`);
-    expect(s2.canPress('En route'), ecran(s2)).toBe(true);
+    expect(s2.canPress('Confirmer le départ'), ecran(s2)).toBe(true);
     s2.unmount();
   });
 
@@ -253,7 +253,7 @@ describe('the same order, given again after « Le coursier ne revient pas »', (
     expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
     await verifier(s);
     expect(m.gardien, ecran(s)).toBe(`courier:${RIDER}`);
-    expect(s.canPress('En route'), ecran(s)).toBe(true);
+    expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
     s.unmount();
   });
 
@@ -276,7 +276,7 @@ describe('the same order, given again after « Le coursier ne revient pas »', (
     expect(s2.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
     expect(w2.calls.some((c) => c.path === '/rider/verification'), 'the spent code is never sent again').toBe(false);
     expect(m.gardien, `the remembered check seals: ${ecran(s2)}`).toBe(`courier:${RIDER}`);
-    expect(s2.canPress('En route'), ecran(s2)).toBe(true);
+    expect(s2.canPress('Confirmer le départ'), ecran(s2)).toBe(true);
     s2.unmount();
   });
 });

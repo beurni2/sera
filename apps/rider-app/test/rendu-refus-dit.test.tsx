@@ -73,7 +73,7 @@ describe('a refusal custody names says what to do next', () => {
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(w.calls.some((c) => c.path === '/rider/transit/depart'), 'the act reached custody').toBe(true);
     const ecran = JSON.stringify(s.texts());
@@ -97,7 +97,7 @@ describe('a refusal custody names says what to do next', () => {
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(w.calls.some((c) => c.path === '/rider/delivery/evidence'), 'the bundle reached custody').toBe(true);

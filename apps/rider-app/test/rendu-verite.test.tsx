@@ -244,7 +244,7 @@ describe('the time spent checking the goods starts when the supplier hands them 
     const dwell = Number(v[0]!.body?.['dwellSec']);
     expect(dwell, 'the clock must start at the handover, never at the offer').toBeGreaterThanOrEqual(55);
     expect(dwell).toBeLessThanOrEqual(65);
-    expect(s.canPress('En route')).toBe(true);
+    expect(s.canPress('Confirmer le départ')).toBe(true);
     s.unmount();
   }, 20_000);
 });
@@ -257,7 +257,7 @@ describe('the time the buyer looks at her parcel is the time the door was open',
     await signIn(s, CODE_A);
     await s.press('Accepter la course');
     await verifier(s);
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     expect(s.canPress("La cliente est d'accord"), JSON.stringify(s.texts())).toBe(true);
 
@@ -294,7 +294,7 @@ describe('the door’s two times travel with the act, unchanged, until custody h
     await signIn(s, CODE_A);
     await s.press('Accepter la course');
     await verifier(s);
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     await s.poll(3); // one minute with the buyer
     await s.press("La cliente est d'accord");
@@ -358,7 +358,7 @@ describe('a late answer under a replaced code changes nothing', () => {
     await verifier(s);
     const lent = verrou();
     gate.hold = { path: '/rider/transit/depart', judged: 'landed', release: lent.release };
-    await s.press('En route');
+    await s.press('Confirmer le départ');
 
     gate.live = CODE_B;
     await s.poll(1);
@@ -439,7 +439,7 @@ describe('a new course right after the last one never fires an old step', () => 
     await signIn(s, CODE_A);
     await s.press('Accepter la course');
     await verifier(s);
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     await s.type('DROP-A');
     await s.press('Confirmer la remise');
@@ -461,7 +461,7 @@ describe('a new course right after the last one never fires an old step', () => 
     await s.press('Accepter la course');
     expect(forB(), 'nothing fires by itself on accepting').toHaveLength(0);
     await verifier(s);
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     expect(fields(s), JSON.stringify(s.texts())).toBe(1);
     expect(s.shows('Le code de la cliente')).toBe(true);
@@ -497,8 +497,8 @@ describe('a new code from the founder mid-course can be typed, and the course go
     const sealsUnderB = gate.sent.filter((c) => c.path === '/rider/custody/begin' && c.code === CODE_B);
     expect(sealsUnderB, 'the seal goes once under B').toHaveLength(1);
     expect(calls(w, '/rider/verification'), 'the remembered step: no second check').toHaveLength(1);
-    expect(s.canPress('En route'), JSON.stringify(s.texts())).toBe(true);
-    await s.press('En route');
+    expect(s.canPress('Confirmer le départ'), JSON.stringify(s.texts())).toBe(true);
+    await s.press('Confirmer le départ');
     expect(gate.sent.filter((c) => c.path === '/rider/transit/depart' && c.code === CODE_B)).toHaveLength(1);
     expect(s.canPress('Je suis arrivé')).toBe(true);
 
@@ -583,7 +583,7 @@ describe('a new code from the founder mid-course can be typed, and the course go
     expect(sos, 'the alert still owed goes out under code B').toHaveLength(1);
     expect(gate.sent.some((c) => c.path === '/rider/sos' && c.code === CODE_B)).toBe(true);
     expect(gate.sent.filter((c) => c.path === '/rider/custody/begin' && c.code === CODE_B), 'the seal resumes once under B').toHaveLength(1);
-    expect(s.canPress('En route'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.canPress('Confirmer le départ'), JSON.stringify(s.texts())).toBe(true);
     s.unmount();
   }, 20_000);
 });
@@ -606,7 +606,7 @@ describe('a 401 on « Accepter » is left to the next session read, which return
     await s.press('Accepter la course');
     expect(state.status).toBe('acknowledged');
     await s.press('Continuer le ramassage');
-    expect(s.shows('Vérifier le colis'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Code de ramassage'), JSON.stringify(s.texts())).toBe(true);
     s.unmount();
   }, 20_000);
 });
