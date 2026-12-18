@@ -41,6 +41,21 @@ export function FasoHeader({
   );
 }
 
+/** The account target (pack 02: 48 dp at the header's right once access is
+ * complete). It opens the account sheet and sends nothing. */
+export function AccountButton({ label, a11yLabel, onPress }: { label: string; a11yLabel: string; onPress: () => void }) {
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.account, pressed && styles.pressed]}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={a11yLabel}
+    >
+      <Text style={styles.accountText}>{label}</Text>
+    </Pressable>
+  );
+}
+
 /** The courier dock (pack 02 § Application shell): the navigation targets in
  * the left region, SOS in its own right region of at least 64 dp behind a
  * boundary — always present, never a third tab. With no tabs to show (signed
@@ -659,6 +674,8 @@ const styles = StyleSheet.create({
   headerSub: { fontFamily: textFace(400), fontSize: 14, fontWeight: '400', color: C.sub },
   backChip: { alignSelf: 'flex-start', paddingHorizontal: L.outerInsetDp, minHeight: L.interactiveMinDp, justifyContent: 'center' },
   backChipText: { ...ty('caps'), color: C.accentDeepAlt },
+  account: { minWidth: L.interactiveMinDp, minHeight: L.interactiveMinDp, paddingHorizontal: 12, borderRadius: rad('tile'), backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  accountText: { fontFamily: textFace(700), fontSize: 14, fontWeight: '700', color: C.accentDeepAlt },
 
   posterTitle: { fontFamily: displayFace(800), fontSize: 23, fontWeight: '800', letterSpacing: 23 * -0.02, color: C.ink },
   surface: { backgroundColor: C.card, borderRadius: rad('card'), borderWidth: CARD_HAIR, borderColor: C.hairline, padding: 17, gap: 10 },

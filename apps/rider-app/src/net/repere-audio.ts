@@ -155,6 +155,10 @@ export function repereAudioOver(mod: AudioModule): RepereAudioPort {
    * muted anyway.
    */
   let modeRegle = false;
+  /** Counted stops: a stop that lands while the first play waits on the
+   *  audio session cancels that play — no voice starts once its control has
+   *  left the screen. */
+  let arrets = 0;
   const watchers = new Set<(e: RepereAudioEtat) => void>();
   /** The last state we told the screen — so `stop()` and the end of a note
    *  both land on the same honest rest, and nothing lingers as « playing ». */
@@ -267,10 +271,12 @@ export function repereAudioOver(mod: AudioModule): RepereAudioPort {
     async play(url: string, headers?: Record<string, string>, cle: string = url): Promise<void> {
       if (!modeRegle) {
         modeRegle = true;
+        const arretsAvant = arrets;
         await mod.setAudioModeAsync?.({ playsInSilentMode: true }).catch(() => {
           // The session call failing must not eat the tap — playback is still
           // asked for; on a platform without the call it simply never fails.
         });
+        if (arrets !== arretsAvant) return;
       }
       // ⚠ A FAILED PLAYER IS NEVER RESUMED (verifier, 2026-08-09). The echec
       // line says « réessayez » — so the retry must be able to succeed. A
@@ -420,6 +426,7 @@ export function repereAudioOver(mod: AudioModule): RepereAudioPort {
       emit({ playing: false, seconds: lastSeconds, echec });
     },
     stop(): void {
+      arrets += 1;
       detach();
       finished = false;
       lastSeconds = 0;

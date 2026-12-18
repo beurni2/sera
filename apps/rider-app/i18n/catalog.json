@@ -1747,7 +1747,7 @@
   },
   {
     "key": "privacy.body",
-    "fr": "Séra suit votre position en service seulement, jamais en dehors. Vos livraisons sont enregistrées pour vous protéger. D'accord ?",
+    "fr": "Séra suit votre position en service seulement, jamais en dehors. Vos livraisons sont enregistrées pour vous protéger.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -3514,5 +3514,113 @@
     "fr": "Voir le prochain arrêt",
     "register": "neutral",
     "screenClass": "general"
+  },
+  {
+    "key": "nav.tab_mes_courses",
+    "fr": "Mes courses",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "compte.moi",
+    "fr": "Moi",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "compte.ouvrir",
+    "fr": "Ouvrir mon compte",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "compte.titre",
+    "fr": "Mon compte",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "compte.identite",
+    "fr": "Identité",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "compte.acces",
+    "fr": "Accès",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "compte.acces_ok",
+    "fr": "Séra a reconnu votre code.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "compte.certification",
+    "fr": "Certification",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "compte.actualiser",
+    "fr": "Actualiser mon accès",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "compte.confidentialite",
+    "fr": "Confidentialité",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "privacy.retour_profil",
+    "fr": "Retour au profil",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "privacy.question",
+    "fr": "D'accord ?",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "courses.titre_mes",
+    "fr": "Mes courses",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "courses.actuelle",
+    "fr": "Course actuelle",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "courses.aucune",
+    "fr": "Aucune course en cours.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "courses.historique",
+    "fr": "Seule la course en cours s'affiche ici. Vos courses terminées ne sont pas sur ce téléphone.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "courses.ouvrir",
+    "fr": "Ouvrir la course actuelle",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "courses.vers_service",
+    "fr": "Retour au service",
+    "register": "neutral",
+    "screenClass": "label"
   }
 ]
