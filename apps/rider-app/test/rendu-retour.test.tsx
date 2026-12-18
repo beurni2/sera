@@ -345,6 +345,10 @@ async function toTheDoor(routes: readonly Route[]) {
   await s.press('Envoyer la vérification');
   await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
+  // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order: the
+  // door's own screens, before any act.
+  await s.press("Continuer l'inspection");
+  if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
   return { s, w };
 }
 
@@ -362,10 +366,10 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
-    await s.press("La cliente est d'accord");
+    await s.press('Enregistrer son accord');
 
     // The code card is on screen, and the ladder's door WHISPERS beside it.
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('Un souci ?'), 'the ladder must be reachable from the code card').toBe(true);
 
     await s.press('Un souci ?');
@@ -391,11 +395,11 @@ describe('⚠ RETOUR-VIVANT — the buyer-fault ladder, whole, then the road hom
     // same code card, the hour still shown, expiry still reachable — and the
     // reason list is no longer offered (one window, ever).
     await s.press('Réessayer');
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     // The code card is the SAME card (its send wakes when a code is typed, as
     // rendu-porte walks it) — the retry inside the window is a real drop.
     await s.type(DROP);
-    expect(s.canPress('Confirmer la remise')).toBe(true);
+    expect(s.canPress('Valider le code')).toBe(true);
     expect(s.shows('Nouvel essai avant : 09:15')).toBe(true);
     expect(s.canPress('Le temps est passé')).toBe(true);
     expect(s.shows('Un souci ?')).toBe(false);
@@ -525,7 +529,7 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
     const first = await toTheDoor([logistics(state), custody(world, state)]);
-    await first.s.press("La cliente est d'accord");
+    await first.s.press('Enregistrer son accord');
     await first.s.press('Un souci ?');
     await first.s.press('Argent pas prêt');
     world.expired = true;
@@ -538,7 +542,7 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('Rendre le colis au vendeur'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows(CLE_COURSIER), 'his return key must be back on screen').toBe(true);
-    expect(s.shows('Le code de la cliente'), 'the buyer’s code card must NOT come back over an open return').toBe(false);
+    expect(s.shows('Code de remise'), 'the buyer’s code card must NOT come back over an open return').toBe(false);
     expect(s.shows('Un souci ?')).toBe(false);
     // Nothing was re-opened: the return is already the ledger's.
     expect(w.calls.some((c) => c.path === '/rider/return/open')).toBe(false);
@@ -564,7 +568,7 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows("La livraison s'arrête ici."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('Préparer le retour'), 'the way home must survive the kill').toBe(true);
-    expect(s.shows('Le code de la cliente')).toBe(false);
+    expect(s.shows('Code de remise')).toBe(false);
     await s.press('Préparer le retour');
     expect(w.calls.find((c) => c.path === '/rider/return/open')?.body).toMatchObject({ orderId: ORDER, returnSealId: RETSEAL });
     expect(s.shows('Rendre le colis au vendeur')).toBe(true);
@@ -581,8 +585,8 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows("La cliente refuse le colis. C'est son droit."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Aucun frais pour la cliente.')).toBe(true);
-    expect(s.shows("La cliente est d'accord"), 'the accept must not be re-offered over a recorded refusal').toBe(false);
-    expect(s.shows('Le code de la cliente')).toBe(false);
+    expect(s.shows('Enregistrer son accord'), 'the accept must not be re-offered over a recorded refusal').toBe(false);
+    expect(s.shows('Code de remise')).toBe(false);
     expect(s.canPress('Préparer le retour')).toBe(true);
     await s.press('Préparer le retour');
     expect(w.calls.some((c) => c.path === '/rider/return/open')).toBe(true);
@@ -598,7 +602,7 @@ describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER,
     await first.s.press('Le temps est passé');
     const { s } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows('Le code de la cliente')).toBe(false);
+    expect(s.shows('Code de remise')).toBe(false);
   });
 });
 
@@ -626,7 +630,7 @@ describe('⚠ RETOUR-VIVANT — the buyer’s VALID refusal at a pay-at-door ins
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
     expect(s.shows('La cliente regarde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.canPress("La cliente est d'accord")).toBe(true);
+    expect(s.canPress('Enregistrer son accord')).toBe(true);
     expect(s.canPress('La cliente refuse le colis'), 'her refusal must be as reachable as her accord').toBe(true);
     expect(s.canPress('Un souci ?')).toBe(true);
 
@@ -704,7 +708,7 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     // Honest about what happens next: the passage arrives on this screen —
     // no longer « Séra vous appelle ».
     expect(s.shows('Vous verrez ici le prochain passage.')).toBe(true);
-    expect(s.shows('Le code de la cliente')).toBe(false);
+    expect(s.shows('Code de remise')).toBe(false);
 
     // THE FOUNDER FIXED THE NEXT PASSAGE — logistics says passage 2 and the
     // window; the poll is how it reaches the phone.
@@ -715,13 +719,13 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     expect(s.shows('On repasse un autre jour.'), 'the poster yields to the door road').toBe(false);
     expect(s.shows('On attend un peu.'), 'the spent window is not re-offered').toBe(false);
     // The door road is back — and the ladder is NOT: one window per order.
-    expect(s.shows('Le code de la cliente')).toBe(true);
+    expect(s.shows('Code de remise')).toBe(true);
     expect(s.canPress('Un souci ?')).toBe(false);
     expect(s.shows('Encore un souci ? Appelez Séra.')).toBe(true);
     // The buyer’s code, this time: the ordinary drop.
     await s.type(DROP);
-    expect(s.canPress('Confirmer la remise')).toBe(true);
-    await s.press('Confirmer la remise');
+    expect(s.canPress('Valider le code')).toBe(true);
+    await s.press('Valider le code');
     const drop = w.calls.find((c) => c.path === '/rider/delivery/drop');
     expect(drop?.body).toMatchObject({ orderId: ORDER, dropCode: DROP });
     expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -750,10 +754,13 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     expect(evidence, 'the evidence never re-composed after the relaunch — « il manque des repères » for good').toBeDefined();
     expect(evidence?.body?.['bundle']).toMatchObject({ taskId: CHAINE.taskId, packageId: CHAINE.packageId, custodySealId: SEAL });
     expect(s.shows('il manque des repères'), 'never the honest-but-dead card when the session carries the ids').toBe(false);
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    // A relaunched phone turns the door's own pages again (R33, then R35).
+    await s.press("Continuer l'inspection");
+    await s.press('Continuer la remise');
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('Un souci ?')).toBe(false);
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });
 
@@ -774,12 +781,12 @@ describe('⚠ REPROGRAMMATION-1 — the 2e passage reaches the rider’s phone, 
     await s.poll(3); // one minute with her, at the 2e passage
     // The §6.3 stage, again: her accord is the one primary action; her valid
     // refusal is the inspection's road and stays; the ladder does not.
-    expect(s.canPress("La cliente est d'accord")).toBe(true);
+    expect(s.canPress('Enregistrer son accord')).toBe(true);
     expect(s.canPress('La cliente refuse le colis')).toBe(true);
     expect(s.canPress('Un souci ?')).toBe(false);
     expect(s.shows('Encore un souci ? Appelez Séra.')).toBe(true);
-    await s.press("La cliente est d'accord");
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Enregistrer son accord');
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(secondesALaPorte(w), 'the 2e passage’s minute with her, not the first day’s wait').toBeGreaterThanOrEqual(55);
     expect(secondesALaPorte(w)).toBeLessThanOrEqual(65);
   });
@@ -823,12 +830,12 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     await s.press('Le temps est passé');
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('La cliente est là'), 'the way back to the door must be on the poster').toBe(true);
-    expect(s.shows('Le code de la cliente')).toBe(false);
+    expect(s.shows('Code de remise')).toBe(false);
 
     await s.press('La cliente est là');
     // The tree survived; the door road is back, still passage 1, no new window
     // offered (the one window is spent), the phone line instead.
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('On repasse un autre jour.')).toBe(false);
     expect(s.shows('On attend un peu.'), 'the spent window is not re-offered').toBe(false);
     expect(s.canPress('Un souci ?')).toBe(false);
@@ -836,8 +843,8 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     // No act fired by itself: nothing was sent to custody on the tap.
     expect(w.calls.filter((c) => c.path.startsWith('/rider/door/'))).toHaveLength(2);
     await s.type(DROP);
-    expect(s.canPress('Confirmer la remise')).toBe(true);
-    await s.press('Confirmer la remise');
+    expect(s.canPress('Valider le code')).toBe(true);
+    await s.press('Valider le code');
     expect(w.calls.find((c) => c.path === '/rider/delivery/drop')?.body).toMatchObject({ orderId: ORDER, dropCode: DROP });
     expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });
@@ -851,11 +858,11 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     world.expired = true;
     await s.press('Le temps est passé');
     await s.press('La cliente est là');
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress("La cliente n'est pas là"), 'the way back must be on the door').toBe(true);
     await s.press("La cliente n'est pas là");
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows('Le code de la cliente')).toBe(false);
+    expect(s.shows('Code de remise')).toBe(false);
     expect(s.canPress('La cliente est là')).toBe(true);
     // Neither tap sent anything: the ledger saw the two ladder acts and no more.
     expect(w.calls.filter((c) => c.path.startsWith('/rider/door/'))).toHaveLength(2);
@@ -875,12 +882,12 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('La cliente est là');
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('Un souci ?'), 'no second ladder over a window the ledger already closed').toBe(false);
     expect(s.shows('Encore un souci ? Appelez Séra.')).toBe(true);
     expect(w.calls.some((c) => c.path === '/rider/door/refusal')).toBe(false);
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });
 
@@ -894,12 +901,12 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     world.expired = true;
     await s.press('Le temps est passé');
     await s.press('La cliente est là');
-    expect(s.canPress("La cliente est d'accord"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.canPress('Enregistrer son accord'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('La cliente refuse le colis')).toBe(true);
     expect(s.canPress('Un souci ?')).toBe(false);
     await s.poll(3); // one minute with her once she is back
-    await s.press("La cliente est d'accord");
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Enregistrer son accord');
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(secondesALaPorte(w), 'her minute at the door, not the wait for her').toBeGreaterThanOrEqual(55);
     expect(secondesALaPorte(w)).toBeLessThanOrEqual(65);
   });
@@ -913,10 +920,10 @@ describe('⚠ REPROGRAMMATION-2 — « La cliente est là »: the buyer comes ba
     await s.press('Cliente absente');
     await s.poll(6); // two minutes of the window
     await s.press('Réessayer');
-    expect(s.canPress("La cliente est d'accord"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.canPress('Enregistrer son accord'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.poll(3); // one minute with her
-    await s.press("La cliente est d'accord");
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Enregistrer son accord');
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(secondesALaPorte(w), 'the new try’s minute with her').toBeGreaterThanOrEqual(55);
     expect(secondesALaPorte(w)).toBeLessThanOrEqual(65);
   });
@@ -957,12 +964,12 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     await s.press('Le temps est passé');
     passageFixe(state);
     await s.poll();
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     retourDecide(state, world);
     await s.poll();
     expect(s.shows('Séra renvoie le colis au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows('Le code de la cliente'), 'the buyer’s code must not be asked over a decided return').toBe(false);
+    expect(s.shows('Code de remise'), 'the buyer’s code must not be asked over a decided return').toBe(false);
     expect(s.canPress('Préparer le retour')).toBe(true);
     await routeDuRetour(s, w, state, world);
   });
@@ -980,7 +987,7 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     const { s, w } = await relaunch(first.s, [logistics(state), custody(world, state)]);
     expect(s.shows('Séra renvoie le colis au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Aucun frais pour la cliente.')).toBe(true);
-    expect(s.shows('Le code de la cliente')).toBe(false);
+    expect(s.shows('Code de remise')).toBe(false);
     expect(s.shows('On repasse un autre jour.')).toBe(false);
     expect(w.calls.some((c) => c.path === '/rider/return/open')).toBe(false);
     expect(s.canPress('Préparer le retour')).toBe(true);

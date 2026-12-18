@@ -1626,24 +1626,6 @@
     "screenClass": "instruction"
   },
   {
-    "key": "delivery.preuve_titre",
-    "fr": "Séra note votre arrivée",
-    "register": "neutral",
-    "screenClass": "status"
-  },
-  {
-    "key": "delivery.preuve_note",
-    "fr": "Un instant. Le code de la cliente arrive juste après.",
-    "register": "neutral",
-    "screenClass": "status"
-  },
-  {
-    "key": "delivery.preuve_reessayer",
-    "fr": "Réessayer",
-    "register": "neutral",
-    "screenClass": "label"
-  },
-  {
     "key": "delivery.preuve_bloquee",
     "fr": "Séra n'a pas pu enregistrer la preuve. Gardez le colis et appelez Séra pour finir la remise.",
     "register": "neutral",
@@ -1999,7 +1981,7 @@
   },
   {
     "key": "route.pas_en_garde_hint",
-    "fr": "Enregistrez d'abord le scellé. Ensuite, repartez d'ici.",
+    "fr": "Actualisez. Si rien ne change, appelez Séra.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -2980,5 +2962,227 @@
     "fr": "Prêt à partir",
     "register": "neutral",
     "screenClass": "general"
+  },
+  {
+    "key": "route.titre_depart_non_confirme",
+    "fr": "Départ non confirmé",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "route.titre_arrivee_non_confirmee",
+    "fr": "Arrivée non confirmée",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "route.depart_confirme",
+    "fr": "Séra a noté votre départ.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "route.indications_arret",
+    "fr": "Lisez le repère et le GPS à l'arrêt, pas en roulant.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "route.reessayer",
+    "fr": "Réessayer",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "route.rien_change",
+    "fr": "Rien ne change tant que Séra ne répond pas.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "remise.titre_preuve",
+    "fr": "Preuve de remise en attente",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.preuve_attente",
+    "fr": "Séra enregistre la preuve de remise.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "remise.garde_colis",
+    "fr": "Gardez le colis avec vous.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "remise.preuve_reessayer",
+    "fr": "Réessayer l'envoi",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.titre_arrivee",
+    "fr": "Arrivée chez la cliente",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.inspection_titre",
+    "fr": "Inspection du colis",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.code_a_la_fin",
+    "fr": "Le code de la cliente vient à la fin.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "remise.arrivee_confirmee",
+    "fr": "Séra a confirmé votre arrivée.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "remise.continuer_inspection",
+    "fr": "Continuer l'inspection",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.titre_prepaye",
+    "fr": "Inspection · prépayé",
+    "register": "money",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.rien_a_payer",
+    "fr": "Rien à payer à la porte.",
+    "register": "money",
+    "screenClass": "status"
+  },
+  {
+    "key": "remise.continuer_remise",
+    "fr": "Continuer la remise",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.titre_accord",
+    "fr": "Inspection · paiement à la livraison",
+    "register": "money",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.accord_avant",
+    "fr": "Enregistrez l'accord de la cliente avant le paiement.",
+    "register": "money",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "remise.enregistrer_accord",
+    "fr": "Enregistrer son accord",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.titre_code",
+    "fr": "Code de la cliente",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.code_label",
+    "fr": "Code de remise",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.code_aide",
+    "fr": "Demandez seulement le code de remise à la cliente.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "remise.code_placeholder",
+    "fr": "Saisir le code",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.valider_code",
+    "fr": "Valider le code",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.soumise",
+    "fr": "Le colis est remis seulement quand Séra confirme.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "remise.titre_code_refuse",
+    "fr": "Code refusé",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.titre_code_bloque",
+    "fr": "Code bloqué",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.titre_attente",
+    "fr": "Remise en attente",
+    "register": "money",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.verifie_autorisation",
+    "fr": "Séra n'a pas encore autorisé la remise. Gardez le colis avec vous.",
+    "register": "money",
+    "screenClass": "status"
+  },
+  {
+    "key": "remise.aucune_confirmee",
+    "fr": "Aucune remise confirmée",
+    "register": "money",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.capture_pas_preuve",
+    "fr": "Une capture d'écran ou un SMS ne prouve pas le paiement.",
+    "register": "money",
+    "screenClass": "status"
+  },
+  {
+    "key": "remise.paie_page",
+    "fr": "La cliente paie sur sa page de commande. Ensuite, actualisez.",
+    "register": "money",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "remise.actualiser_autorisation",
+    "fr": "Actualiser l'autorisation",
+    "register": "money",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.titre_confirmee",
+    "fr": "Remise confirmée",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "remise.sera_confirme",
+    "fr": "Séra a confirmé la remise.",
+    "register": "neutral",
+    "screenClass": "status"
   }
 ]

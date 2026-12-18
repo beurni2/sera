@@ -199,11 +199,19 @@ describe('⚠ PORTE-CUSTODY — the door course walks: accord → wait for the p
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(state, world)]);
 
-    // The door stage is ON screen, its primary act pressable — and the
-    // buyer's code is NOT reachable around it.
+    // Pack R33: Séra confirmed the arrival; turning the page sends nothing.
+    expect(s.shows('Séra a confirmé votre arrivée.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Le code de la cliente vient à la fin.')).toBe(true);
+    const avantIntro = w.calls.length;
+    await s.press("Continuer l'inspection");
+    expect(w.calls.length, 'turning the page is not an act').toBe(avantIntro);
+
+    // Pack R36: the door stage is ON screen, its primary act pressable — and
+    // the buyer's code is NOT reachable around it.
     expect(s.shows('La cliente regarde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.canPress("La cliente est d'accord"), 'the accept must be present AND pressable').toBe(true);
-    expect(s.shows('Le code de la cliente'), 'the code entry must wait for the accord').toBe(false);
+    expect(s.shows("Enregistrez l'accord de la cliente avant le paiement."), 'her accord comes before any payment').toBe(true);
+    expect(s.canPress('Enregistrer son accord'), 'the accept must be present AND pressable').toBe(true);
+    expect(s.shows('Code de remise'), 'the code entry must wait for the accord').toBe(false);
 
     /**
      * ⚠ AND THE PAY-AT-DOOR ARM CARRIES THE REPÈRE EXACTLY ONCE, WITH ITS VOICE
@@ -217,7 +225,7 @@ describe('⚠ PORTE-CUSTODY — the door course walks: accord → wait for the p
     expect(s.canPress('Écouter le repère'), 'the buyer’s voice, at her own door').toBe(true);
 
     await s.poll(3); // one minute while she looks
-    await s.press("La cliente est d'accord");
+    await s.press('Enregistrer son accord');
 
     // The port was CALLED (the question source scans cannot answer), with
     // the FIXED contract byte for byte — conservative category (founder
@@ -242,55 +250,74 @@ describe('⚠ PORTE-CUSTODY — the door course walks: accord → wait for the p
     expect(Object.keys(act?.body ?? {})).not.toContain('refusalColumn');
 
     // The held accord opens the code entry — the next step is REACHED.
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.type(DROP);
+    expect(s.canPress('Valider le code'), 'her code typed, the send is live').toBe(true);
   });
 
   it('⚠ the unpaid drop is an honest WAIT, and the retry after the provider’s signal really delivers', async () => {
     const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(state, world)]);
-    await s.press("La cliente est d'accord");
+    await s.press("Continuer l'inspection");
+    await s.press('Enregistrer son accord');
 
-    // The buyer has not paid yet — the code refuses BY NAME, in the money
-    // register's calm: who pays, where, and that the code will then work.
+    // The buyer has not paid yet — pack R37 « Remise en attente », in the
+    // money register's calm: Séra checks, a screenshot proves nothing, who
+    // pays and where. No amount and no « payé »: the read carries neither.
     await s.type(DROP);
-    await s.press('Confirmer la remise');
-    expect(s.shows("Le paiement n'est pas encore confirmé"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Valider le code');
+    expect(s.shows("Séra n'a pas encore autorisé la remise."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Aucune remise confirmée')).toBe(true);
+    expect(s.shows("Une capture d'écran ou un SMS ne prouve pas le paiement.")).toBe(true);
     expect(s.shows('La cliente paie sur sa page de commande.'), 'the wait must say who pays and where').toBe(true);
-    // The tree survived, and the way out is the SAME control, still usable.
-    expect(s.canPress('Confirmer la remise'), 'the send must stay usable through the wait').toBe(true);
+    expect(s.shows('Remise autorisée'), 'never a positive authorization Séra did not give').toBe(false);
+    // The tree survived, and the way on is one control, still usable — her
+    // code is not typed again, it went from memory.
+    expect(s.canPress("Actualiser l'autorisation"), 'the wait must keep a way on').toBe(true);
+    expect(s.tree.root.findAllByType('TextInput' as never), 'no field on the wait').toHaveLength(0);
+    expect(s.canPress('Un souci ?'), 'her trouble stays reachable').toBe(true);
     expect(s.shows('Livré. Merci.'), 'nothing may deliver while the provider is silent').toBe(false);
+
+    // Still unpaid: the same wait, a second fresh act.
+    await s.press("Actualiser l'autorisation");
+    expect(s.shows("Séra n'a pas encore autorisé la remise."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     // The provider confirms the door leg (never the rider — SE-I11)…
     world.paid = true;
-    await s.press('Confirmer la remise');
+    await s.press("Actualiser l'autorisation");
 
-    // …and the SAME button now finishes the course.
+    // …and the same control now finishes the course.
     expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Séra a confirmé la remise.')).toBe(true);
 
     // ⚠ THE RETRY WAS A FRESH COMMAND. custody-do commits refusals and
     // replays them verbatim for a reused command_id — an app that held its
     // id through the 409 could NEVER deliver (this fake enforces exactly
     // that), so « réessayez — le code marchera » is proven, not promised.
     const drops = w.calls.filter((c) => c.path === '/rider/delivery/drop');
-    expect(drops).toHaveLength(2);
-    expect(drops[0]?.body?.['command_id']).not.toBe(drops[1]?.body?.['command_id']);
+    expect(drops).toHaveLength(3);
+    expect(new Set(drops.map((d) => d.body?.['command_id'])).size, 'every try is its own command').toBe(3);
+    expect(drops.every((d) => JSON.stringify(d.body).includes(DROP)), 'her code went again from memory').toBe(true);
   });
 
-  it('⚠ a FULL_PREPAY course NEVER meets the inspection screen — the mode gate’s negative, driven', async () => {
+  it('⚠ a FULL_PREPAY course NEVER meets the accord screen — the mode gate’s negative, driven', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();
     const { s, w } = await toTheDoor([logistics(state), custody(state, world)]);
 
-    // Straight to the buyer's code: no accord screen, no accord act, ever.
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    expect(s.shows('La cliente regarde le colis.'), 'the inspection screen must not exist off the door mode').toBe(false);
-    expect(s.shows("La cliente est d'accord")).toBe(false);
+    // Pack R33 then R35: nothing to pay at the door, no accord screen, no accord act, ever.
+    await s.press("Continuer l'inspection");
+    expect(s.shows('Rien à payer à la porte.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows("Enregistrez l'accord de la cliente"), 'the accord screen must not exist off the door mode').toBe(false);
+    expect(s.shows('Enregistrer son accord')).toBe(false);
+    await s.press('Continuer la remise');
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(w.calls.some((c) => c.path === '/rider/door/inspection'), 'no inspection act may fire off the door mode').toBe(false);
 
     // And the course still finishes exactly as before this slice.
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.')).toBe(true);
   });
 });

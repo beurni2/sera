@@ -209,10 +209,13 @@ async function annuleeALaPorte(m: Monde): Promise<{ s: Screen; w: ReturnType<typ
   await s.press('Envoyer la vérification');
   await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
+  // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+  await s.press("Continuer l'inspection");
+  if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
   expect(m.preuve, `at the door: ${ecran(s)}`).toBe(true);
   m.annulee = true;
   await s.type(DROP);
-  await s.press('Confirmer la remise');
+  await s.press('Valider le code');
   expect(s.shows(ANNULEE), `the rider is told: ${ecran(s)}`).toBe(true);
   return { s, w };
 }

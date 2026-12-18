@@ -76,6 +76,17 @@ export function __resetSources(): void {
   sources.length = 0;
 }
 
+/**
+ * Players whose last native word was a successful `play()` — sound coming out
+ * of the phone. `pause()` and `release()` take a player out. A walk asks this
+ * when the voice row has left the screen, where no text can say whether the
+ * note stopped. Sound, not appearance.
+ */
+const enLecture = new Set<object>();
+export function __enLecture(): number {
+  return enLecture.size;
+}
+
 class AudioPlayer {
   private dead = false;
   private listener: ((s: Status) => void) | null = null;
@@ -101,10 +112,12 @@ class AudioPlayer {
     // A successful load: `isLoaded` rides every real status of a 'ready'
     // player (`AudioPlayer.kt` l.204/210) — a double that omitted it would
     // starve the port's load-confirmation and false-fire its watchdog.
+    enLecture.add(this);
     this.listener?.({ playing: true, currentTime: 0, isLoaded: true, playbackState: 'ready' });
   }
   pause(): void {
     this.native('pause');
+    enLecture.delete(this);
   }
   seekTo(): void {
     this.native('seekTo');
@@ -116,6 +129,7 @@ class AudioPlayer {
   /** SharedObject.release(): DETACHES. Safe on an already-detached object. */
   release(): void {
     this.dead = true;
+    enLecture.delete(this);
   }
   addListener(_event: 'playbackStatusUpdate', fn: (s: Status) => void): { remove: () => void } {
     this.listener = fn;

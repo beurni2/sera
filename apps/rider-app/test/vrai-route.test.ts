@@ -77,7 +77,8 @@ describe('VRAI-ROUTE — the held-package arm runs seal -> En route -> arrivé -
 
   it('the screens render in the l.63 order: En route, arrivé, code — each after the last', () => {
     expect(at("route.en_route_action")).toBeLessThan(at("route.arrive_action"));
-    expect(at("route.arrive_action")).toBeLessThan(at("delivery.code_title"));
+    // Séra R4: the code card is titled by its own label (pack R39).
+    expect(at("route.arrive_action")).toBeLessThan(at("remise.code_label"));
     /**
      * ⚠ AND NO CAMERA STANDS BETWEEN THE ARRIVAL AND THE CODE. This is the
      * founder's flow asserted as an ABSENCE — « je suis arrivé » then « le code
@@ -97,7 +98,7 @@ describe('VRAI-ROUTE — the held-package arm runs seal -> En route -> arrivé -
      * that goes anywhere, which is exactly what the send button used to
      * prevent before it was removed.
      */
-    expect(held, 'a retry where retrying can work').toContain("t('delivery.preuve_reessayer')");
+    expect(held, 'a retry where retrying can work').toContain("t('remise.preuve_reessayer')");
     expect(held, '…including after a rotated rider code').toContain("evidencePhase.answer.kind === 'unauthorized'");
     expect(held, 'and a named way out where it cannot').toContain("t('delivery.preuve_bloquee')");
   });

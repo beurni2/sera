@@ -116,19 +116,22 @@ describe('a code still on its way, at her door', () => {
     await s.press('Envoyer la vérification');
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(s.shows('Séra n\'a pas encore reçu le code de la cliente.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Ce n\'est pas le bon code.'), 'a code on its way is never told as wrong').toBe(false);
     expect(s.shows('Séra a refusé.')).toBe(false);
-    expect(s.canPress('Confirmer la remise'), 'the send stays reachable').toBe(true);
+    expect(s.canPress('Valider le code'), 'the send stays reachable').toBe(true);
 
     door.arm();
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     const ids = idsOf(w, '/rider/delivery/drop');
     expect(ids, 'two sends').toHaveLength(2);
@@ -148,8 +151,11 @@ describe('a code still on its way, at her door', () => {
     await s.press('Envoyer la vérification');
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
+    // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
     await s.type('FAUX-1');
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Ce n\'est pas le bon code.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Séra n\'a pas encore reçu le code de la cliente.')).toBe(false);
     s.unmount();

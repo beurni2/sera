@@ -92,6 +92,9 @@ async function aLaPorte(s: Screen): Promise<void> {
   await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
   for (let i = 0; i < 4; i += 1) await s.settle();
+  // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+  await s.press("Continuer l'inspection");
+  if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
 }
 const refus = (w: Wire) => w.calls.filter((c) => c.path === '/rider/door/refusal').map((c) => c.body?.['reasonCode']);
 const ecran = (s: Screen): string => JSON.stringify(s.texts());
@@ -101,7 +104,7 @@ describe('the reasons a rider can give at the door', () => {
     const w = wire([course('ord-porte', PORTE), custody()]);
     const s = await mountRider();
     await aLaPorte(s);
-    expect(s.canPress("La cliente est d'accord"), ecran(s)).toBe(true);
+    expect(s.canPress('Enregistrer son accord'), ecran(s)).toBe(true);
 
     await s.press('Un souci ?');
     expect(s.shows('Dites-nous ce qui bloque.'), ecran(s)).toBe(true);
@@ -109,8 +112,8 @@ describe('the reasons a rider can give at the door', () => {
     expect(s.shows(ARGENT) || s.shows(PANNE), `no money reason before her accord: ${ecran(s)}`).toBe(false);
     await s.press('Retour');
 
-    await s.press("La cliente est d'accord");
-    expect(s.shows('Le code de la cliente'), ecran(s)).toBe(true);
+    await s.press('Enregistrer son accord');
+    expect(s.shows('Code de remise'), ecran(s)).toBe(true);
     await s.press('Un souci ?');
     expect(s.canPress(ARGENT) && s.canPress(PANNE), ecran(s)).toBe(true);
     await s.press(ARGENT);

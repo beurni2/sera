@@ -112,6 +112,31 @@ const TITRE_RAMASSAGE: Record<EtatRamassage, string> = {
   scelle_non_confirme: 'seal.titre_non_confirme',
 };
 
+/** Séra R4 phase 5 — the road (pack R31–R32): on the way to her, or the
+ *  departure or the arrival Séra has not confirmed. */
+type EtatRoute = 'depart_non_confirme' | 'en_route' | 'arrivee_non_confirmee';
+const TITRE_ROUTE: Record<EtatRoute, string> = {
+  depart_non_confirme: 'route.titre_depart_non_confirme',
+  en_route: 'route.arrivee_titre',
+  arrivee_non_confirmee: 'route.titre_arrivee_non_confirmee',
+};
+/** Séra R4 phase 5 — her door, one order (pack R33–R39, R41–R43): the
+ *  proof on its way, the arrival, the inspection by payment mode, the
+ *  payment wait, her code and what Séra answered to it, the confirmed
+ *  hand-over. A package's door keeps its own screens. */
+type EtatPorte = 'preuve' | 'arrivee' | 'prepaye' | 'accord' | 'attente' | 'code' | 'code_refuse' | 'code_bloque' | 'confirmee';
+const TITRE_PORTE: Record<EtatPorte, string> = {
+  preuve: 'remise.titre_preuve',
+  arrivee: 'remise.titre_arrivee',
+  prepaye: 'remise.titre_prepaye',
+  accord: 'remise.titre_accord',
+  attente: 'remise.titre_attente',
+  code: 'remise.titre_code',
+  code_refuse: 'remise.titre_code_refuse',
+  code_bloque: 'remise.titre_code_bloque',
+  confirmee: 'remise.titre_confirmee',
+};
+
 /** PORTE-CUSTODY part C — the conservative category the door inspection
  *  sends while no category rides the task (founder ruling 2026-08-14,
  *  decision (b): category-less products inspect under the conservative
@@ -244,6 +269,7 @@ import {
   Keypad as FasoKeypad,
   VoicePlayRow as FasoVoicePlayRow,
   type ChipTone,
+  type EtapeCourse,
 } from './src/ui/faso-kit';
 import { dureeVoix, mediaUrl, resolveRepereAudio, type RepereAudioEtat } from './src/net/repere-audio';
 import {
@@ -611,6 +637,16 @@ export default function App() {
    *  ordinary drop right then — on a pay-at-door course once this visit's
    *  accord is recorded, see `visitePorte`); a relaunch simply asks again. */
   const [clientRevenu, setClientRevenu] = useState(false);
+  /** Phase 5 (pack R33, R35) — screen state only, never ledger state: he read
+   *  the arrival screen, and the prepaid inspection, for this course and
+   *  passage. Nothing is sent; a relaunch shows them again. */
+  const [porteLue, setPorteLue] = useState<string | null>(null);
+  const [remiseOuverte, setRemiseOuverte] = useState<string | null>(null);
+  /** Pack R37 — Séra's last word on her code was « payment not confirmed »:
+   *  the wait stays on screen while « Actualiser l'autorisation » asks again.
+   *  Her code is kept in memory for that one resend, never stored. */
+  const [attenteAutorisation, setAttenteAutorisation] = useState(false);
+  const dernierCode = useRef<string | null>(null);
   /**
    * Which door visit of this course the rider is on: 0 the first, one more
    * each time « Le client est là » takes him back to her door, or a next
@@ -1872,6 +1908,7 @@ export default function App() {
        */
       const remise = colis === null ? [liveAssignment.orderId] : aRemettreIds;
       remiseEnVol.current = remise;
+      if (colis === null) dernierCode.current = dropCode;
       const attempt = attemptFor(key);
       runAct(setDropPhase, () =>
         surColis(remise, attempt, (orderId, commandId) => custodyActs.confirmDrop({ commandId, orderId, dropCode }, riderCode), TENU.remise, {
@@ -1884,6 +1921,20 @@ export default function App() {
     },
     [custodyActs, riderCode, liveAssignment, dropPhase, runAct, attemptFor, oublierTentative, surColis, colis, aRemettreIds],
   );
+
+  /** Pack R37 — the payment wait holds while its own resend is in flight,
+   *  and through a resend that never reached Séra (offline, no answer: the
+   *  same command goes again, replay-safe). Any other answer ends it, and
+   *  her code leaves memory with it. */
+  useEffect(() => {
+    if (dropPhase.kind === 'working') return;
+    const perdue = dropPhase.kind === 'answered' && (dropPhase.answer.kind === 'offline' || dropPhase.answer.kind === 'unreachable');
+    const attente = perdue
+      ? attenteAutorisation
+      : dropPhase.kind === 'answered' && dropPhase.answer.kind === 'refused' && dropPhase.answer.reason === 'door_payment_not_confirmed';
+    setAttenteAutorisation(attente);
+    if (!attente) dernierCode.current = null;
+  }, [dropPhase, attenteAutorisation]);
 
   /**
    * ═══ RETOUR-VIVANT-1 — THE LADDER AND THE ROAD HOME, WIRED ═══
@@ -3350,6 +3401,111 @@ export default function App() {
     !allerAuRamassage &&
     packageIsHeld(sealPhase, remembered) &&
     !roadDeparted(departPhase, remembered);
+  /** Phase 5 — the road and her door, once Séra placed the parcel with him
+   *  (the road home keeps its own screens). Every state comes from Séra's
+   *  answers and read; a tap alone only turns a page he has read. */
+  const surLaRoute =
+    ecranService === null &&
+    liveAssignment !== null &&
+    liveAssignment.status === 'acknowledged' &&
+    liveSession?.manifest.currentStop?.kind !== 'retour' &&
+    !allerAuRamassage &&
+    etatRamassage === null &&
+    packageIsHeld(sealPhase, remembered) &&
+    !dropDone(dropPhase);
+  const parti = roadDeparted(departPhase, remembered);
+  const arrive = roadArrived(arrivePhase, remembered);
+  /** R30/R32 before the departure, R31/R32 on the way: the holder first. */
+  const cadreRoute = surLaRoute && !arrive;
+  const etatRoute: EtatRoute | null = !cadreRoute
+    ? null
+    : !parti
+      ? departPhase.kind === 'answered'
+        ? 'depart_non_confirme'
+        : null
+      : arrivePhase.kind === 'answered'
+        ? 'arrivee_non_confirmee'
+        : 'en_route';
+  /** The arms the course screen puts before the proof (the road home, the
+   *  ladder's window and poster, the reason list): when one holds, the proof
+   *  screen is not his screen. */
+  const brasAvantPreuve =
+    returnDone(handoverPhase) ||
+    (colis === null ? returnRoadOpen(returnOpenPhase, liveAssignment?.codeRetour ?? null, remembered) : enRetourIds.length > 0 && !colisPorteDue) ||
+    refusedFinalDue(expirePhase, remembered) ||
+    validRejectionDue(inspectionPhase, remembered) ||
+    retourDecide ||
+    retourDejaDecide ||
+    (rescheduleDue(expirePhase, remembered, passageCourant) && !clientRevenu) ||
+    (windowIsOpen(refusalPhase) && !reessaiEnCours && passageCourant < 2 && !payeeDansFenetre) ||
+    raisonOuverte;
+  /** Nothing done at this door yet on this visit: the arrival and the
+   *  prepaid inspection are pages to read before the acts. */
+  const porteVierge =
+    // An act sent from R33/R35 keeps its page until Séra answers it.
+    refusalPhase.kind !== 'answered' &&
+    inspectionPhase.kind !== 'answered' &&
+    dropPhase.kind === 'idle' &&
+    expirePhase.kind === 'idle' &&
+    !reessaiEnCours &&
+    !clientRevenu;
+  const cleIntro = liveAssignment === null ? null : `${liveAssignment.assignmentId}|${liveAssignment.orderId}|${passageCourant}`;
+  /** Her code, by Séra's last answer to it (R39, R41, R42) — R37 while the
+   *  payment is not confirmed, also during its own resend. */
+  const etatCode: EtatPorte =
+    (attenteAutorisation &&
+      (dropPhase.kind === 'working' ||
+        (dropPhase.kind === 'answered' && (dropPhase.answer.kind === 'offline' || dropPhase.answer.kind === 'unreachable')))) ||
+    (dropPhase.kind === 'answered' && dropPhase.answer.kind === 'refused' && dropPhase.answer.reason === 'door_payment_not_confirmed')
+      ? 'attente'
+      : dropPhase.kind === 'answered' && dropPhase.answer.kind === 'refused' && dropPhase.answer.reason === 'drop_code_refused'
+        ? 'code_refuse'
+        : dropPhase.kind === 'answered' && dropPhase.answer.kind === 'refused' && dropPhase.answer.reason === 'drop_code_locked'
+          ? 'code_bloque'
+          : 'code';
+  const etatPorte: EtatPorte | null =
+    ecranService !== null || liveAssignment === null
+      ? null
+      : dropDone(dropPhase)
+        ? 'confirmee'
+        : !surLaRoute || !arrive
+          ? null
+          : !evidenceIsHeld(evidencePhase)
+            ? brasAvantPreuve
+              ? null
+              : 'preuve'
+            : colis !== null || !porteOuverte || raisonOuverte
+              ? null
+              : porteVierge && porteLue !== cleIntro
+                ? 'arrivee'
+                : liveAssignment.paymentMode === MODE_PORTE
+                  ? inspectionIsHeld(inspectionPhase)
+                    ? etatCode
+                    : 'accord'
+                  : liveAssignment.paymentMode === 'FULL_PREPAY' && porteVierge && remiseOuverte !== cleIntro
+                    ? 'prepaye'
+                    : etatCode;
+  /** The holder card leads every road and door screen until her hand-over. */
+  const gardeEnTete = cadreRoute || (etatPorte !== null && etatPorte !== 'confirmee');
+  /** The four stages, from confirmed acts only; the road home and the
+   *  ladder's screens get no strip. */
+  const etapeStrip: EtapeCourse | null =
+    allerAuRamassage || etatRamassage !== null || pretAPartir || (cadreRoute && !parti && liveAssignment?.passage === 1)
+      ? 'ramassage'
+      : cadreRoute && parti
+        ? 'en_route'
+        : // « Terminée » needs the recorded final outcome: a package with
+          // articles still going home is not finished.
+          etatPorte === 'confirmee' && !(colis !== null && enRetourIds.length > 0)
+          ? 'terminee'
+          : etatPorte !== null
+            ? 'remise'
+            : null;
+  /** R43 draws no voice row: the note stops with the hand-over. */
+  const remiseFaite = etatPorte === 'confirmee';
+  useEffect(() => {
+    if (remiseFaite) repereAudio?.stop();
+  }, [remiseFaite, repereAudio]);
   const titreEcran = coursePerdue
     ? 'course.titre_indispo'
     : ecranService !== null
@@ -3360,9 +3516,13 @@ export default function App() {
           ? 'course.titre_ramassage'
           : etatRamassage !== null
             ? TITRE_RAMASSAGE[etatRamassage]
-            : pretAPartir
-              ? 'route.pret_titre'
-              : 'signin.greeting';
+            : etatRoute !== null
+              ? TITRE_ROUTE[etatRoute]
+              : pretAPartir
+                ? 'route.pret_titre'
+                : etatPorte !== null
+                  ? TITRE_PORTE[etatPorte]
+                  : 'signin.greeting';
   /** The custody read in the rider's words (pack R12/R60/R61): a package the
    *  ledger places with him, none, or a read Séra could not make — never
    *  « aucun colis » for a read that failed. */
@@ -3611,7 +3771,7 @@ export default function App() {
              * instead of offering a button that would record nothing.
              */
             <FpIn style={styles.stackGap}>
-              {allerAuRamassage || etatRamassage !== null || pretAPartir ? <FasoStageStrip current="ramassage" /> : null}
+              {etapeStrip !== null ? <FasoStageStrip current={etapeStrip} /> : null}
               <FasoScreenTitle>{t(titreEcran)}</FasoScreenTitle>
               {/**
                 * ═══ COURSIER-EN-SERVICE (founder report 2026-08-08) ═══
@@ -4089,6 +4249,23 @@ export default function App() {
                     * that way. The wired arm now uses the SAME card and the
                     * SAME catalog labels; the ids stay server-side.
                     */}
+                  {/* Phase 5 (pack R30–R42) — on the road and at her door the
+                      holder leads: Séra's word placed the parcel with him. */}
+                  {gardeEnTete ? (
+                    <FasoFactCard
+                      title={t('ramassage.garde_vous')}
+                      lines={[
+                        ...(colis !== null
+                          ? [`${t('colis.un_colis')} ${articlesPortes.length} ${t(articlesPortes.length === 1 ? 'colis.article_un' : 'colis.articles')}`]
+                          : []),
+                        ...(cadreRoute ? [t(parti ? 'route.depart_confirme' : 'ramassage.prise_confirmee')] : []),
+                      ]}
+                    />
+                  ) : null}
+                  {/* R43: the hand-over is done; the place, the voice and the
+                      course chips leave with the parcel. */}
+                  {etatPorte === 'confirmee' ? null : (
+                  <>
                   {assignmentLines !== null ? (
                     <FasoLandmarkCard
                       zone={assignmentLines[2]}
@@ -4112,8 +4289,9 @@ export default function App() {
                       written repère for every rung — pickup, road, arrival,
                       door. */}
                   {RepereVoix()}
-                  <FasoStatusChip tone="info" label={t(assignmentStateKey(liveAssignment.status))} />
-                  {colis !== null ? (
+                  {/* The strip and the holder card say the stage there. */}
+                  {gardeEnTete ? null : <FasoStatusChip tone="info" label={t(assignmentStateKey(liveAssignment.status))} />}
+                  {colis !== null && !gardeEnTete ? (
                     <FasoStatusChip tone="accent" label={`${t('colis.un_colis')} ${articlesPortes.length} ${t(articlesPortes.length === 1 ? 'colis.article_un' : 'colis.articles')}`} />
                   ) : null}
                   {/* An article of the bag cancelled at the stall stays with its
@@ -4127,7 +4305,7 @@ export default function App() {
                       logistics derives it from the book and the LEDGER (never
                       this phone's guess): pickup at the seller until custody
                       is his, then the delivery, or the return. */}
-                  {liveSession?.manifest.currentStop !== null && liveSession?.manifest.currentStop !== undefined ? (
+                  {!gardeEnTete && liveSession?.manifest.currentStop !== null && liveSession?.manifest.currentStop !== undefined ? (
                     <FasoStatusChip tone="accent" label={`${t('manifeste.etape_prefixe')} ${t(etapeKey(liveSession.manifest.currentStop.kind))}`} />
                   ) : null}
                   {/* SE3.2 — the desk authorized ending the day with this
@@ -4152,6 +4330,8 @@ export default function App() {
                       ) : null}
                     </>
                   ) : null}
+                  </>
+                  )}
 
                   {/* Held: Séra's word placed the parcel with him (the stall's
                       screens, before it, are their own arm above). */}
@@ -4191,38 +4371,43 @@ export default function App() {
                        * IS the waiting state, since the whole tree is one screen
                        * driven by `/rider/moi`.
                        *
-                       * TWO WAYS OUT ON PURPOSE, and neither is a hidden gesture:
-                       * the scrim still answers a tap (it always looked like it
-                       * should), and a NAMED primary button says what it does. A
-                       * screen whose only exit is « tap somewhere » is the same
-                       * failure one step quieter.
+                       * The way out is a NAMED primary button that says what it
+                       * does — never a hidden gesture: a screen whose only exit
+                       * is « tap somewhere » is the same failure one step
+                       * quieter. Pack R43 « Remise confirmée » (phase 5): only
+                       * Séra's recorded answer says it; no scrim, no payout.
                        */
-                      <FasoCard>
+                      <>
+                        <FasoNotice tone="ok" live lines={[t('delivery.done'), t('remise.sera_confirme')]} />
                         {/* COLIS-FOURNISSEUR-1 — a split package is not over at
                             the buyer's door: what she kept is remis, what she
                             refused still rides home. The way out says so. */}
                         {colis !== null && enRetourIds.length > 0 ? (
-                          <FasoCelebration
-                            label={t('delivery.done')}
-                            sublabel={t('colis.livre_suite')}
-                            actionNote={t('colis.vers_retour_note')}
-                            actionLabel={t('colis.vers_retour')}
-                            onDone={() => setDropPhase(ACT_IDLE)}
-                          />
+                          <>
+                            <FasoBody>{t('colis.livre_suite')}</FasoBody>
+                            <FasoBody>{t('colis.vers_retour_note')}</FasoBody>
+                            <FasoPrimaryButton label={t('colis.vers_retour')} onPress={() => setDropPhase(ACT_IDLE)} />
+                          </>
                         ) : (
-                          <FasoCelebration
-                            label={t('delivery.done')}
-                            sublabel={t('delivery.done_next')}
-                            actionNote={t('delivered.retour_service')}
-                            actionLabel={t('delivered.fermer')}
-                            onDone={() => setDropPhase(ACT_IDLE)}
-                          />
+                          <>
+                            <FasoBody>{t('delivery.done_next')}</FasoBody>
+                            <FasoBody>{t('delivered.retour_service')}</FasoBody>
+                            {/* The read comes first: once it lands the course
+                                is closed there, so the code card never comes
+                                back over a recorded hand-over. */}
+                            <FasoPrimaryButton
+                              label={t(relecture ? 'acts.sending' : 'delivered.fermer')}
+                              disabled={relecture}
+                              onPress={() => relireAvec(() => setDropPhase(ACT_IDLE))}
+                            />
+                          </>
                         )}
-                      </FasoCard>
+                      </>
                     ) : (
                       <>
-                        {/* R30 says it itself, in its own card. */}
-                        {pretAPartir ? null : (
+                        {/* R30 says it itself, in its own card; on the road
+                            and at the door the holder card already does. */}
+                        {pretAPartir || gardeEnTete ? null : (
                           <FasoCard>
                             <ProofLine label={t('acts.custody_taken')} />
                           </FasoCard>
@@ -4244,11 +4429,37 @@ export default function App() {
                           * offline gets its honest sentence in place.
                           */}
                         {!roadDeparted(departPhase, remembered) ? (
+                          etatRoute === 'depart_non_confirme' && departPhase.kind === 'answered' ? (
+                            /* Pack R32 — the departure Séra has not confirmed,
+                               by its own named answer; the last confirmed stage
+                               (the parcel with him) stays above. « Réessayer »
+                               is the same act under the same command id, so
+                               Séra replays what it may already have recorded;
+                               the read cannot say it. */
+                            (() => {
+                              const o = departOutcome(departPhase.answer);
+                              return (
+                                <>
+                                  <FasoNotice
+                                    tone={o.tone === 'waiting' ? 'warn' : 'bad'}
+                                    live
+                                    lines={[t(o.title), ...(o.hint === undefined ? [] : [t(o.hint)]), ...(o.tone === 'waiting' ? [t('route.rien_change')] : [])]}
+                                  />
+                                  <FasoPrimaryButton label={t('route.reessayer')} onPress={sendDepart} />
+                                  {/* relire ignores a tap while its read is in flight. */}
+                                  <FasoSecondaryButton label={t(relecture ? 'acts.sending' : 'service.actualiser')} onPress={relire} />
+                                </>
+                              );
+                            })()
+                          ) : (
                           <>
                             {/* R30 « Prêt à partir » — custody is his by Séra's
                                 answer; leaving is its own act, recorded only on
-                                Séra's word, never on this tap. */}
-                            <FasoFactCard title={t('ramassage.garde_vous')} lines={[t('ramassage.prise_confirmee')]} />
+                                Séra's word, never on this tap. The holder card
+                                leads the screen above, except on the road home. */}
+                            {cadreRoute ? null : (
+                              <FasoFactCard title={t('ramassage.garde_vous')} lines={[t('ramassage.prise_confirmee')]} />
+                            )}
                             <FasoBody>{t('route.depart_body')}</FasoBody>
                             <FasoPrimaryButton
                               label={t(departPhase.kind === 'working' ? 'acts.sending' : 'route.en_route_action')}
@@ -4270,9 +4481,38 @@ export default function App() {
                               })()
                             ) : null}
                           </>
+                          )
                         ) : !roadArrived(arrivePhase, remembered) ? (
+                          etatRoute === 'arrivee_non_confirmee' && arrivePhase.kind === 'answered' ? (
+                            /* Pack R32 — the arrival Séra has not confirmed: the
+                               departure it did confirm stays above, and the
+                               same act goes again under the same id. */
+                            (() => {
+                              const o = arriveOutcome(arrivePhase.answer);
+                              return (
+                                <>
+                                  <FasoNotice
+                                    tone={o.tone === 'waiting' ? 'warn' : 'bad'}
+                                    live
+                                    lines={[t(o.title), ...(o.hint === undefined ? [] : [t(o.hint)]), ...(o.tone === 'waiting' ? [t('route.rien_change')] : [])]}
+                                  />
+                                  <FasoPrimaryButton label={t('route.reessayer')} onPress={sendArrive} />
+                                  {/* relire ignores a tap while its read is in flight. */}
+                                  <FasoSecondaryButton label={t(relecture ? 'acts.sending' : 'service.actualiser')} onPress={relire} />
+                                </>
+                              );
+                            })()
+                          ) : (
                           <>
-                            <FasoPosterTitle>{t('route.arrivee_titre')}</FasoPosterTitle>
+                            {/* Pack R31 — the place leads above (the landmark,
+                                her voice, the GPS); the one act is the arrival,
+                                recorded on Séra's word. On the road home the
+                                old title stays in the arm. */}
+                            {etatRoute === 'en_route' ? (
+                              <FasoBody>{t('route.indications_arret')}</FasoBody>
+                            ) : (
+                              <FasoPosterTitle>{t('route.arrivee_titre')}</FasoPosterTitle>
+                            )}
                             {/* ⚠ NO SECOND LANDMARK CARD HERE (founder,
                                 2026-08-15: « the written repère is showing
                                 twice »). The destination still leads — the
@@ -4302,6 +4542,7 @@ export default function App() {
                               })()
                             ) : null}
                           </>
+                          )
                         ) : colis !== null && colisPorteDue && colisEchelleAuRepos && evidenceIsHeld(evidencePhase) ? (
                           /* COLIS-FOURNISSEUR-1 — the package's door: each
                              article kept or refused, then her one code. */
@@ -4564,8 +4805,14 @@ export default function App() {
                            * takes over.
                            */
                           <>
-                            <FasoPosterTitle>{t('delivery.title')}</FasoPosterTitle>
-                            <FasoBody>{t('delivery.body')}</FasoBody>
+                            {/* Pack R34 « Preuve de remise en attente »: the
+                                screen title says it; her code is not asked yet. */}
+                            {etatPorte === 'preuve' ? null : (
+                              <>
+                                <FasoPosterTitle>{t('delivery.title')}</FasoPosterTitle>
+                                <FasoBody>{t('delivery.body')}</FasoBody>
+                              </>
+                            )}
                             {idsRemise === null || sealPourRemise === null || colisSansChaine ? (
                               /* The ids the bundle must name are gone (a Worker
                                  that predates the chain answer, and a session
@@ -4578,19 +4825,17 @@ export default function App() {
                                 const o = evidenceOutcome(evidencePhase.answer);
                                 return (
                                   <>
-                                    <FasoCard>
-                                      <FasoStatusChip
-                                        tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
-                                        label={t(o.title)}
-                                      />
-                                      {/* ⚠ THE HINT WAS BEING SWALLOWED HERE,
-                                          alone among the five acts. An offline
-                                          submit showed « Pas de réseau. » and
-                                          dropped « Réessayez ici même » — the
-                                          one line that tells the rider the
-                                          button below is real. */}
-                                      {o.hint === undefined ? null : <FasoBody>{t(o.hint)}</FasoBody>}
-                                    </FasoCard>
+                                    {/* ⚠ THE HINT WAS BEING SWALLOWED HERE,
+                                        alone among the five acts. An offline
+                                        submit showed « Pas de réseau. » and
+                                        dropped « Réessayez ici même » — the
+                                        one line that tells the rider the
+                                        button below is real. */}
+                                    <FasoNotice
+                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
+                                      live
+                                      lines={[t(o.title), ...(o.hint === undefined ? [] : [t(o.hint)]), t('remise.garde_colis')]}
+                                    />
                                     {ArriveeAReprendre(evidencePhase)}
                                     {/**
                                       * ⚠ THE DOOR'S ACT IS AUTOMATIC, SO THIS
@@ -4617,7 +4862,7 @@ export default function App() {
                                       */}
                                     {o.tone === 'waiting' || evidencePhase.answer.kind === 'unauthorized' ? (
                                       <FasoPrimaryButton
-                                        label={t('delivery.preuve_reessayer')}
+                                        label={t('remise.preuve_reessayer')}
                                         onPress={sendDeliveryEvidence}
                                       />
                                     ) : (
@@ -4636,7 +4881,7 @@ export default function App() {
                                 );
                               })()
                             ) : (
-                              <FasoPendingNotice title={t('delivery.preuve_titre')} lines={[t('delivery.preuve_note')]} />
+                              <FasoPendingNotice lines={[t('remise.preuve_attente'), t('remise.garde_colis')]} />
                             )}
                           </>
                         ) : colis !== null ? (
@@ -4647,6 +4892,30 @@ export default function App() {
                             <FasoPosterTitle>{t('colis.fin_titre')}</FasoPosterTitle>
                             <FasoPendingNotice title={t('colis.fin_note')} lines={[t('delivery.done_next')]} />
                             <FasoPrimaryButton label={t('delivered.fermer')} onPress={refreshSession} />
+                          </>
+                        ) : etatPorte === 'arrivee' ? (
+                          /* Pack R33 « Arrivée chez la cliente » — Séra noted
+                             the arrival and the proof; what comes next is said
+                             before any act, and her code comes last. Turning
+                             the page sends nothing. */
+                          <>
+                            <FasoFactCard title={t('remise.inspection_titre')} lines={[t('inspect.body'), t('remise.code_a_la_fin')]} />
+                            <FasoNotice tone="info" lines={[t('remise.arrivee_confirmee')]} />
+                            <FasoPrimaryButton label={t('remise.continuer_inspection')} onPress={() => setPorteLue(cleIntro)} />
+                            {/* She is looking at the parcel now: her refusal
+                                after the inspection is offered here as on
+                                every inspection screen. */}
+                            {PorteSoucis(true)}
+                          </>
+                        ) : etatPorte === 'prepaye' ? (
+                          /* Pack R35 « Inspection · prépayé » — only when Séra's
+                             course says the order is fully paid: nothing to
+                             ask at the door, her refusal still hers. */
+                          <>
+                            <FasoFactCard title={t('remise.inspection_titre')} lines={[t('inspect.body'), t('remise.code_a_la_fin')]} />
+                            <FasoNotice tone="ok" lines={[t('remise.rien_a_payer')]} />
+                            <FasoPrimaryButton label={t('remise.continuer_remise')} onPress={() => setRemiseOuverte(cleIntro)} />
+                            {PorteSoucis(true)}
                           </>
                         ) : liveAssignment.paymentMode === MODE_PORTE && !inspectionIsHeld(inspectionPhase) ? (
                           /**
@@ -4668,11 +4937,15 @@ export default function App() {
                            * authority and the rider retries after the buyer
                            * pays (SE-I11: the rider can never assert payment).
                            */
+                          /* Pack R36 « Inspection · paiement à la livraison »:
+                             her accord is recorded first, and it says nothing
+                             about payment — Séra hears that from the payment
+                             provider alone. */
                           <>
-                            <FasoPosterTitle>{t('inspect.title')}</FasoPosterTitle>
-                            <FasoBody>{t('inspect.body')}</FasoBody>
+                            <FasoFactCard title={t('remise.inspection_titre')} lines={[t('inspect.body'), t('remise.code_a_la_fin')]} />
+                            <FasoNotice tone="info" lines={[t('remise.accord_avant')]} />
                             <FasoPrimaryButton
-                              label={t(inspectionPhase.kind === 'working' ? 'acts.sending' : 'inspect.accept_action')}
+                              label={t(inspectionPhase.kind === 'working' ? 'acts.sending' : 'remise.enregistrer_accord')}
                               disabled={inspectionPhase.kind === 'working'}
                               onPress={sendDoorInspection}
                             />
@@ -4680,15 +4953,13 @@ export default function App() {
                               (() => {
                                 const o = inspectionOutcome(inspectionPhase.answer);
                                 return (
-                                  <>
-                                    <FasoStatusChip
-                                      tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
-                                      label={t(o.title)}
-                                    />
-                                    {/* On a later passage « Un souci ? » below already says to
-                                        call Séra: one call line, never two. */}
-                                    {o.hint === undefined || (ladderSpent && o.hint === 'acts.refused_hint') ? null : <FasoBody>{t(o.hint)}</FasoBody>}
-                                  </>
+                                  <FasoNotice
+                                    tone={o.tone === 'ok' ? 'ok' : o.tone === 'waiting' ? 'warn' : 'bad'}
+                                    live
+                                    // On a later passage « Un souci ? » below already says to
+                                    // call Séra: one call line, never two.
+                                    lines={[t(o.title), ...(o.hint === undefined || (ladderSpent && o.hint === 'acts.refused_hint') ? [] : [t(o.hint)])]}
+                                  />
                                 );
                               })()
                             ) : null}
@@ -4697,15 +4968,48 @@ export default function App() {
                                 her valid refusal, or « Un souci ? ». */}
                             {PorteSoucis(true)}
                           </>
+                        ) : etatPorte === 'attente' ? (
+                          /* Pack R37 « Remise en attente » — Séra refused the
+                             hand-over because the door payment is not
+                             confirmed. Neutral words: no amount, no « payé »
+                             (the rider's read carries neither). The one way
+                             on presents her code again, from memory only,
+                             as a fresh act Séra judges against the world as
+                             it now stands. */
+                          <>
+                            <FasoNotice tone="warn" live lines={[t('remise.verifie_autorisation')]} />
+                            <FasoFactCard title={t('remise.aucune_confirmee')} lines={[t('remise.capture_pas_preuve')]} />
+                            <FasoBody>{t('remise.paie_page')}</FasoBody>
+                            <FasoPrimaryButton
+                              label={t(dropPhase.kind === 'working' ? 'acts.sending' : 'remise.actualiser_autorisation')}
+                              disabled={dropPhase.kind === 'working'}
+                              onPress={() => {
+                                if (dernierCode.current !== null) sendDrop(dernierCode.current);
+                              }}
+                            />
+                            {dropPhase.kind === 'answered' && dropPhase.answer.kind !== 'refused' ? (
+                              (() => {
+                                const o = dropOutcome(dropPhase.answer);
+                                return <FasoNotice tone="warn" live lines={[t(o.title), ...(o.hint === undefined ? [] : [t(o.hint)])]} />;
+                              })()
+                            ) : null}
+                            {ArriveeAReprendre(inspectionPhase)}
+                            {PorteSoucis(liveAssignment.paymentMode !== MODE_PORTE)}
+                          </>
                         ) : (
                           <>
-                            <FasoPosterTitle>{t('delivery.code_title')}</FasoPosterTitle>
+                            {/* Pack R39/R41/R42 — the code is the last step;
+                                the screen's title says which of the three
+                                this is, the field stays (a locked code is
+                                re-typed once Séra unlocks it). */}
                             <FasoActCode
+                              champ
+                              note={t('remise.soumise')}
                               strings={{
-                                title: t('delivery.code_overline'),
-                                hint: t('delivery.code_hint'),
-                                placeholder: t('delivery.code_placeholder'),
-                                action: t('delivery.code_send'),
+                                title: t('remise.code_label'),
+                                hint: t('remise.code_aide'),
+                                placeholder: t('remise.code_placeholder'),
+                                action: t('remise.valider_code'),
                                 working: t('acts.sending'),
                               }}
                               working={dropPhase.kind === 'working'}

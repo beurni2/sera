@@ -346,9 +346,12 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     await scelle(s, m);
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
-    expect(s.shows('Le code de la cliente'), ecran(s)).toBe(true);
+    // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
+    expect(s.shows('Code de remise'), ecran(s)).toBe(true);
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(m.livree).toBe(true);
     expect(s.shows('Livré. Merci.'), ecran(s)).toBe(true);
     await s.press('Revenir en service');
@@ -452,8 +455,11 @@ describe('the card outlives a kill: the phone remembers the course it last carri
     await scelle(s, m);
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
+    // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(m.livree).toBe(true);
     m.course = false;
 
