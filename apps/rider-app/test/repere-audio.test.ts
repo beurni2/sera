@@ -192,6 +192,23 @@ describe('COURSE-BRIEF — the buyer’s repère plays on the rider’s screen',
     expect(mod.made[0]?.calls).toEqual(['play', 'pause', 'remove', 'release']);
     expect(mod.made[0]?.removed, 'a live status listener on a released player leaks too').toBe(true);
   });
+
+  it('⚠ a stop while the first play waits on the audio session wins — no voice starts after its control left the screen', async () => {
+    const mod = fakeModule();
+    let lacher!: () => void;
+    const tenu = new Promise<void>((r) => {
+      lacher = r;
+    });
+    const port = repereAudioOver({ ...mod, setAudioModeAsync: () => tenu });
+    const enCours = port.play('https://media.example/media/11111111-2222-4333-8444-555555555555');
+    port.stop();
+    lacher();
+    await enCours;
+    expect(mod.made, 'no player was made after the stop').toHaveLength(0);
+    // His next tap plays as ever.
+    await port.play('https://media.example/media/11111111-2222-4333-8444-555555555555');
+    expect(mod.made[0]?.calls).toContain('play');
+  });
 });
 
 /**

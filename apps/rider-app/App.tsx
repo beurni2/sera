@@ -302,6 +302,7 @@ import {
   ProofSeal as FasoProofSeal,
   Celebration as FasoCelebration,
   CourierDock as FasoCourierDock,
+  AccountButton as FasoAccountButton,
   StatusChip as FasoStatusChip,
   Overline as FasoOverline,
   EmptyState as FasoEmptyState,
@@ -2889,6 +2890,14 @@ export default function App() {
   const [serviceTermine, setServiceTermine] = useState(false);
   const [privacyEchec, setPrivacyEchec] = useState<'offline' | 'unreachable' | null>(null);
   const [relecture, setRelecture] = useState(false);
+  /** Séra R4 phase 8 (pack 02, R63–R66): which of his two destinations he
+   *  chose, and the account sheet when it is open. Screen state only: a
+   *  switch sends nothing, and a relaunch opens on Service. */
+  const [onglet, setOnglet] = useState<'service' | 'courses'>('service');
+  const [compte, setCompte] = useState<'compte' | 'confidentialite' | null>(null);
+  /** The account's own read result: never written over a course's sentence
+   *  (an unconfirmed « Accepter » keeps its guard until Séra answers). */
+  const [compteAvis, setCompteAvis] = useState<string | null>(null);
   // A new code, or none, is a new session: nothing an act said under the old
   // one may greet it (a confirmation, a refusal, an unconfirmed answer).
   useEffect(() => {
@@ -2904,7 +2913,12 @@ export default function App() {
   // screen that shows what he holds then.
   const propositionId = liveAssignment !== null && liveAssignment.status !== 'acknowledged' ? liveAssignment.assignmentId : null;
   useEffect(() => {
-    if (propositionId !== null) setFinDemandee(false);
+    if (propositionId === null) return;
+    setFinDemandee(false);
+    // Its answer window runs: the offer is shown, not left behind a tab or
+    // the account sheet.
+    setOnglet('service');
+    setCompte(null);
   }, [propositionId]);
   /**
    * « Cette course est repartie dans la file » answers a refused « Accepter »
@@ -2976,6 +2990,18 @@ export default function App() {
     });
   }, [riderCode, relecture, refreshSession]);
   const relire = useCallback(() => relireAvec(null), [relireAvec]);
+  /** R65 « Actualiser mon accès »: the same read, its result said on the
+   *  account only. */
+  const actualiserAcces = useCallback(() => {
+    if (riderCode === null || relecture) return;
+    setRelecture(true);
+    setCompteAvis(null);
+    void refreshSession().then((r) => {
+      setRelecture(false);
+      if (r === 'hors_reseau') setCompteAvis('service.relire_hors_reseau');
+      else if (r === 'echec') setCompteAvis('service.relire_echec');
+    });
+  }, [riderCode, relecture, refreshSession]);
   // R15 is closed by a read that landed — after it renders, so the phone's
   // record of its course is dropped only when no new course took its place.
   const [fermerApresLecture, setFermerApresLecture] = useState(false);
@@ -3897,6 +3923,32 @@ export default function App() {
     : screen === 'service'
       ? (shift === 'on' ? t('shift.on') : t('shift.off'))
       : t('assignment.title');
+  /**
+   * Séra R4 phase 8 (pack 02, R63–R67): his two destinations and his account
+   * open only once access is complete — signed in, certified, the notice
+   * accepted. Before that, and the moment a read takes any of it back, the
+   * access page is the only page.
+   */
+  const accesComplet = WIRED && liveSession !== null && ecranService !== 'certif' && ecranService !== 'notice';
+  const vueCourses = accesComplet && onglet === 'courses';
+  const compteOuvert = accesComplet ? compte : null;
+  // Access taken back (a new code, a notice to accept again, a certification
+  // taken back): once it is complete again, he starts on Service.
+  useEffect(() => {
+    if (accesComplet) return;
+    setOnglet('service');
+    setCompte(null);
+  }, [accesComplet]);
+  /** The page title a course shows on Service, said again on Mes courses. */
+  const titreCourse =
+    etatPorte === 'colis_article' && articlesIndecis[0] !== undefined
+      ? `${t('colis.article')} ${articlesPortes.findIndex((a) => a.orderId === articlesIndecis[0]?.orderId) + 1} ${t('colis.sur')} ${articlesPortes.length}`
+      : t(titreEcran);
+  // Her voice row lives on Service: another page stops the note.
+  const ailleurs = vueCourses || compteOuvert !== null;
+  useEffect(() => {
+    if (ailleurs) repereAudio?.stop();
+  }, [ailleurs, repereAudio]);
 
   /**
    * ⚠ THE DEMO ROW STOPPED CLAIMING PLAYBACK IT CANNOT DELIVER (verifier,
@@ -4011,7 +4063,25 @@ export default function App() {
         }
         backLabel={`‹ ${t('nav.retour')}`}
         onBack={stack.length > 1 ? back : undefined}
-        right={headerChip === null ? undefined : <FasoStatusChip tone={wiredOnShift === true ? 'ok' : 'muted'} label={headerChip} />}
+        right={
+          // Pack 02: the 48 dp account target sits right of the state chip once
+          // access is complete; the sheet it opens does not draw it again.
+          accesComplet && compteOuvert === null ? (
+            <View style={styles.headerRight}>
+              {headerChip === null ? null : <FasoStatusChip tone={wiredOnShift === true ? 'ok' : 'muted'} label={headerChip} />}
+              <FasoAccountButton
+                label={t('compte.moi')}
+                a11yLabel={t('compte.ouvrir')}
+                onPress={() => {
+                  setCompteAvis(null);
+                  setCompte('compte');
+                }}
+              />
+            </View>
+          ) : headerChip === null ? undefined : (
+            <FasoStatusChip tone={wiredOnShift === true ? 'ok' : 'muted'} label={headerChip} />
+          )
+        }
       />
       {offline && (
         <FasoOfflineBanner
@@ -4095,6 +4165,56 @@ export default function App() {
                 onSubmit={signIn}
               />
             </FpIn>
+          ) : WIRED && compteOuvert === 'compte' ? (
+            /* R65 « Mon compte » — his own session as Séra last read it: who
+               he is, his access, his certification, and the notice one tap
+               away. No sign-out: the app has none to offer. */
+            <FpIn style={styles.stackGap}>
+              <FasoScreenTitle>{t('compte.titre')}</FasoScreenTitle>
+              {compteAvis !== null ? <FasoNotice tone="warn" live lines={[t(compteAvis)]} /> : null}
+              {liveSession !== null && liveSession.displayName !== '' ? (
+                <FasoFactCard title={t('compte.identite')} lines={[liveSession.displayName]} />
+              ) : null}
+              <FasoFactCard title={t('compte.acces')} lines={[t('compte.acces_ok')]} />
+              <FasoFactCard title={t('compte.certification')} lines={[t('service.certifie_par')]} />
+              <FasoPrimaryButton
+                label={t(relecture ? 'acts.sending' : 'compte.actualiser')}
+                disabled={relecture}
+                onPress={actualiserAcces}
+              />
+              <FasoSecondaryButton label={t('compte.confidentialite')} onPress={() => setCompte('confidentialite')} />
+              <FasoSecondaryButton label={t('sos.close')} onPress={() => setCompte(null)} />
+            </FpIn>
+          ) : WIRED && compteOuvert === 'confidentialite' ? (
+            /* R66 « Confidentialité » — the notice he accepted, in full, with
+               its version; nothing to accept again here. */
+            <FpIn style={styles.stackGap}>
+              <FasoScreenTitle>{t('compte.confidentialite')}</FasoScreenTitle>
+              <FasoCard>
+                {liveSession !== null && numeroNotice(liveSession.noticeVersion) !== null ? (
+                  <FasoBody style={styles.noticeVersion}>{`${t('privacy.version')} ${numeroNotice(liveSession.noticeVersion)}`}</FasoBody>
+                ) : null}
+                <FasoBody>{t('privacy.body')}</FasoBody>
+              </FasoCard>
+              <FasoPrimaryButton label={t('privacy.retour_profil')} onPress={() => setCompte('compte')} />
+            </FpIn>
+          ) : WIRED && vueCourses ? (
+            /* R63 « Mes courses » — the course Service shows, said in a line,
+               and the plain fact that no finished course reaches the phone.
+               Both tabs open the same course: nothing here is a copy. */
+            <FpIn style={styles.stackGap}>
+              <FasoScreenTitle>{t('courses.titre_mes')}</FasoScreenTitle>
+              <FasoFactCard
+                title={t('courses.actuelle')}
+                lines={liveAssignment !== null ? [titreCourse] : [t('courses.aucune'), ...lignesGarde]}
+              />
+              <FasoNotice tone="info" lines={[t('courses.historique')]} />
+              {liveAssignment !== null ? (
+                <FasoPrimaryButton label={t('courses.ouvrir')} onPress={() => setOnglet('service')} />
+              ) : (
+                <FasoSecondaryButton label={t('courses.vers_service')} onPress={() => setOnglet('service')} />
+              )}
+            </FpIn>
           ) : WIRED ? (
             /**
              * ⚠ VERIFIER BLOCKER A3 — A SIGNED-IN RIDER WAS SHOWN THE DEMO
@@ -4122,11 +4242,7 @@ export default function App() {
             <FpIn style={styles.stackGap}>
               {etapeStrip !== null ? <FasoStageStrip current={etapeStrip} /> : null}
               {surRouteRetour ? <FasoOverline>{t('retour.surtitre')}</FasoOverline> : null}
-              <FasoScreenTitle>
-                {etatPorte === 'colis_article' && articlesIndecis[0] !== undefined
-                  ? `${t('colis.article')} ${articlesPortes.findIndex((a) => a.orderId === articlesIndecis[0]?.orderId) + 1} ${t('colis.sur')} ${articlesPortes.length}`
-                  : t(titreEcran)}
-              </FasoScreenTitle>
+              <FasoScreenTitle>{titreCourse}</FasoScreenTitle>
               {/**
                 * ═══ COURSIER-EN-SERVICE (founder report 2026-08-08) ═══
                 *
@@ -4171,6 +4287,7 @@ export default function App() {
                   )}
                   <FasoCard>
                     <FasoBody>{t('privacy.body')}</FasoBody>
+                    <FasoBody>{t('privacy.question')}</FasoBody>
                     {liveSession !== null && numeroNotice(liveSession.noticeVersion) !== null ? (
                       <FasoBody style={styles.noticeVersion}>{`${t('privacy.version')} ${numeroNotice(liveSession.noticeVersion)}`}</FasoBody>
                     ) : null}
@@ -6212,10 +6329,22 @@ export default function App() {
         items={!WIRED && HUBS.includes(screen) ? [
           { key: 'service', label: t('nav.tab_service'), active: screen === 'service', onPress: () => setStack([START]) },
           { key: 'courses', label: t('nav.tab_courses'), active: screen === 'courses', onPress: () => toCourses() },
+        ] : accesComplet && compteOuvert === null ? [
+          // Pack R63: Service and Mes courses, once access is complete. A tab
+          // switch sends nothing.
+          { key: 'service', label: t('nav.tab_service'), active: !vueCourses, onPress: () => setOnglet('service') },
+          { key: 'courses', label: t('nav.tab_mes_courses'), active: vueCourses, onPress: () => setOnglet('courses') },
         ] : undefined}
         // Pack R01–R08: before he may reach any destination, the left region
-        // names where he is; SOS keeps its own region throughout.
-        caption={WIRED && (signInState.kind !== 'signed_in' || ecranService === 'certif' || ecranService === 'notice') ? t('signin.dock') : undefined}
+        // names where he is; SOS keeps its own region throughout. The account
+        // sheet names itself there (pack R65).
+        caption={
+          WIRED && (signInState.kind !== 'signed_in' || ecranService === 'certif' || ecranService === 'notice')
+            ? t('signin.dock')
+            : compteOuvert !== null
+              ? t('compte.titre')
+              : undefined
+        }
         sos={<SosButton label={t('sos.label')} onOpen={openSos} />}
       />
       <SosSheet
@@ -6367,6 +6496,7 @@ const styles = StyleSheet.create({
   certText: { flex: 1 },
   // The notice's version line (pack R07): quieter than the notice itself.
   noticeVersion: { color: FASO.sub },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   onRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   onDot: { width: spacing.sm, height: spacing.sm, borderRadius: radius.pill, backgroundColor: FASO.okFg },
   photoFrame: {
