@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { C, GEO, rad, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
-import { Body, Card, PrimaryButton, ScreenTitle } from './faso-kit';
+import { Body, Card, Notice, PrimaryButton, ScreenTitle } from './faso-kit';
 
 /**
  * ═══ SE-LIVE-4c-vi · TYPING A CUSTODY SECRET ═══
@@ -41,6 +41,8 @@ export function FasoActCode({
   outcome,
   canSend,
   photo,
+  champ,
+  note,
 }: {
   readonly strings: {
     readonly title: string;
@@ -108,6 +110,12 @@ export function FasoActCode({
         readonly onPress: () => void;
       }
     | undefined;
+  /** The title is the field's own label (pack R39 « Code de remise »), under
+   *  the screen's title, rather than a second screen title. */
+  readonly champ?: boolean | undefined;
+  /** One standing line under the field (pack R39): what the code does not
+   *  settle by itself. */
+  readonly note?: string | undefined;
 }) {
   const [typed, setTyped] = useState('');
   const photoReady = photo === undefined || photo.optional === true || photo.taken;
@@ -115,8 +123,17 @@ export function FasoActCode({
 
   return (
     <View style={styles.wrap}>
-      <ScreenTitle>{strings.title}</ScreenTitle>
-      <Body>{strings.hint}</Body>
+      {champ === true ? (
+        <>
+          <Body>{strings.hint}</Body>
+          <Text style={styles.champLabel}>{strings.title}</Text>
+        </>
+      ) : (
+        <>
+          <ScreenTitle>{strings.title}</ScreenTitle>
+          <Body>{strings.hint}</Body>
+        </>
+      )}
 
       {photo !== undefined ? (
         <Card>
@@ -159,6 +176,8 @@ export function FasoActCode({
           onSubmitEditing={() => ready && onSubmit(typed.trim())}
         />
       </Card>
+
+      {note !== undefined ? <Notice tone="info" lines={[note]} /> : null}
 
       {outcome !== undefined && !working ? (
         <View
@@ -215,6 +234,7 @@ const styles = StyleSheet.create({
     backgroundColor: C.paper,
     overflow: 'hidden',
   },
+  champLabel: { ...ty('body'), fontFamily: textFace(700), color: C.ink },
   outcome: { gap: 4, padding: 12, borderRadius: rad('card') },
   outcomeOk: { backgroundColor: C.okBg },
   outcomePlain: { backgroundColor: C.paper },

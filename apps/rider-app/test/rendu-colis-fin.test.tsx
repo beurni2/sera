@@ -423,7 +423,9 @@ async function jusquAuReport(seul: boolean) {
   await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
   if (seul) {
-    await s.press("La cliente est d'accord");
+    // Pack R33, then R36: her accord is the second page of a single order's door.
+    await s.press("Continuer l'inspection");
+    await s.press('Enregistrer son accord');
   } else {
     await s.press('La cliente le garde');
     await s.press('La cliente le garde');
@@ -443,9 +445,12 @@ async function jusquAuReport(seul: boolean) {
 }
 
 /** Her accord at the 2nd passage, on every article she keeps: each a NEW act custody records, never the first visit's answer replayed. */
-async function accordDuDeuxiemePassage(s: Awaited<ReturnType<typeof mountRider>>, calls: () => Calls, world: World, ordresCourse: readonly string[], seul: boolean, premieres: Record<string, string>) {
+async function accordDuDeuxiemePassage(s: Awaited<ReturnType<typeof mountRider>>, calls: () => Calls, world: World, ordresCourse: readonly string[], seul: boolean, premieres: Record<string, string>, relancee = false) {
   expect(s.shows('2e passage'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-  const accord = seul ? "La cliente est d'accord" : 'La cliente le garde';
+  // A relaunched phone holds none of the first passage's acts: a single
+  // order's door opens on its own first page again (pack R33).
+  if (seul && relancee) await s.press("Continuer l'inspection");
+  const accord = seul ? 'Enregistrer son accord' : 'La cliente le garde';
   for (const _ of ordresCourse) {
     expect(s.canPress(accord), `this passage's accord is in reach — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press(accord);
@@ -744,8 +749,9 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     state.etapes = 'livraison';
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
-    expect(s.canPress("La cliente est d'accord"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press("La cliente est d'accord");
+    await s.press("Continuer l'inspection");
+    expect(s.canPress('Enregistrer son accord'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Enregistrer son accord');
     expect(world.ledgers[A]!.inspection).toBe('accepted');
     // Her payment fails at the provider; the window passes.
     await s.press('Un souci ?');
@@ -757,8 +763,8 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     expect(s.shows('On repasse un autre jour.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     await s.press('La cliente est là');
-    expect(s.canPress("La cliente est d'accord"), `this visit's accord is in reach — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press("La cliente est d'accord");
+    expect(s.canPress('Enregistrer son accord'), `this visit's accord is in reach — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Enregistrer son accord');
     let visites = inspectionsDe(w.calls, A);
     expect(visites, 'one accord per visit').toHaveLength(2);
     expect(visites[1], 'the revisit never reuses the first visit\'s command').not.toBe(visites[0]);
@@ -771,8 +777,8 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     expect(s.canPress("La cliente n'est pas là"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press("La cliente n'est pas là");
     await s.press('La cliente est là');
-    expect(s.canPress("La cliente est d'accord"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
-    await s.press("La cliente est d'accord");
+    expect(s.canPress('Enregistrer son accord'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Enregistrer son accord');
     visites = inspectionsDe(w.calls, A);
     expect(visites).toHaveLength(3);
     expect(new Set(visites).size, 'every visit its own command').toBe(3);
@@ -780,9 +786,9 @@ describe('every article of the bag has a road on the rider’s screen', () => {
 
     // Her payment: the provider confirms the door leg; her code hands it over.
     world.ledgers[A]!.doorPaid = true;
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(world.ledgers[A]!.delivered, `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   }, 20_000);
@@ -799,9 +805,9 @@ describe('the next passage is a new door visit: her accord is asked again, and c
       await s.poll();
       await accordDuDeuxiemePassage(s, () => w.calls, world, ordresCourse, seul, premieres);
       for (const o of ordresCourse) world.ledgers[o]!.doorPaid = true;
-      expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+      expect(s.shows(seul ? 'Code de remise' : 'Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
       await s.type(DROP);
-      await s.press('Confirmer la remise');
+      await s.press(seul ? 'Valider le code' : 'Confirmer la remise');
       for (const o of ordresCourse) expect(world.ledgers[o]!.delivered, `${o} handed over — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
       if (seul) {
         expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
@@ -819,10 +825,10 @@ describe('the next passage is a new door visit: her accord is asked again, and c
       const premieres = Object.fromEntries(ordresCourse.map((o) => [o, inspectionsDe(first.w.calls, o)[0]!]));
       state.passage = 2;
       const { s, w } = await relance(first.s, routes);
-      await accordDuDeuxiemePassage(s, () => w.calls, world, ordresCourse, seul, premieres);
+      await accordDuDeuxiemePassage(s, () => w.calls, world, ordresCourse, seul, premieres, true);
       for (const o of ordresCourse) world.ledgers[o]!.doorPaid = true;
       await s.type(DROP);
-      await s.press('Confirmer la remise');
+      await s.press(seul ? 'Valider le code' : 'Confirmer la remise');
       for (const o of ordresCourse) expect(world.ledgers[o]!.delivered, `${o} handed over — on screen: ${JSON.stringify(s.texts())}`).toBe(true);
       if (seul) {
         expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);

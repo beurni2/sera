@@ -544,7 +544,7 @@ describe('⚠ the ports are CALLED, not merely present (blockers A1 + A2, round 
     const preuveEffect = app.slice(ancre(app, 'const preuveAuto ='), ancre(app, 'const sendDrop'));
     expect(preuveEffect, 'every value the effect reads must be a dependency')
       .toContain('}, [WIRED, preuveAuto, sendDeliveryEvidence]);');
-    expect(app, 'a retry the rider can tap at the door').toMatch(/label=\{t\('delivery\.preuve_reessayer'\)\}/);
+    expect(app, 'a retry the rider can tap at the door').toMatch(/label=\{t\('remise\.preuve_reessayer'\)\}/);
     expect(kit).toMatch(/ready =[^;]*photoReady/);
     // A disabled primary action must always name what is missing.
     expect(kit).toMatch(/photo !== undefined && !photo\.taken \? <Body>\{photo\.neededLabel\}/);

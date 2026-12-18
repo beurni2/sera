@@ -299,6 +299,9 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     await s.press('Envoyer la vérification');
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
+    // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
     await s.press('La cliente refuse le colis');
     await s.press('Non, abîmé');
     await s.press('Préparer le retour');
@@ -365,6 +368,9 @@ describe('the return handover locks after five wrong pairs — the supplier\'s s
     await s.press('Envoyer la vérification');
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
+    // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
     await s.press('La cliente refuse le colis');
     await s.press('Non, abîmé');
     await s.press('Préparer le retour');
@@ -428,21 +434,24 @@ describe('the rider door\'s ceiling — the buyer\'s door, driven', () => {
     await s.press('Envoyer la vérification');
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.texts().length, 'the tree unmounted on the 429').toBeGreaterThan(0);
     expect(s.shows('Séra ne répond pas.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows("Réessayez dans un moment. Rien n'est perdu.")).toBe(true);
     expect(s.shows('Séra a refusé.'), 'a ceiling is not a refusal').toBe(false);
     expect(s.shows("Ce n'est pas le bon code."), 'a ceiling is not a wrong code').toBe(false);
     expect(s.shows('Le code est bloqué.')).toBe(false);
-    expect(s.canPress('Confirmer la remise'), 'the send stays reachable').toBe(true);
+    expect(s.canPress('Valider le code'), 'the send stays reachable').toBe(true);
 
     // The minute passes; the same press, nothing retyped.
     plafond = false;
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     const drops = w.calls.filter((c) => c.path === '/rider/delivery/drop');

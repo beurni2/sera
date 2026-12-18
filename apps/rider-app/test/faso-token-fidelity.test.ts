@@ -107,10 +107,12 @@ describe('FIN-DE-COURSE — the delivered supporting line owns NO type of its ow
     }
   });
 
-  it('the WIRED ending goes through the celebration action, whose note takes the body scale in the kit', () => {
-    // The wired arm hands its sentence to <FasoCelebration actionNote=...>; the
-    // kit's celNote must resolve type through ty('body', ...) — same scale, one owner.
-    expect(/actionNote=\{t\('delivered\.retour_service'\)\}/.test(app())).toBe(true);
+  it('the WIRED ending (pack R43, no scrim) says its sentence in FasoBody; the demo celebration note still takes the body scale in the kit', () => {
+    // Since Séra R4 the wired arm is a plain panel: its sentence is a FasoBody,
+    // so the type comes from the kit, never hand-rolled here. The kit's celNote
+    // (the demo shell's celebration) must still resolve type through ty('body', ...).
+    expect(/<FasoBody>\{t\('delivered\.retour_service'\)\}<\/FasoBody>/.test(app())).toBe(true);
+    expect(/actionNote=\{t\('delivered\.retour_service'\)\}/.test(app()), 'no celebration scrim on the wired ending').toBe(false);
     const kit = stripComments(readFileSync(join(appDir, 'src/ui/faso-kit.tsx'), 'utf8'));
     const celNote = /celNote:\s*\{([^}]*)\}/.exec(kit)?.[1] ?? 'STYLE NOT FOUND';
     expect(celNote.includes("ty('body'"), 'celNote no longer takes the body scale from the bridge').toBe(true);

@@ -211,10 +211,13 @@ async function jusquALaRemise(s: Screen, m: Monde): Promise<void> {
   expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
   expect(s.canPress('Je suis arrivé'), `custody's departure moved him on: ${ecran(s)}`).toBe(true);
   await s.press('Je suis arrivé');
+  // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+  await s.press("Continuer l'inspection");
+  if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
   expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
-  expect(s.shows('Le code de la cliente'), `her code is the next step: ${ecran(s)}`).toBe(true);
+  expect(s.shows('Code de remise'), `her code is the next step: ${ecran(s)}`).toBe(true);
   await s.type(DROP);
-  await s.press('Confirmer la remise');
+  await s.press('Valider le code');
   expect(m.livree, `custody handed it over: ${ecran(s)}`).toBe(true);
   expect(s.shows('Livré. Merci.'), ecran(s)).toBe(true);
 }

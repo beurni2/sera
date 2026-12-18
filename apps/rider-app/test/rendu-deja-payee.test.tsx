@@ -47,8 +47,8 @@ const ARRETE = "La livraison s'arrête ici.";
 const PREPARER = 'Préparer le retour';
 const DEJA_PAYE = 'Elle a déjà payé. Le paiement est confirmé.';
 const DEJA_PAYE_AIDE = 'Demandez-lui son code pour finir la livraison.';
-const CODE_ECRAN = 'Le code de la cliente';
-const REMETTRE = 'Confirmer la remise';
+const CODE_ECRAN = 'Code de remise';
+const REMETTRE = 'Valider le code';
 const LIVRE = 'Livré. Merci.';
 
 beforeEach(() => {
@@ -174,10 +174,13 @@ async function aLaPorte(s: Screen): Promise<void> {
   await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
   for (let i = 0; i < 4; i += 1) await s.settle();
+  // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+  await s.press("Continuer l'inspection");
+  if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
 }
 /** Her accord, « Argent pas prêt », and the window's end: the parcel is going home. */
 async function retourDecide(s: Screen): Promise<void> {
-  await s.press("La cliente est d'accord");
+  await s.press('Enregistrer son accord');
   await s.press('Un souci ?');
   await s.press('Argent pas prêt');
   await s.press('Le temps est passé');
@@ -232,7 +235,8 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     expect(s.shows(ARRETE), `relaunch must not land on the road home: ${ecran(s)}`).toBe(false);
     expect(s.shows(PREPARER), ecran(s)).toBe(false);
     // Her accord is asked again on a relaunch (custody answers it by what it holds), then her code.
-    await s.press("La cliente est d'accord");
+    await s.press("Continuer l'inspection");
+    await s.press('Enregistrer son accord');
     expect(s.shows(CODE_ECRAN), ecran(s)).toBe(true);
     await s.type(DROP);
     await s.press(REMETTRE);
@@ -264,7 +268,8 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     // This session never held her accord: it is asked again, as on any relaunch.
     expect(second.shows(ARRETE), `the road home has left the screen: ${ecran(second)}`).toBe(false);
     expect(second.shows(PREPARER), ecran(second)).toBe(false);
-    expect(second.canPress("La cliente est d'accord"), ecran(second)).toBe(true);
+    // The door was already at work (the road home was asked): no first page, her accord.
+    expect(second.canPress('Enregistrer son accord'), ecran(second)).toBe(true);
     second.unmount();
 
     const w = wire([lo, custody(m)]);
@@ -274,7 +279,8 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     for (let i = 0; i < 4; i += 1) await s.settle();
     expect(s.shows(ARRETE), `relaunch must not land on the road home: ${ecran(s)}`).toBe(false);
     expect(s.shows(PREPARER), ecran(s)).toBe(false);
-    await s.press("La cliente est d'accord");
+    await s.press("Continuer l'inspection");
+    await s.press('Enregistrer son accord');
     expect(s.shows(CODE_ECRAN), ecran(s)).toBe(true);
     await s.type(DROP);
     await s.press(REMETTRE);
@@ -427,7 +433,7 @@ describe('inside the window her refusal opened, she says yes after all', () => {
     expect(s.canPress('Réessayer'), ecran(s)).toBe(true);
 
     await s.press('Réessayer');
-    await s.press("La cliente est d'accord");
+    await s.press('Enregistrer son accord');
     expect(m.accord).toBe(true);
     expect(s.shows(CODE_ECRAN), ecran(s)).toBe(true);
     m.payee = true;

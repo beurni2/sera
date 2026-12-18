@@ -194,6 +194,9 @@ async function aLaPorte(m: Monde) {
   await s.press('Envoyer la vérification');
   await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
+  // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+  await s.press("Continuer l'inspection");
+  if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
   expect(m.preuve, `at the door: ${ecran(s)}`).toBe(true);
   return { s, w };
 }
@@ -203,11 +206,11 @@ describe('at the door, an order Shop+ cancelled after the seal', () => {
     const c = course(1);
     const m = monde(c, 'FULL_PREPAY');
     const { s, w } = await aLaPorte(m);
-    expect(s.shows('Le code de la cliente'), ecran(s)).toBe(true);
+    expect(s.shows('Code de remise'), ecran(s)).toBe(true);
 
     m.annulee = true;
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(w.calls.filter((x) => x.path === '/rider/delivery/drop'), 'the act reached custody once').toHaveLength(1);
     expect(s.shows(ANNULEE), `the rider is told: ${ecran(s)}`).toBe(true);
@@ -221,14 +224,14 @@ describe('at the door, an order Shop+ cancelled after the seal', () => {
     const c = course(2);
     const m = monde(c, 'DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
     const { s, w } = await aLaPorte(m);
-    expect(s.canPress("La cliente est d'accord"), ecran(s)).toBe(true);
+    expect(s.canPress('Enregistrer son accord'), ecran(s)).toBe(true);
 
     m.annulee = true;
-    await s.press("La cliente est d'accord");
+    await s.press('Enregistrer son accord');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(w.calls.filter((x) => x.path === '/rider/door/inspection'), 'the act reached custody once').toHaveLength(1);
     expect(s.shows(ANNULEE), `the rider is told: ${ecran(s)}`).toBe(true);
-    expect(s.shows('Le code de la cliente'), 'no door payment and no hand-over is asked').toBe(false);
+    expect(s.shows('Code de remise'), 'no door payment and no hand-over is asked').toBe(false);
     expect(m.gardien.get(c.orderId), 'the parcel stays his').toBe(`courier:${RIDER}`);
     expect(s.canPress('SOS'), 'SOS stays pressable').toBe(true);
     s.unmount();

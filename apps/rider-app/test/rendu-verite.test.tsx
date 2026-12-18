@@ -259,11 +259,14 @@ describe('the time the buyer looks at her parcel is the time the door was open',
     await verifier(s);
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
-    expect(s.canPress("La cliente est d'accord"), JSON.stringify(s.texts())).toBe(true);
+    // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
+    expect(s.canPress('Enregistrer son accord'), JSON.stringify(s.texts())).toBe(true);
 
     const opened = Date.now();
     await s.poll(9); // three minutes with the buyer
-    await s.press("La cliente est d'accord");
+    await s.press('Enregistrer son accord');
     const sentAt = Date.now();
 
     const i = calls(w, '/rider/door/inspection');
@@ -276,7 +279,7 @@ describe('the time the buyer looks at her parcel is the time the door was open',
     expect((completed - started) / 1000).toBeLessThanOrEqual(185);
     expect(Math.abs(started - opened), 'it starts when the door screen opened').toBeLessThanOrEqual(5_000);
     expect(Math.abs(completed - sentAt), 'it ends when it was sent').toBeLessThanOrEqual(1_000);
-    expect(s.shows('Le code de la cliente'), 'the buyer’s code comes next').toBe(true);
+    expect(s.shows('Code de remise'), 'the buyer’s code comes next').toBe(true);
     s.unmount();
   }, 20_000);
 });
@@ -296,13 +299,16 @@ describe('the door’s two times travel with the act, unchanged, until custody h
     await verifier(s);
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
+    // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
     await s.poll(3); // one minute with the buyer
-    await s.press("La cliente est d'accord");
-    expect(s.shows('Le code de la cliente'), 'nothing was recorded yet').toBe(false);
+    await s.press('Enregistrer son accord');
+    expect(s.shows('Code de remise'), 'nothing was recorded yet').toBe(false);
 
     await s.poll(6); // two minutes before Séra answers again
     down = false;
-    await s.press(s.canPress('Réessayer') ? 'Réessayer' : "La cliente est d'accord");
+    await s.press(s.canPress('Réessayer') ? 'Réessayer' : 'Enregistrer son accord');
 
     const sent = calls(w, '/rider/door/inspection').map((c) => c.body as Record<string, unknown>);
     expect(sent, 'the first send and the retry').toHaveLength(2);
@@ -313,7 +319,7 @@ describe('the door’s two times travel with the act, unchanged, until custody h
     const secondes = (Date.parse(String(sent[0]!['completedAt'])) - Date.parse(String(sent[0]!['startedAt']))) / 1000;
     expect(secondes, 'one minute with the buyer, not the wait for Séra').toBeGreaterThanOrEqual(55);
     expect(secondes).toBeLessThanOrEqual(65);
-    expect(s.shows('Le code de la cliente'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Code de remise'), JSON.stringify(s.texts())).toBe(true);
     s.unmount();
   }, 20_000);
 });
@@ -441,8 +447,11 @@ describe('a new course right after the last one never fires an old step', () => 
     await verifier(s);
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
+    // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
     await s.type('DROP-A');
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.')).toBe(true);
 
     // No « no course » read in between: the founder gives him B at once.
@@ -463,8 +472,11 @@ describe('a new course right after the last one never fires an old step', () => 
     await verifier(s);
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
+    // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
     expect(fields(s), JSON.stringify(s.texts())).toBe(1);
-    expect(s.shows('Le code de la cliente')).toBe(true);
+    expect(s.shows('Code de remise')).toBe(true);
     expect(forB().filter((c) => c.path === '/rider/delivery/evidence'), 'one evidence for B, after he arrived').toHaveLength(1);
     s.unmount();
   }, 20_000);

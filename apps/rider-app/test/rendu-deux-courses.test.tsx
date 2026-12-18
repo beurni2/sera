@@ -176,6 +176,9 @@ async function jusquALaPorte(s: Screen): Promise<void> {
   await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
   for (let i = 0; i < 4; i += 1) await s.settle();
+  // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+  await s.press("Continuer l'inspection");
+  if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
 }
 const pour = (w: Wire, order: string, path: string) => w.calls.filter((c) => c.path === path && JSON.stringify(c.body ?? {}).includes(order));
 const ecran = (s: Screen): string => JSON.stringify(s.texts());
@@ -248,10 +251,10 @@ describe('two courses in a row on one phone', () => {
     const s = await mountRider();
     await entrer(s);
     await jusquALaPorte(s);
-    await s.press("La cliente est d'accord");
+    await s.press('Enregistrer son accord');
     dossiers.get('ord-A')!.paye = true;
     await s.type('DROP-ord-A');
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.'), ecran(s)).toBe(true);
     cur = null;
     await s.press('Revenir en service');
@@ -260,12 +263,12 @@ describe('two courses in a row on one phone', () => {
     await s.poll();
 
     await jusquALaPorte(s);
-    expect(s.shows('La cliente regarde le colis.') && s.canPress("La cliente est d'accord"), `her accord is asked at B's door: ${ecran(s)}`).toBe(true);
-    await s.press("La cliente est d'accord");
+    expect(s.shows('La cliente regarde le colis.') && s.canPress('Enregistrer son accord'), `her accord is asked at B's door: ${ecran(s)}`).toBe(true);
+    await s.press('Enregistrer son accord');
     expect(pour(w, 'ord-B', '/rider/door/inspection'), 'her accord is sent for B').toHaveLength(1);
     dossiers.get('ord-B')!.paye = true;
     await s.type('DROP-ord-B');
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.'), ecran(s)).toBe(true);
     s.unmount();
   }, 40_000);

@@ -284,29 +284,31 @@ describe('the buyer\'s code locks after five wrong tries — the door, driven', 
     await s.press('Envoyer la vérification');
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press("Continuer l'inspection");
+    await s.press('Continuer la remise');
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     for (let i = 1; i <= 4; i += 1) {
       await s.type(`FAUX-${i}`);
-      await s.press('Confirmer la remise');
+      await s.press('Valider le code');
       expect(s.shows('Ce n\'est pas le bon code.'), `wrong try ${i}: ${JSON.stringify(s.texts())}`).toBe(true);
     }
     await s.type('FAUX-5');
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Le code est bloqué.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Cinq mauvais codes ont été tapés. Gardez le colis et appelez Séra.')).toBe(true);
     expect(s.shows('Ce n\'est pas le bon code.'), 'the lock is not told as a wrong code').toBe(false);
-    expect(s.canPress('Confirmer la remise'), 'the send stays reachable').toBe(true);
+    expect(s.canPress('Valider le code'), 'the send stays reachable').toBe(true);
     expect(s.canPress('Un souci ?'), 'the way out stays reachable').toBe(true);
 
     // Locked: the right code is still refused by the same sentence.
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Le code est bloqué.')).toBe(true);
 
     lock.founderUnlocks();
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     // Every send after the lock carried its OWN command id: a held id would
@@ -332,6 +334,9 @@ describe('⚠ PORTE-SANS-PHOTO — arrival goes straight to the buyer’s code',
     await s.press('Envoyer la vérification');
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
+    // Pack R33 then R35 (this course is prepaid): two screens before her code.
+    await s.press("Continuer l'inspection");
+    await s.press('Continuer la remise');
     return { s, w };
   }
 
@@ -340,7 +345,7 @@ describe('⚠ PORTE-SANS-PHOTO — arrival goes straight to the buyer’s code',
     const { s, w } = await toTheDoor([logistiqueCourse(state, ORDER), custody()], state);
 
     expect(s.shows('Prendre la photo'), 'there is no camera at the door').toBe(false);
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     // The bundle went by itself, carrying no artifact.
     const ev = w.calls.find((c) => c.path === '/rider/delivery/evidence');
@@ -349,7 +354,7 @@ describe('⚠ PORTE-SANS-PHOTO — arrival goes straight to the buyer’s code',
 
     // …and the buyer's code finishes it.
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.')).toBe(true);
   });
 
@@ -369,7 +374,7 @@ describe('⚠ PORTE-SANS-PHOTO — arrival goes straight to the buyer’s code',
     const state = freshCourse();
     const { s } = await toTheDoor([logistiqueCourse(state, ORDER), custody()], state);
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.'), 'the delivery landed').toBe(true);
 
     // The screen SAYS where the tap lands, before he taps it.
@@ -380,24 +385,14 @@ describe('⚠ PORTE-SANS-PHOTO — arrival goes straight to the buyer’s code',
     /**
      * ═══ AND IT IS NOT COVERED. STRUCTURE, NOT APPEARANCE ═══
      *
-     * The three assertions above were ALL GREEN while the button was invisible.
-     * `Celebration`'s scrim is `absoluteFill` over an opaque ground, so the
-     * named action — first shipped as a SIBLING of `<FasoCelebration/>` inside the
-     * same card — rendered underneath it: present in the tree, pressable to a
-     * renderer that has no layout, and unfindable under a real thumb. « Tap
-     * anywhere on the scrim » was the only exit a rider could actually see, which
-     * is the failure this whole test was written to stop, one step quieter.
-     *
-     * This does NOT read a style — the walk may never claim a colour, a size or a
-     * layout, and a check that asserted the scrim's `position` would be exactly
-     * that. It asks a TREE question instead: is the way out INSIDE the
-     * celebration? Everything inside the scrim renders on top of it; everything
-     * beside it is covered. Component identity, no appearance claimed.
+     * The three assertions above were once ALL GREEN while the button was
+     * invisible under the celebration's full-screen scrim. Since Séra R4
+     * (pack R43, no confetti) the confirmation is a plain panel on the course
+     * screen: the tree question is now that no scrim exists at all, so
+     * nothing can cover the way out. Component identity, no appearance claimed.
      */
     const { Celebration } = await import('../src/ui/faso-kit');
-    const celebration = s.tree.root.findByType(Celebration);
-    const wayOutInside = celebration.findAll((n) => n.props['label'] === 'Revenir en service');
-    expect(wayOutInside.length, 'the named way out must live INSIDE the celebration, never beside it').toBe(1);
+    expect(s.tree.root.findAllByType(Celebration), 'no full-screen scrim over the confirmation').toHaveLength(0);
 
     await s.press('Revenir en service');
 
@@ -470,9 +465,11 @@ describe('⚠ PORTE-SANS-PHOTO — arrival goes straight to the buyer’s code',
     await s.type(NEW_CODE);
     await s.press('Me reconnecter');
     expect(sent.filter((c) => c.path === '/rider/delivery/evidence' && c.code === NEW_CODE), 'the evidence goes once under the new code').toHaveLength(1);
-    expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press("Continuer l'inspection");
+    await s.press('Continuer la remise');
+    expect(s.shows('Code de remise'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.type(DROP);
-    await s.press('Confirmer la remise');
+    await s.press('Valider le code');
     expect(s.shows('Livré. Merci.')).toBe(true);
   }, 20_000);
 });
@@ -584,7 +581,7 @@ describe('⚠ REPÈRE-ROUTE — the repère is written once and can be heard all
     await s.press('Confirmer le départ');
     expect(s.canPress('Écouter le repère'), 'on the road — the founder’s screen').toBe(true);
     await s.press('Je suis arrivé');
-    expect(s.shows('Le code de la cliente'), 'the door was reached').toBe(true);
+    expect(s.canPress("Continuer l'inspection"), 'the door was reached').toBe(true);
     expect(s.canPress('Écouter le repère'), 'at the door, where the address matters most').toBe(true);
 
     // …and it is not a dead row: it actually plays there.
@@ -623,11 +620,13 @@ describe('⚠ CLAVIER-CODE — the buyer’s code field is inside the keyboard-a
     await s.press('Envoyer la vérification');
     await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
-    expect(s.shows('Le code de la cliente')).toBe(true);
+    await s.press("Continuer l'inspection");
+    await s.press('Continuer la remise');
+    expect(s.shows('Code de remise')).toBe(true);
 
     const fields = s.tree.root
       .findAllByType('TextInput' as never)
-      .filter((i) => String(i.props['placeholder'] ?? '').includes('Le code reçu par la cliente'));
+      .filter((i) => String(i.props['placeholder'] ?? '').includes('Saisir le code'));
     expect(fields, 'exactly one code field').toHaveLength(1);
     const field = fields[0]!;
 
@@ -658,7 +657,7 @@ describe('⚠ CLAVIER-CODE — the buyer’s code field is inside the keyboard-a
     // The keyboard rises while she reads her code out to him: an effect that
     // threw here would blank the tree the same way the accept tap once did,
     // and the rider would lose the course at the door.
-    await s.type(DROP, 'Le code reçu par la cliente');
+    await s.type(DROP, 'Saisir le code');
     // ⚠ Imported HERE, not at the top: `vi.resetModules()` runs before the
     // mount, so a static import would hold a different instance of the double
     // than the mounted app and this emit would reach nobody. The count is
@@ -670,7 +669,7 @@ describe('⚠ CLAVIER-CODE — the buyer’s code field is inside the keyboard-a
     });
     expect(reached, 'the screen is not listening for the keyboard at all').toBeGreaterThan(0);
     expect(s.texts().length, 'the tree must survive the keyboard rising').toBeGreaterThan(0);
-    expect(s.canPress('Confirmer la remise'), 'and the send stays reachable').toBe(true);
+    expect(s.canPress('Valider le code'), 'and the send stays reachable').toBe(true);
     s.unmount();
   });
 });
