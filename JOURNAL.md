@@ -3,6 +3,21 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-18 · Three service checks that failed now and then on the nightly run, fixed at their cause
+
+**Why.** The scheduled ci failed twice on service end-to-end checks that passed on re-run (2026-12-16 run 49838074255 at 145bb85; 2026-12-17 run 50156208924 at 8e833bf, which also tripped the recorded-answers gate). His standing card (2026-12-02): fix flaky tests, never re-run them. Test files only; no product code, rule, money or shape change.
+
+**What changed.**
+- Custody `custody-do.e2e` SE-LIVE-5a « signal reaches Shop+ once: expected 2 to be 1 ». Cause: the file shares one storage across tests. The earlier « REFUSED verification » test leaves a pickup refusal row for `ord-custody-refused`; a later read of that file re-arms it, and when the Worker is stopped before that wake runs, the wake runs on SE-LIVE-5a's boot, now with Shop+ configured, and the refusal is (rightly) delivered to the same `/fulfillment/progress` door. The test counted every message on the door. Now it counts only its own order's messages (progress by `payload.order_id`, transit by `orderId`); `toBe(1)` is unchanged.
+- Logistics `reprogrammation.e2e` « Renvoyer au vendeur » « expected null to be truthy ». Cause: the seller key shows on the rider's read only once custody holds it (logistics' alarm, after the return opens); the test read it at once. Now it waits for it, as every other return test does.
+- Logistics `stockage-borne.e2e` « a request that resumes after another's refused close » « timed out in 5000ms ». Cause: the tests in this describe boot real Workers inside the default 5 s unit budget (two here, with a 900 KB course). They now carry the 60 s budget the other service e2e files use.
+
+**Evidence.**
+- Red first, each matching the nightly message: custody with the Worker's wake slowed by 300 ms in a scratch bundle → « expected 2 to be 1 », the extra message being `delivery.refused.v1` for `ord-custody-refused`; green with the fix, same bundle (2 runs), and on the real bundle. Logistics with the return-key arm slowed by 1.5 s in a scratch bundle → « expected null to be truthy »; green with the fix. Storage test under 12 parallel runs on 4 cores: 10 of 12 timed out before (boot alone ~4 s), 12 of 12 pass after (4.5–5.6 s). Scratch bundles restored; never committed.
+- Gate board (`scripts/run-gates.sh`): « ALL GATES GREEN », custody 692, logistics 1005, recorded-answers gate included.
+- The ONE fresh-context verifier (DoD, ruling, invariants, diff): 0 blocker, 0 major, 2 minor. Fixed: the budget comment said every test boots two Workers (most boot one). Journalled, not changed: the custody filter could also assert what another order's message may be (only that refusal); left out because which earlier rows wake on that boot is timing, and pinning it would make a new flake.
+
+**Still open.** Merge on his « go ». Nothing to deploy (tests only).
 ## 2026-12-18 · Séra R4 redesign, phase 4: the stall, from the code to « Prêt à partir » (R18–R30)
 
 **Why.** Phase 4 of the R4 plan (pack states R18–R30), built on main a43b1d6 (phase 3 merged). The pack draws R27 as a manual « Poser le scellé » / « Scellé posé » step; his ROUTE-DIRECTE ruling (2026-08-10) says the seal registers by itself, no seal screen, no seal photo. Card posted 2026-12-17 23:2x UTC (« Keep it automatic, your Aug rule », recommended, built meanwhile, vs « Add the Scellé posé tap »). The pack's R30 says « Confirmer le départ » where his VRAI-ROUTE ruling fixed « En route »: second card 23:4x UTC (« Confirmer le départ » recommended and built — the strip above already names the stage « En route »; vs keep « En route »). His answers 2026-12-18 00:10 UTC: « Keep it automatic, your Aug rule » and « « Confirmer le départ », as in pack »: both as built, nothing changed back.

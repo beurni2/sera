@@ -1275,8 +1275,14 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
     expect(verify.json).toMatchObject({ headMatches: true });
 
     // ── THE WIRE: the alarm delivers the ONE eligibility event ─────────────
-    const progres = () => received.filter((r) => r.path === '/fulfillment/progress');
-    const transit = () => received.filter((r) => r.path === '/fulfillment/transit');
+    // Only THIS order's messages are counted. The receiver hears the whole
+    // storage, and an earlier test's order can still have a message waiting
+    // there: its wake did not run before that Worker was stopped, so it runs
+    // on this boot, with Shop+ now configured, and is rightly delivered here.
+    const deCetteCommande = (r: { body: Json }) =>
+      ((r.body['payload'] as Json | undefined)?.['order_id'] ?? r.body['orderId']) === D_ORDER;
+    const progres = () => received.filter((r) => r.path === '/fulfillment/progress' && deCetteCommande(r));
+    const transit = () => received.filter((r) => r.path === '/fulfillment/transit' && deCetteCommande(r));
     for (let i = 0; i < 80 && (progres().length === 0 || transit().length < 2); i += 1) {
       await new Promise((r) => setTimeout(r, 250));
     }

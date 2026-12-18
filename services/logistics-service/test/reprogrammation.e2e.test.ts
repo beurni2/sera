@@ -645,7 +645,11 @@ describe('REPROGRAMMATION-2 — the dispatcher sends a rescheduled course home, 
     const ouvert = await attendre(() => moiAssignment(logistics, code), (a) => a !== null && typeof a['codeRetour'] === 'string', 'the retour-ouvert wire never reached logistics');
     const codeRetour = ouvert!['codeRetour'] as string;
     expect(await supplierTypes(logistics, { command_id: 'rpr-sv', orderId: O, code: codeRetour })).toEqual({ ok: true, verdict: 'confirme', orderIds: [O] });
-    const confirme = await moiAssignment(logistics, code);
+    // The seller key shows only once custody holds it on the file (the return
+    // arm leaves on logistics' alarm, after the return opened): waited for, as
+    // every other return road waits for it — read at once, it is null whenever
+    // that alarm has not finished yet.
+    const confirme = await attendre(() => moiAssignment(logistics, code), (a) => typeof a?.['codeRetourFournisseur'] === 'string', 'the supplier key never reached the rider');
     const codeFournisseur = confirme!['codeRetourFournisseur'] as string;
     expect(codeFournisseur).toBeTruthy();
     let home: { status: number; json: Json } = { status: 0, json: {} };
