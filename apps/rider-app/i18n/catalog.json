@@ -1644,36 +1644,6 @@
     "screenClass": "status"
   },
   {
-    "key": "delivery.code_title",
-    "fr": "Le code de la cliente",
-    "register": "neutral",
-    "screenClass": "general"
-  },
-  {
-    "key": "delivery.code_overline",
-    "fr": "Dernière étape",
-    "register": "neutral",
-    "screenClass": "general"
-  },
-  {
-    "key": "delivery.code_hint",
-    "fr": "Demandez son code à la cliente. C'est elle qui l'a reçu.",
-    "register": "neutral",
-    "screenClass": "instruction"
-  },
-  {
-    "key": "delivery.code_placeholder",
-    "fr": "Le code reçu par la cliente",
-    "register": "neutral",
-    "screenClass": "label"
-  },
-  {
-    "key": "delivery.code_send",
-    "fr": "Confirmer la remise",
-    "register": "neutral",
-    "screenClass": "label"
-  },
-  {
     "key": "delivery.done",
     "fr": "Livré. Merci.",
     "register": "neutral",
@@ -2304,12 +2274,6 @@
     "screenClass": "label"
   },
   {
-    "key": "colis.porte_titre",
-    "fr": "La cliente regarde chaque article.",
-    "register": "neutral",
-    "screenClass": "status"
-  },
-  {
     "key": "colis.porte_aide",
     "fr": "Montrez-lui un article à la fois. Elle le garde ou elle le refuse.",
     "register": "neutral",
@@ -2382,6 +2346,18 @@
     "screenClass": "status"
   },
   {
+    "key": "colis.encore_avec_vous_un",
+    "fr": "article encore avec vous.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "colis.encore_avec_vous_plusieurs",
+    "fr": "articles encore avec vous.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
     "key": "colis.refuses_retour",
     "fr": "Les articles refusés repartent chez le vendeur, dans le sac de retour.",
     "register": "neutral",
@@ -2392,12 +2368,6 @@
     "fr": "Les articles gardés sont remis. Il reste le retour chez le vendeur.",
     "register": "neutral",
     "screenClass": "status"
-  },
-  {
-    "key": "colis.vers_retour",
-    "fr": "Aller au retour",
-    "register": "neutral",
-    "screenClass": "general"
   },
   {
     "key": "colis.vers_retour_note",
@@ -3184,5 +3154,89 @@
     "fr": "Séra a confirmé la remise.",
     "register": "neutral",
     "screenClass": "status"
+  },
+  {
+    "key": "colis.titre_articles",
+    "fr": "Articles du colis",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "colis.titre_bilan",
+    "fr": "Bilan des articles",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "colis.verifier_premier",
+    "fr": "Vérifier le premier article",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "colis.a_verifier_un",
+    "fr": "article à vérifier.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "colis.a_verifier_plusieurs",
+    "fr": "articles à vérifier.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "colis.etat_a_verifier",
+    "fr": "À vérifier",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "colis.etat_accord",
+    "fr": "Accord enregistré",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "colis.etat_remis",
+    "fr": "Remis",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "colis.etat_en_retour",
+    "fr": "En retour",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "colis.etat_rendu",
+    "fr": "Rendu au vendeur",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "colis.article_actuel",
+    "fr": "article actuel",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "colis.accord_pas_remis",
+    "fr": "Un accord enregistré ne veut pas dire remis.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "colis.continuer",
+    "fr": "Continuer la course",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "colis.paie_puis_code",
+    "fr": "La cliente paie sur sa page de commande. Ensuite, entrez de nouveau son code.",
+    "register": "money",
+    "screenClass": "instruction"
   }
 ]

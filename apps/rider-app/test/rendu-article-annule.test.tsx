@@ -148,14 +148,17 @@ async function jusquALaRemise(s: Screen): Promise<void> {
   expect(s.shows(MOT_I), `gone once he is on the road: ${ecran(s)}`).toBe(false);
   await s.press('Je suis arrivé');
   for (let i = 0; i < 4; i += 1) await s.settle();
+  if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
   expect(s.shows('Article 1 sur 1'), ecran(s)).toBe(true);
   expect(s.shows('Le pagne wax'), ecran(s)).toBe(true);
   expect(s.shows('Les sandales'), ecran(s)).toBe(false);
   expect(s.shows(MOT_I), `the stall line stays at the stall, not at her door: ${ecran(s)}`).toBe(false);
+  if (s.canPress('Vérifier le premier article')) await s.press('Vérifier le premier article');
   await s.press('La cliente le garde');
+  if (s.canPress('Continuer la course')) await s.press('Continuer la course');
   await s.type(DROP);
-  expect(s.canPress('Confirmer la remise'), ecran(s)).toBe(true);
-  await s.press('Confirmer la remise');
+  expect(s.canPress('Valider le code'), ecran(s)).toBe(true);
+  await s.press('Valider le code');
   expect(s.shows('Livré. Merci.'), ecran(s)).toBe(true);
 }
 

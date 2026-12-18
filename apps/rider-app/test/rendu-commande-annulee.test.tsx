@@ -202,13 +202,14 @@ async function aLaPorte(m: Monde) {
 }
 
 describe('at the door, an order Shop+ cancelled after the seal', () => {
-  it('prepaid: « Confirmer la remise » is refused by name; the founder\'s words; nothing says « livré »; the parcel stays his', async () => {
+  it('prepaid: « Valider le code » is refused by name; the founder\'s words; nothing says « livré »; the parcel stays his', async () => {
     const c = course(1);
     const m = monde(c, 'FULL_PREPAY');
     const { s, w } = await aLaPorte(m);
     expect(s.shows('Code de remise'), ecran(s)).toBe(true);
 
     m.annulee = true;
+    if (s.canPress('Continuer la course')) await s.press('Continuer la course');
     await s.type(DROP);
     await s.press('Valider le code');
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
