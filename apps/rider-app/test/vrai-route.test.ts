@@ -53,10 +53,12 @@ const recorded = (body: Record<string, unknown>): CustodyAnswer => ({ kind: 'rec
 const answered = (answer: CustodyAnswer): ActPhase => ({ kind: 'answered', answer });
 
 describe('VRAI-ROUTE — the held-package arm runs seal -> En route -> arrivé -> code', () => {
-  // The whole wired held-package arm, between its two gates.
+  // The whole wired held-package arm: since Séra R4 the stall's screens are
+  // their own arm above the course's, so this one is the parcel in his hands,
+  // up to the next arm of the screen.
   const held = app.slice(
-    ancre(app, 'packageIsHeld(sealPhase, remembered) ?'),
-    ancre(app, 'sealScreenIsDue(verifyPhase, remembered) ?'),
+    ancre(app, "Held: Séra's word placed the parcel with him"),
+    ancre(app, ') : coursePerdue ? ('),
   );
   const at = (marker: string): number => {
     const i = held.indexOf(marker);
@@ -121,8 +123,8 @@ describe('VRAI-ROUTE — the held-package arm runs seal -> En route -> arrivé -
     // every rung (so no rung can be reached without the destination on
     // screen) — which is why it is sliced from `app`, before `held` begins.
     const courseWide = app.slice(
-      ancre(app, 'liveAssignment !== null ? ('),
-      ancre(app, 'packageIsHeld(sealPhase, remembered) ?'),
+      ancre(app, ') : liveAssignment !== null ? ('),
+      ancre(app, "Held: Séra's word placed the parcel with him"),
     );
     expect(courseWide).toContain('lines={assignmentLines}');
     expect(courseWide).toContain("t('assignment.no_landmark')");
@@ -188,10 +190,11 @@ describe('VRAI-ROUTE — the typed pickup-code field is GONE, and the code is ne
     const codeOnly = app.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const uses = codeOnly.match(/codeVerification/g) ?? [];
     // The sourcing line carries two, the attempt key one, the act field one,
-    // and the check-up clock's start one (whether the code has arrived, a
-    // presence check) — any NEW occurrence (a render, a log, a persist) fails
-    // this count.
-    expect(uses).toHaveLength(5);
+    // the check-up clock's start one (whether the code has arrived, a
+    // presence check), and the stall's screen choice one (Séra R4: the
+    // checklist waits until the code has arrived — a presence check too) —
+    // any NEW occurrence (a render, a log, a persist) fails this count.
+    expect(uses).toHaveLength(6);
     // and it never wears a display component the way the ramassage code does.
     expect(codeOnly).not.toMatch(/FasoSealMark[^>]*codeVerification/);
     expect(codeOnly).not.toMatch(/\{liveAssignment\.codeVerification\}/);
@@ -299,10 +302,11 @@ describe('VRAI-ROUTE — every road sentence is real, honest, and catalogued', (
   });
 
   it('the founder-ruled button words are exact, and every new key is catalogued', () => {
-    expect(t('route.en_route_action')).toBe('En route');
+    // Séra R4 (pack R30): the departure button says what it records.
+    expect(t('route.en_route_action')).toBe('Confirmer le départ');
     expect(t('route.arrive_action')).toBe('Je suis arrivé');
     for (const key of [
-      'route.depart_titre', 'route.depart_body', 'route.depart_note',
+      'route.depart_body', 'route.depart_note',
       'route.arrivee_titre', 'route.arrivee_body', 'route.arrivee_notee',
       'route.pas_en_garde', 'route.pas_en_garde_hint',
       'route.pas_parti', 'route.pas_parti_hint',

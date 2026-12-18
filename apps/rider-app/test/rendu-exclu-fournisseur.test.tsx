@@ -80,7 +80,7 @@ describe('a rider kept away from this supplier, at the stall', () => {
     expect(s.shows('Appelez Séra pour savoir quoi faire.'), `the next step is said: ${ecran}`).toBe(true);
     expect(s.shows('Colis sous votre garde.'), ecran).toBe(false);
     expect(w.calls.filter((c) => c.path === '/rider/custody/begin'), 'nothing is sealed after a refused check').toEqual([]);
-    expect(s.canPress('En route'), 'the road stays shut').toBe(false);
+    expect(s.canPress('Confirmer le départ'), 'the road stays shut').toBe(false);
     expect(s.canPress('SOS'), 'a way out').toBe(true);
     s.unmount();
   });
@@ -93,7 +93,7 @@ describe('a rider kept away from this supplier, at the stall', () => {
     expect(s.shows('Séra a refusé.'), ecran).toBe(true);
     expect(s.shows('Appelez Séra pour savoir quoi faire.'), `the next step is said: ${ecran}`).toBe(true);
     expect(s.shows('Colis sous votre garde.'), ecran).toBe(false);
-    expect(s.canPress('En route'), 'the road stays shut').toBe(false);
+    expect(s.canPress('Confirmer le départ'), 'the road stays shut').toBe(false);
     expect(s.canPress('SOS'), 'a way out of the act that fired by itself').toBe(true);
     s.unmount();
   });

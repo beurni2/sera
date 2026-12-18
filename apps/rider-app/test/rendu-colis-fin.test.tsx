@@ -420,7 +420,7 @@ async function jusquAuReport(seul: boolean) {
   await s.press('Oui', 0);
   await s.press('Envoyer la vérification');
   state.etapes = 'livraison';
-  await s.press('En route');
+  await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
   if (seul) {
     await s.press("La cliente est d'accord");
@@ -483,7 +483,7 @@ async function jusquALAttente(reseau?: () => void) {
   await s.press('Oui', 0);
   await s.press('Envoyer la vérification');
   state.etapes = 'livraison';
-  await s.press('En route');
+  await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
   expect(s.shows('Article 1 sur 2'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
@@ -694,7 +694,7 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
     state.etapes = 'livraison';
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     await s.press('La cliente le refuse');
     await s.press('L’article a un problème');
@@ -742,7 +742,7 @@ describe('every article of the bag has a road on the rider’s screen', () => {
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
     state.etapes = 'livraison';
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     expect(s.canPress("La cliente est d'accord"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press("La cliente est d'accord");

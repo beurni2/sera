@@ -140,7 +140,7 @@ describe('a lost answer at the stall never strands the rider', () => {
     await s.press('Accepter la course');
     await verifier(s);
     expect(g.verifiee, 'custody recorded the check').toBe(true);
-    expect(s.canPress('En route'), 'the phone never heard the answer').toBe(false);
+    expect(s.canPress('Confirmer le départ'), 'the phone never heard the answer').toBe(false);
     s.unmount();
 
     const s2 = await ouvrir();
@@ -151,8 +151,8 @@ describe('a lost answer at the stall never strands the rider', () => {
     expect(new Set(ids).size, `a relaunched phone sends under a fresh id: ${JSON.stringify(ids)}`).toBe(2);
     expect(s2.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(g.scellee, `the seal went after the repeated check: ${JSON.stringify(s2.texts())}`).toBe(true);
-    expect(s2.canPress('En route'), JSON.stringify(s2.texts())).toBe(true);
-    await s2.press('En route');
+    expect(s2.canPress('Confirmer le départ'), JSON.stringify(s2.texts())).toBe(true);
+    await s2.press('Confirmer le départ');
     expect(w.calls.some((c) => c.path === '/rider/transit/depart')).toBe(true);
     s2.unmount();
   });
@@ -179,11 +179,12 @@ describe('a lost answer at the stall never strands the rider', () => {
     expect(checks.length, 'the « Non » went to Séra').toBe(2);
     expect(w.calls.some((c) => c.path === '/rider/custody/begin'), 'no seal over goods he just refused').toBe(false);
     expect(g.scellee).toBe(false);
-    expect(s2.canPress('En route'), 'no road').toBe(false);
+    expect(s2.canPress('Confirmer le départ'), 'no road').toBe(false);
     // Séra's refusal is said, and something on screen can still be pressed.
     const texte = JSON.stringify(s2.texts());
     expect(s2.shows('Séra a refusé.'), `on screen: ${texte}`).toBe(true);
-    expect(s2.canPress('SOS') && s2.canPress('Envoyer la vérification'), `a way out — call for help or check again: ${texte}`).toBe(true);
+    expect(s2.canPress('SOS') && s2.canPress('Réessayer'), `a way out — call for help or check again: ${texte}`).toBe(true);
+    expect(s2.shows('Vos réponses sont gardées.'), `on screen: ${texte}`).toBe(true);
     s2.unmount();
   });
 
@@ -196,21 +197,21 @@ describe('a lost answer at the stall never strands the rider', () => {
     await s.press('Accepter la course');
     await verifier(s);
     expect(g.scellee, 'custody recorded the seal').toBe(true);
-    expect(s.canPress('En route'), 'the phone never heard the answer').toBe(false);
+    expect(s.canPress('Confirmer le départ'), 'the phone never heard the answer').toBe(false);
     s.unmount();
 
     const s2 = await ouvrir();
     expect(s2.texts().length, 'the tree survived the relaunch').toBeGreaterThan(0);
     // Whatever the relaunched screen offers to carry on, the rider can use it.
     for (const geste of ['Réessayer', 'Sceller', 'Envoyer la vérification']) {
-      if (s2.canPress('En route')) break;
+      if (s2.canPress('Confirmer le départ')) break;
       if (s2.canPress(geste)) await s2.press(geste);
     }
-    if (!s2.canPress('En route') && s2.canPress('Oui')) await verifier(s2);
+    if (!s2.canPress('Confirmer le départ') && s2.canPress('Oui')) await verifier(s2);
     const seals = w.calls.filter((c) => c.path === '/rider/custody/begin').map((c) => String(c.body?.['command_id']));
     expect(seals.length, `the seal was sent again: ${JSON.stringify(s2.texts())}`).toBeGreaterThanOrEqual(2);
-    expect(s2.canPress('En route'), JSON.stringify(s2.texts())).toBe(true);
-    await s2.press('En route');
+    expect(s2.canPress('Confirmer le départ'), JSON.stringify(s2.texts())).toBe(true);
+    await s2.press('Confirmer le départ');
     expect(w.calls.some((c) => c.path === '/rider/transit/depart')).toBe(true);
     s2.unmount();
   });

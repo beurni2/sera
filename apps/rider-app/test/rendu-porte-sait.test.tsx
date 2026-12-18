@@ -335,7 +335,7 @@ async function aLaPorte(routes: readonly Route[], reseau?: () => void) {
   await s.press('Oui', 1);
   await s.press('Oui', 0);
   await s.press('Envoyer la vérification');
-  await s.press('En route');
+  await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
   return { s, w };
 }
@@ -659,7 +659,7 @@ describe('a door act custody refuses for want of his arrival leaves him the arri
     await s0.press('Oui', 1);
     await s0.press('Oui', 0);
     await s0.press('Envoyer la vérification');
-    await s0.press('En route');
+    await s0.press('Confirmer le départ');
     await s0.press('Je suis arrivé');
     expect(envoi.coupe, 'the proof fired by itself and never left the phone').toBe(true);
     expect(m.preuveTenue).toBe(false);

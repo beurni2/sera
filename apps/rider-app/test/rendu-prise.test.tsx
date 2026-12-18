@@ -10,8 +10,8 @@ import { moi, scelle } from './doubles/reponses-sera';
  *
  * 1. The custody codes reach the phone only once he accepted AND the supplier
  *    confirmed (the stand-in is certified to the Worker on exactly that rule):
- *    until then the stall says « Séra attend encore l'accord du fournisseur »
- *    and NOTHING about custody leaves the phone.
+ *    until then the stall says « Le fournisseur n'a pas encore confirmé »,
+ *    shows no checklist, and NOTHING about custody leaves the phone.
  * 2. A shift does not end on a course still in hand. The idle screen offers
  *    « Passer hors ligne »; a course offered since the last poll makes the
  *    door refuse by name, and the rider reads what to do — never « Pas de
@@ -48,7 +48,7 @@ const custody: Route = (path) => {
 };
 
 describe('the stall waits for the supplier, and nothing about custody leaves the phone', () => {
-  it('accepted, checks answered, « Envoyer » pressed and polled: the waiting sentence, no verification, no seal, no road', async () => {
+  it('accepted, the code said, « Actualiser » pressed and polled: the waiting sentence, no checklist, no verification, no seal, no road', async () => {
     const state = freshCourse();
     // A server that would hand the codes out early is exactly what the
     // certified stand-in refuses to be: they stay withheld until confirmed.
@@ -58,22 +58,27 @@ describe('the stall waits for the supplier, and nothing about custody leaves the
     await s.press('Accepter la course');
     await s.press('Continuer le ramassage');
     expect(s.shows('ABC-DEF'), `the ramassage code is his once he accepted: ${JSON.stringify(s.texts())}`).toBe(true);
+    // Séra R4 (pack R18/R19): the checklist waits for the supplier — nothing to send before.
+    expect(s.shows('Le bon produit ?'), JSON.stringify(s.texts())).toBe(false);
+    expect(s.canPress('Envoyer la vérification')).toBe(false);
+    await s.press('Actualiser');
+    await s.poll();
+    expect(s.texts().length, 'the tree unmounted').toBeGreaterThan(0);
+    expect(s.shows('Ramassage en attente'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows("Le fournisseur n'a pas encore confirmé. Vous ne pouvez pas encore vérifier le colis."), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('ABC-DEF'), 'the code stays said while the supplier has not confirmed').toBe(true);
+    expect(s.canPress('Actualiser')).toBe(true);
+    expect(w.calls.filter((c) => c.path === '/rider/verification' || c.path === '/rider/custody/begin'), 'no custody act before the supplier confirms').toEqual([]);
+    expect(s.canPress('Confirmer le départ')).toBe(false);
+
+    state.ramassageConfirmeAt = '2026-11-26T10:00:00.000Z';
+    await s.poll();
     await s.press('Oui', 2);
     await s.press('Oui', 1);
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
-    await s.poll();
-    await s.press('Envoyer la vérification');
-    expect(s.texts().length, 'the tree unmounted').toBeGreaterThan(0);
-    expect(s.shows("Séra attend encore l'accord du fournisseur."), JSON.stringify(s.texts())).toBe(true);
-    expect(w.calls.filter((c) => c.path === '/rider/verification' || c.path === '/rider/custody/begin'), 'no custody act before the supplier confirms').toEqual([]);
-    expect(s.canPress('En route')).toBe(false);
-
-    state.ramassageConfirmeAt = '2026-11-26T10:00:00.000Z';
-    await s.poll();
-    await s.press('Envoyer la vérification');
     expect(w.calls.some((c) => c.path === '/rider/verification'), 'after the confirmation the act goes out').toBe(true);
-    expect(s.canPress('En route'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.canPress('Confirmer le départ'), JSON.stringify(s.texts())).toBe(true);
   });
 });
 

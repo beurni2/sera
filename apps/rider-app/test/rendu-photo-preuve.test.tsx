@@ -195,7 +195,7 @@ describe('PHOTOS LÉGÈRES — the proof photo that leaves the stall fits its bu
     const { s, m } = await aLEcart();
     ecran = s;
     await s.press('Prendre la photo');
-    await jusqua(s, () => s.shows('Photo enregistrée.'), '« Photo enregistrée. »');
+    await jusqua(s, () => s.shows('Photo envoyée.'), '« Photo envoyée. »');
 
     expect(m.bodies, 'one upload').toHaveLength(1);
     const body = m.bodies[0]!;
@@ -218,7 +218,7 @@ describe('PHOTOS LÉGÈRES — the proof photo that leaves the stall fits its bu
     const { s, m } = await aLEcart();
     ecran = s;
     await s.press('Prendre la photo');
-    await jusqua(s, () => s.shows('Photo enregistrée.'), '« Photo enregistrée. »');
+    await jusqua(s, () => s.shows('Photo envoyée.'), '« Photo envoyée. »');
 
     const body = m.bodies[0]!;
     expect(sofDe(body), 'never smaller than the legibility floor').toEqual({ width: 1280, height: 960 });
@@ -242,7 +242,7 @@ describe('PHOTOS LÉGÈRES — the proof photo that leaves the stall fits its bu
     const { s, w, m } = await aLEcart();
     ecran = s;
     await s.press('Prendre la photo');
-    await jusqua(s, () => s.shows('Photo enregistrée.'), '« Photo enregistrée. »');
+    await jusqua(s, () => s.shows('Photo envoyée.'), '« Photo envoyée. »');
 
     expect(saves().map(([sw, sh, q]) => `${sw}×${sh}@${q}`), 'nothing is tried after the failed step').toEqual([
       '1600×1200@0.6', '1600×1200@0.5', '1600×1200@0.4',
@@ -268,14 +268,14 @@ describe('PHOTOS LÉGÈRES — the proof photo that leaves the stall fits its bu
     const { s, m } = await aLEcart();
     ecran = s;
     await s.press('Prendre la photo');
-    await jusqua(s, () => s.shows('Photo enregistrée.'), '« Photo enregistrée. »');
+    await jusqua(s, () => s.shows('Photo envoyée.'), '« Photo envoyée. »');
     expect(saves()).toEqual([[1024, 768, 0.6, octetsBornes(1024, 768, 0.6)]]);
     expect(Buffer.from(m.bodies[0]!).equals(Buffer.from(sauvegardesManipulateur()[0]!))).toBe(true);
   }, 20_000);
 });
 
 describe('PHOTOS LÉGÈRES — while the photo is made and sent, the screen says so', () => {
-  it('during the wait the camera cannot be opened twice and « Un instant… » shows; after a good shot « Photo enregistrée. », the send is reachable and carries the photo', async () => {
+  it('during the wait the camera cannot be opened twice and « Un instant… » shows; after a good shot « Photo envoyée. », the send is reachable and carries the photo', async () => {
     armerAppareil({ width: 4000, height: 3000 });
     armerManipulateur({ source: { width: 4000, height: 3000 } });
     const { s, w, m } = await aLEcart();
@@ -290,7 +290,7 @@ describe('PHOTOS LÉGÈRES — while the photo is made and sent, the screen says
     expect(s.canPress('Envoyer la vérification'), 'the send waits for the camera, as before').toBe(false);
 
     m.open();
-    await jusqua(s, () => s.shows('Photo enregistrée.'), '« Photo enregistrée. »');
+    await jusqua(s, () => s.shows('Photo envoyée.'), '« Photo envoyée. »');
     expect(s.shows('Un instant…')).toBe(false);
     expect(s.canPress('Reprendre la photo'), 'the camera comes back, as a retake').toBe(true);
     expect(lancementsAppareil(), 'one shot, one camera').toHaveLength(1);
@@ -320,7 +320,7 @@ describe('PHOTOS LÉGÈRES — while the photo is made and sent, the screen says
 
     m.coupe = false;
     await s.press('Prendre la photo');
-    await jusqua(s, () => s.shows('Photo enregistrée.'), '« Photo enregistrée. » on the second shot');
+    await jusqua(s, () => s.shows('Photo envoyée.'), '« Photo envoyée. » on the second shot');
     expect(s.canPress('Envoyer la vérification')).toBe(true);
     expect(lancementsAppareil()).toHaveLength(2);
   }, 20_000);

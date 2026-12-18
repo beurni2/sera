@@ -92,7 +92,8 @@ describe('the proposal shows the area; her place and voice come with « Accepter
     expect(s.canPress('Écouter le repère'), 'the retry is offered').toBe(true);
     expect(s.canPress('Continuer le ramassage'), 'the way on to the pickup is still his next step').toBe(true);
     await s.press('Continuer le ramassage');
-    expect(s.canPress('Oui'), 'the pickup check-up follows').toBe(true);
+    expect(s.shows('Code de ramassage'), 'the pickup follows').toBe(true);
+    expect(s.canPress('Actualiser'), 'the pickup follows').toBe(true);
     s.unmount();
   });
 

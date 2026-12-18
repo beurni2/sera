@@ -92,7 +92,7 @@ describe('the course is taken back while the rider stands at the stall', () => {
     expect(w.calls.some((c) => c.path === '/rider/verification' && c.method === 'POST'), 'the check never left the phone').toBe(true);
     expect(s.shows('Colis sous votre garde.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(false);
     expect(w.calls.filter((c) => c.path === '/rider/custody/begin'), 'nothing is sealed after a refused check').toEqual([]);
-    expect(s.canPress('En route'), 'the road stays shut').toBe(false);
+    expect(s.canPress('Confirmer le départ'), 'the road stays shut').toBe(false);
     expect(s.shows('Séra a refusé.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     await s.poll();

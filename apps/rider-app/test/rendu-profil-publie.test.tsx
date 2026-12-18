@@ -16,7 +16,7 @@ import { accepte, affectation, moi } from './doubles/reponses-sera';
  *
  * The walk reads the profile FROM THE PUBLISH STEP ITSELF, sets it, mounts
  * the real app and walks a rider in: no banner on the sign-in screen, none on
- * the course, and the rider still reaches « Vérifier le colis ». The CONTROL
+ * the course, and the rider still reaches the pickup. The CONTROL
  * mounts with the profile unset (a local Expo Go run): the banner IS there —
  * which makes the first walk's « not there » a measurement, not a vacuous pass.
  *
@@ -77,7 +77,7 @@ afterEach(() => {
 });
 
 describe('PROFIL-PUBLIÉ — the published rider app wears no test banner; a local run still does', () => {
-  it('on the profile the publish step sets: no banner at the door or on the course, and the rider still reaches « Vérifier le colis »', async () => {
+  it('on the profile the publish step sets: no banner at the door or on the course, and the rider still reaches the pickup', async () => {
     const profil = profilPublie();
     expect(profil, 'the publish step sets no EXPO_PUBLIC_PROFILE — the live app would wear the banner').toBe('production');
     process.env['EXPO_PUBLIC_PROFILE'] = profil;
@@ -95,7 +95,7 @@ describe('PROFIL-PUBLIÉ — the published rider app wears no test banner; a loc
     await s.press('Accepter la course');
     expect(s.shows(BANDEAU), 'the way to the pickup wears the test banner on the live profile').toBe(false);
     await s.press('Continuer le ramassage');
-    expect(s.shows('Vérifier le colis'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Code de ramassage'), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows(BANDEAU)).toBe(false);
     s.unmount();
   });

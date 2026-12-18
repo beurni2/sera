@@ -114,7 +114,7 @@ describe('a code still on its way, at her door', () => {
     const { s, w } = await signedIn([logistiqueCourse(confirmedCourse(), ORDER), door.route, custody]);
     await checked(s);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     expect(s.shows('Le code de la cliente'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
@@ -146,7 +146,7 @@ describe('a code still on its way, at her door', () => {
     const { s } = await signedIn([logistiqueCourse(confirmedCourse(), ORDER), door.route, custody]);
     await checked(s);
     await s.press('Envoyer la vérification');
-    await s.press('En route');
+    await s.press('Confirmer le départ');
     await s.press('Je suis arrivé');
     await s.type('FAUX-1');
     await s.press('Confirmer la remise');
@@ -157,7 +157,7 @@ describe('a code still on its way, at her door', () => {
 });
 
 describe('a code still on its way, at the stall', () => {
-  it('the pickup check before its code reaches custody says « not yet »; once it lands, « Envoyer la vérification » again is a fresh act and the road opens', async () => {
+  it('the pickup check before its code reaches custody says « not yet »; once it lands, « Réessayer » is a fresh act and the road opens', async () => {
     const door = codeDoor('/rider/verification', 'presentedPickupCode', PICKUP, {
       notYet: { status: 409, json: { ok: false, kind: 'invalid', reason: 'pickup_code_not_yet', detail: 'secret_unknown' } },
       ok: { status: 200, json: { ok: true, kind: 'accepted', ledgerSeq: 1, chainValid: true } },
@@ -169,12 +169,13 @@ describe('a code still on its way, at the stall', () => {
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(s.shows('Séra n\'a pas encore reçu le code de cette course.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Séra a refusé.'), 'a code on its way is never told as a refusal').toBe(false);
-    expect(s.canPress('En route'), 'the road stays closed until the check is accepted').toBe(false);
-    expect(s.canPress('Envoyer la vérification'), 'the send stays reachable').toBe(true);
+    expect(s.canPress('Confirmer le départ'), 'the road stays closed until the check is accepted').toBe(false);
+    expect(s.shows('Vos réponses sont gardées.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.canPress('Réessayer'), 'the send stays reachable').toBe(true);
 
     door.arm();
-    await s.press('Envoyer la vérification');
-    expect(s.canPress('En route'), `« En route » unreachable. On screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Réessayer');
+    expect(s.canPress('Confirmer le départ'), `« En route » unreachable. On screen: ${JSON.stringify(s.texts())}`).toBe(true);
     const ids = idsOf(w, '/rider/verification');
     expect(ids, 'two sends').toHaveLength(2);
     expect(new Set(ids).size, `the second tap is a fresh act: ${JSON.stringify(ids)}`).toBe(2);

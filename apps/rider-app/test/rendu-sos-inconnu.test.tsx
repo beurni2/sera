@@ -178,7 +178,7 @@ describe('before the hold, the sheet promises only what the app does', () => {
     await s.press('Me connecter');
     await s.press('Accepter la course');
     await s.press('Continuer le ramassage');
-    expect(s.shows('Vérifier le colis'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Code de ramassage'), JSON.stringify(s.texts())).toBe(true);
     const words = await sheetWords(s);
     expect(words, JSON.stringify(s.texts())).toContain(CONFIRM_WIRED);
     expect(words.filter((t) => /position|arriv/i.test(t)), 'the sheet claims a position or an arrival').toEqual([]);
@@ -240,7 +240,7 @@ describe('signed in, the SOS is as before', () => {
     expect(s.shows(CALL_TOO)).toBe(true);
     await s.press('Fermer');
     expect(s.shows(RECEIVED), 'the sheet did not close').toBe(false);
-    expect(s.shows('Vérifier le colis'), 'he did not get his course back').toBe(true);
+    expect(s.shows('Code de ramassage'), 'he did not get his course back').toBe(true);
   }, 20_000);
 
   it('a code the rider door refuses: he is signed out, the SAME alert goes with no name at once, and the sheet says Séra has it', async () => {

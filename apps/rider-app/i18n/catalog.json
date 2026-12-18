@@ -1471,25 +1471,25 @@
   },
   {
     "key": "check.produit_conforme",
-    "fr": "C'est bien ce produit",
+    "fr": "Le bon produit ?",
     "register": "neutral",
     "screenClass": "instruction"
   },
   {
     "key": "check.quantite_complete",
-    "fr": "La quantité est complète",
+    "fr": "La bonne quantité ?",
     "register": "neutral",
     "screenClass": "instruction"
   },
   {
     "key": "check.emballage_intact",
-    "fr": "L'emballage est intact, rien d'abîmé",
+    "fr": "L'emballage est intact ?",
     "register": "neutral",
     "screenClass": "instruction"
   },
   {
     "key": "check.aide_photos",
-    "fr": "Comparez avec les photos du fournisseur ci-dessus.",
+    "fr": "Comparez avec les photos du fournisseur.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -1507,7 +1507,7 @@
   },
   {
     "key": "verify.answer_all",
-    "fr": "Répondez à chaque point.",
+    "fr": "Répondez aux trois questions.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -1546,12 +1546,6 @@
     "fr": "Reprendre la photo",
     "register": "neutral",
     "screenClass": "instruction"
-  },
-  {
-    "key": "photo.taken",
-    "fr": "Photo enregistrée.",
-    "register": "neutral",
-    "screenClass": "status"
   },
   {
     "key": "verify.photo_hint",
@@ -1939,7 +1933,7 @@
   },
   {
     "key": "verify.code_pas_encore_hint",
-    "fr": "Rien n'est perdu. Attendez un moment, puis appuyez encore sur « Envoyer la vérification ».",
+    "fr": "Rien n'est perdu. Attendez un moment, puis réessayez.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -1951,15 +1945,9 @@
   },
   {
     "key": "verify.bloque_hint",
-    "fr": "Cinq essais ont été refusés. Ne prenez pas le colis et appelez Séra. Quand Séra débloque, appuyez encore sur « Envoyer la vérification ».",
+    "fr": "Cinq essais ont été refusés. Ne prenez pas le colis et appelez Séra. Quand Séra débloque, réessayez.",
     "register": "neutral",
     "screenClass": "instruction"
-  },
-  {
-    "key": "route.depart_titre",
-    "fr": "Colis scellé. La route est à vous.",
-    "register": "neutral",
-    "screenClass": "general"
   },
   {
     "key": "route.depart_body",
@@ -1969,7 +1957,7 @@
   },
   {
     "key": "route.en_route_action",
-    "fr": "En route",
+    "fr": "Confirmer le départ",
     "register": "neutral",
     "screenClass": "label"
   },
@@ -2806,5 +2794,191 @@
     "fr": "Actualiser les indications",
     "register": "neutral",
     "screenClass": "label"
+  },
+  {
+    "key": "ramassage.garde_fournisseur",
+    "fr": "Garde : fournisseur",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "ramassage.reste_fournisseur",
+    "fr": "Le colis reste chez le fournisseur.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "ramassage.confirme_espace",
+    "fr": "Le fournisseur confirme dans son espace. Ce code ne remet pas le colis à la cliente.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "ramassage.titre_attente",
+    "fr": "Ramassage en attente",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "ramassage.attente_fournisseur",
+    "fr": "Le fournisseur n'a pas encore confirmé. Vous ne pouvez pas encore vérifier le colis.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "ramassage.garde_vous",
+    "fr": "Garde : vous",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "ramassage.prise_confirmee",
+    "fr": "Séra a confirmé la prise en charge.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "verify.photos_action",
+    "fr": "Voir les photos",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "verify.photos_titre",
+    "fr": "Photos de préparation",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "verify.photos_limite",
+    "fr": "Ces photos montrent le colis préparé. Elles ne prouvent pas la qualité, ni le vrai ou le faux. Elles ne disent pas la couleur exacte, ni si le produit marche.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "verify.photos_aucune",
+    "fr": "Aucune photo du fournisseur pour cette course.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "verify.retour_verif",
+    "fr": "Retour à la vérification",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "verify.actualiser_photos",
+    "fr": "Actualiser les photos",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "verify.photo_cadre",
+    "fr": "Prenez seulement le colis, pas une personne.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
+    "key": "verify.photo_envoyee",
+    "fr": "Photo envoyée. Séra la reçoit avec votre vérification.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "verify.titre_envoi",
+    "fr": "Vérification en cours",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "verify.envoi_note",
+    "fr": "Séra reçoit vos réponses. Le colis reste chez le fournisseur.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "verify.titre_non_enregistree",
+    "fr": "Vérification non enregistrée",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "verify.reponses_gardees",
+    "fr": "Vos réponses sont gardées.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "verify.reessayer",
+    "fr": "Réessayer",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "verify.titre_refus",
+    "fr": "Colis non conforme",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "verify.refus_suite",
+    "fr": "Attendez la réponse de Séra.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "verify.refus_pas_ferme",
+    "fr": "Séra n'a pas encore fermé cette course.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.retour_course",
+    "fr": "Retour à la course",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "service.retour_service",
+    "fr": "Retour au service",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "seal.attente_garde",
+    "fr": "La garde commence après confirmation de Séra.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "seal.titre_absent",
+    "fr": "Scellé indisponible",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "seal.ne_partez_pas",
+    "fr": "Ne partez pas avec le colis.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "seal.titre_non_confirme",
+    "fr": "Scellé non confirmé",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "seal.dernier_confirme",
+    "fr": "C'est la dernière garde confirmée par Séra.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "route.pret_titre",
+    "fr": "Prêt à partir",
+    "register": "neutral",
+    "screenClass": "general"
   }
 ]

@@ -56,6 +56,8 @@ interface Monde {
   ramassageConfirmeAt: string | null;
   /** The packages the ledger places with him. */
   inventaire: string[];
+  /** The stop the ledger reads for this course; `undefined` is the pickup's. */
+  etape?: 'livraison';
   passage: number;
   certifie: boolean;
   accord: Accord;
@@ -106,7 +108,7 @@ function logistics(m: Monde): Route {
           passage: m.passage,
         }),
         // A parcel already his, from another course: this course's stop is still the pickup.
-        manifeste: m.inventaire.length > 0 ? { inventaire: m.inventaire } : {},
+        manifeste: { ...(m.inventaire.length > 0 ? { inventaire: m.inventaire } : {}), ...(m.etape === undefined ? {} : { etape: m.etape }) },
       });
     }
     if (path === '/rider/assignment/ack') {
@@ -474,7 +476,8 @@ describe('R16 — « Aller au ramassage »: the pickup first, then the delivery 
     expect(actesDeGarde(w).length, '« Continuer » records nothing').toBe(avant);
     expect(s.shows('Aller au ramassage'), ecran(s)).toBe(false);
     expect(s.shows('ABC-DEF'), ecran(s)).toBe(true);
-    expect(s.shows("C'est bien ce produit"), ecran(s)).toBe(true);
+    expect(s.shows('Code de ramassage'), ecran(s)).toBe(true);
+    expect(s.shows('Le bon produit ?'), 'the check waits for the supplier').toBe(false);
     s.unmount();
   });
 
@@ -549,25 +552,33 @@ describe('R16 — « Aller au ramassage »: the pickup first, then the delivery 
   it('the supplier already confirmed the pickup: no way-to-the-pickup screen, the pickup itself', async () => {
     const { s } = await ouvrir(monde({ status: 'acknowledged', ramassageConfirmeAt: '2026-12-17T10:00:00.000Z' }));
     expect(s.shows('Aller au ramassage'), ecran(s)).toBe(false);
-    expect(s.shows("C'est bien ce produit"), ecran(s)).toBe(true);
+    expect(s.shows('Le bon produit ?'), ecran(s)).toBe(true);
     s.unmount();
   });
 
   it('a parcel already his, from another course: no way-to-the-pickup screen — the course screen as before', async () => {
     const { s } = await ouvrir(monde({ status: 'acknowledged', inventaire: ['pkg-r4-1'] }));
     expect(s.texts().length, 'the tree is there').toBeGreaterThan(0);
-    expect(s.shows('Course acceptée'), ecran(s)).toBe(true);
+    // This course's stop is still the pickup: its code, with no way back to a screen that is not there.
+    expect(s.shows('Code de ramassage'), ecran(s)).toBe(true);
+    expect(s.shows('ABC-DEF'), ecran(s)).toBe(true);
     expect(s.shows('Aller au ramassage'), ecran(s)).toBe(false);
     expect(s.shows('Continuer le ramassage'), ecran(s)).toBe(false);
+    expect(s.canPress('Retour à la course'), ecran(s)).toBe(false);
     s.unmount();
   });
 
   it('a second passage: no way-to-the-pickup screen — the parcel was picked up on the first', async () => {
-    const { s } = await ouvrir(monde({ status: 'acknowledged', passage: 2 }));
+    // The ledger places the parcel with him: his stop is the delivery.
+    const { s } = await ouvrir(
+      monde({ status: 'acknowledged', passage: 2, ramassageConfirmeAt: '2026-12-17T10:00:00.000Z', inventaire: ['pkg-r4-1'], etape: 'livraison' }),
+    );
     expect(s.texts().length, 'the tree is there').toBeGreaterThan(0);
     expect(s.shows('2e passage'), ecran(s)).toBe(true);
     expect(s.shows('Aller au ramassage'), ecran(s)).toBe(false);
     expect(s.shows('Continuer le ramassage'), ecran(s)).toBe(false);
+    expect(s.shows('Code de ramassage'), 'no stall screen on the road').toBe(false);
+    expect(s.shows('Le bon produit ?'), 'no check on the road').toBe(false);
     s.unmount();
   });
 
@@ -575,7 +586,7 @@ describe('R16 — « Aller au ramassage »: the pickup first, then the delivery 
     const m = monde({ status: 'acknowledged' });
     const { s } = await ouvrir(m);
     await s.press('Continuer le ramassage');
-    expect(s.shows("C'est bien ce produit"), ecran(s)).toBe(true);
+    expect(s.shows('ABC-DEF'), ecran(s)).toBe(true);
     s.unmount();
     wire([logistics(m)]);
     const s2 = await mountRider();
@@ -583,7 +594,7 @@ describe('R16 — « Aller au ramassage »: the pickup first, then the delivery 
     await s2.press('Me connecter');
     expect(s2.shows('Aller au ramassage'), ecran(s2)).toBe(true);
     await s2.press('Continuer le ramassage');
-    expect(s2.shows("C'est bien ce produit"), ecran(s2)).toBe(true);
+    expect(s2.shows('ABC-DEF'), ecran(s2)).toBe(true);
     s2.unmount();
   });
 });

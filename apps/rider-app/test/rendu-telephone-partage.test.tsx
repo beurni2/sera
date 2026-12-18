@@ -162,7 +162,7 @@ describe('one phone, two riders in a row', () => {
     await a.press('Me connecter');
     await a.press('Accepter la course');
     await a.press('Continuer le ramassage');
-    expect(a.shows('Course acceptée'), ecran(a)).toBe(true);
+    expect(a.shows('Code de ramassage'), ecran(a)).toBe(true);
     await act(async () => reseau.__couper());
     await a.settle();
     await a.press('SOS');
@@ -271,14 +271,14 @@ describe('one phone, A\'s course moved to B', () => {
     for (let i = 0; i < 4; i += 1) await s.settle();
     expect(s.texts().length, 'the tree survived the refusal').toBeGreaterThan(0);
     expect(s.shows('Séra a refusé.'), ecran(s)).toBe(true);
-    expect(s.canPress('En route'), 'the road stays shut').toBe(false);
-    expect(s.canPress('Envoyer la vérification'), `a way out: the send is still there. ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Confirmer le départ'), 'the road stays shut').toBe(false);
+    expect(s.canPress('Réessayer'), `a way out: the same send is still there. ${ecran(s)}`).toBe(true);
 
     // Logistics counts his course: the same send goes through, the seal fires, the road opens.
     m.nonComptes.delete(CODE_B);
-    await s.press('Envoyer la vérification');
+    await s.press('Réessayer');
     for (let i = 0; i < 4; i += 1) await s.settle();
-    expect(s.canPress('En route'), `« En route » unreachable: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Confirmer le départ'), `« En route » unreachable: ${ecran(s)}`).toBe(true);
     const checks = m.appels.filter((x) => x.path === '/rider/verification');
     expect(checks.map((x) => x.auth)).toEqual([`Bearer ${CODE_B}`, `Bearer ${CODE_B}`]);
     const seals = m.appels.filter((x) => x.path === '/rider/custody/begin');
@@ -290,15 +290,21 @@ describe('one phone, A\'s course moved to B', () => {
 describe('one rider: « Non » at the stall, then the buyer is refunded', () => {
   it('her place, the way and her voice leave his screen when the course leaves his session, and he is back in service', async () => {
     const m = monde();
-    m.course.ramassageConfirmeAt = '2026-12-08T08:00:00.000Z';
-    m.course.codeVerification = 'K7M-9PQ';
-    m.course.codeScelle = 'SC-4K7M-9PQR';
     brancher(m);
     const s = await mountRider();
     await s.type(CODE_A);
     await s.press('Me connecter');
     await s.press('Accepter la course');
+    // R16: her place, as the delivery after the pickup.
     expect(s.shows('La pharmacie du marché'), ecran(s)).toBe(true);
+    await s.press('Continuer le ramassage');
+    // The supplier confirms at the stall; his read brings the check.
+    m.course.ramassageConfirmeAt = '2026-12-08T08:00:00.000Z';
+    m.course.codeVerification = 'K7M-9PQ';
+    m.course.codeScelle = 'SC-4K7M-9PQR';
+    await s.press('Actualiser');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
     await s.press('Oui', 2);
     await s.press('Oui', 1);
     await s.press('Non', 0);

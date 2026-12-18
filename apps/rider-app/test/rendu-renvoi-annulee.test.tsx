@@ -207,7 +207,7 @@ async function annuleeALaPorte(m: Monde): Promise<{ s: Screen; w: ReturnType<typ
   await s.press('Oui', 1);
   await s.press('Oui', 0);
   await s.press('Envoyer la vérification');
-  await s.press('En route');
+  await s.press('Confirmer le départ');
   await s.press('Je suis arrivé');
   expect(m.preuve, `at the door: ${ecran(s)}`).toBe(true);
   m.annulee = true;
