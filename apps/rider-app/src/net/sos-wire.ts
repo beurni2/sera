@@ -42,7 +42,9 @@ const SOS_TIMEOUT_MS = 15_000;
 /**
  * Why an alert is still on the phone after a try — the sheet says a different
  * sentence for each, and only `reseau` may say « when the network returns »:
- *   · `reseau`  — no answer came back (no network, or the request timed out);
+ *   · `reseau`  — no real answer came back: no network, the request timed
+ *     out, or Séra's server itself failed (5xx), so nobody can say whether
+ *     the alert was written — the result is unknown, never « refused »;
  *   · `refusee` — Séra answered, but did not take it;
  *   · `plein`   — Séra's door for alerts with no name is full (`complet`).
  */
@@ -73,6 +75,9 @@ async function poster(
     const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
     if (res.status === 401) return { kind: 'code_mort' };
     if (res.status === 429 && answer?.['reason'] === 'complet') return { kind: 'plein' };
+    // A failing server is not a refusal: it may have written the alert
+    // before it fell. Pack R73 keeps « unknown » apart from « refused ».
+    if (res.status >= 500) return { kind: 'reseau' };
     if (!res.ok || answer?.['ok'] !== true) return { kind: 'refusee' };
     // The server already had this alert: the raise is delivered, not
     // duplicated. Settling is correct — retrying forever would be the lie.

@@ -140,7 +140,8 @@ export function FasoSignIn({
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: GEO.paddingPx, paddingHorizontal: GEO.paddingPx },
+  // The page already keeps the screen edge; a second inset pushed code pages in further than the rest.
+  wrap: { gap: GEO.paddingPx },
   hint: { color: C.sub },
   fieldBlock: { gap: 8 },
   label: { ...ty('body', 'max'), fontFamily: textFace(700), fontWeight: '700', color: C.ink },

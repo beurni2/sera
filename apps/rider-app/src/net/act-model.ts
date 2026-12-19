@@ -32,7 +32,7 @@ import type { EtapeKind } from './rider-session';
  * thing in each case:
  *
  *   accepted  → the rider may go on and seal.
- *   refused   → « Colis refusé. Le vendeur garde le colis. » The package stays
+ *   refused   → « Colis refusé. Le fournisseur garde le colis. » The package stays
  *               with the seller, custody never begins, and the rider has done
  *               their job correctly. Nothing here treats that as a failure.
  *   offline   → nothing was sent and nothing was stored (the custody acts are

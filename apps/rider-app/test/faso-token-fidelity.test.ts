@@ -118,3 +118,39 @@ describe('FIN-DE-COURSE — the delivered supporting line owns NO type of its ow
     expect(celNote.includes("ty('body'"), 'celNote no longer takes the body scale from the bridge').toBe(true);
   });
 });
+
+describe('pack layout — one column of the pack width, one screen-edge inset', () => {
+  /**
+   * Appearance, so pinned here and never in a walk. The pack draws one column
+   * at most `contentMaxDp` (480) wide with the page's own edge inset; the code
+   * pages added a second inset of their own and sat further in than the rest.
+   */
+  const lire = (rel: string) => stripComments(readFileSync(join(appDir, rel), 'utf8'));
+
+  it('the page column is capped at the pack width and centred', () => {
+    const style = /\n  content: \{([^}]*)\}/.exec(lire('App.tsx'))?.[1] ?? 'STYLE NOT FOUND';
+    expect(style).toContain('maxWidth: LAYOUT.contentMaxDp');
+    expect(style).toContain("alignSelf: 'center'");
+  });
+
+  it('the bars on the bottom edge stand clear of the phone\'s own buttons: the OS inset, never only a fixed pad', () => {
+    const kit = lire('src/ui/faso-kit.tsx');
+    expect(kit).toMatch(/Math\.max\(BAS_MIN, useSafeAreaInsets\(\)\.bottom\)/);
+    const dock = /\n  dock: \{([^}]*)\}/.exec(kit)?.[1] ?? 'STYLE NOT FOUND';
+    expect(dock).not.toBe('STYLE NOT FOUND');
+    expect(dock.includes('paddingBottom'), 'the dock keeps a fixed bottom pad').toBe(false);
+    expect(kit).toMatch(/style=\{\[styles\.dock, \{ paddingBottom: bas \}\]\}/);
+    const sos = lire('src/ui/faso-sos.tsx');
+    const footer = /\n  footer: \{([^}]*)\}/.exec(sos)?.[1] ?? 'STYLE NOT FOUND';
+    expect(footer.includes('paddingBottom'), 'the SOS footer keeps a fixed bottom pad').toBe(false);
+    expect(sos).toMatch(/style=\{\[styles\.footer, \{ paddingBottom: bas \}\]\}/);
+  });
+
+  it('the code pages keep no inset of their own', () => {
+    for (const rel of ['src/ui/faso-act-code.tsx', 'src/ui/faso-signin.tsx']) {
+      const wrap = /\n  wrap: \{([^}]*)\}/.exec(lire(rel))?.[1] ?? 'STYLE NOT FOUND';
+      expect(wrap, rel).not.toBe('STYLE NOT FOUND');
+      expect(/\bpadding(Horizontal|Left|Right|Start|End)?\s*:/.test(wrap), `${rel} adds a second inset`).toBe(false);
+    }
+  });
+});

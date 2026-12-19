@@ -178,6 +178,10 @@ export function rememberAct(store: ActMemoryStore, memory: ActMemory): Promise<v
       throw new Error('act-memory: refusing to write over a non-memory store');
     }
     root[KEY] = memory;
+    // A stage the ledger answered for this order: its check is no longer in
+    // the air, so its answers and numbers go.
+    const enVol = root[KEY_VERIF];
+    if (enVol !== null && typeof enVol === 'object' && (enVol as Record<string, unknown>)['orderId'] === memory.orderId) delete root[KEY_VERIF];
     await store.write(JSON.stringify(root));
   });
 }
@@ -190,6 +194,81 @@ export function forgetActs(store: ActMemoryStore): Promise<void> {
     const root = await readRoot(store);
     if (root === null) return;
     delete root[KEY];
+    delete root[KEY_VERIF];
+    await store.write(JSON.stringify(root));
+  });
+}
+
+/**
+ * A pickup check that may have reached Séra with no answer back to this
+ * phone: his three answers, the photo he sent (a stored picture's ref) and
+ * the act's numbers. After a relaunch the same check goes again as the SAME
+ * act — custody replays what it recorded instead of meeting a spent pickup
+ * code under a new number. **Never the pickup code**: the act takes it from
+ * the session read again, and a test scans the bytes on disk.
+ */
+export interface VerificationEnVol {
+  readonly orderId: string;
+  readonly assignmentId: string;
+  readonly checks: Readonly<Record<string, boolean>>;
+  readonly bundle: string | null;
+  readonly id: string;
+  readonly dwellSec: number;
+  /** The package's other articles, each with its own number for this check. */
+  readonly articles: Readonly<Record<string, string>>;
+}
+
+const KEY_VERIF = 'verification-en-vol.v1';
+
+const estTexte = (v: unknown): v is string => typeof v === 'string' && v !== '';
+
+/** The check in the air for THIS order and course, or `null`. */
+export function loadVerificationEnVol(store: ActMemoryStore, orderId: string, assignmentId: string): Promise<VerificationEnVol | null> {
+  return inLane(store, async () => {
+    const parsed = await readRoot(store);
+    if (parsed === null) return null;
+    const held = parsed[KEY_VERIF];
+    if (held === null || typeof held !== 'object') return null;
+    const v = held as Record<string, unknown>;
+    if (v['orderId'] !== orderId || v['assignmentId'] !== assignmentId) return null;
+    const checks = v['checks'];
+    const articles = v['articles'];
+    if (!estTexte(v['id']) || typeof v['dwellSec'] !== 'number') return null;
+    if (checks === null || typeof checks !== 'object' || !Object.values(checks).every((c) => typeof c === 'boolean')) return null;
+    if (articles === null || typeof articles !== 'object' || !Object.values(articles).every(estTexte)) return null;
+    if (v['bundle'] !== null && !estTexte(v['bundle'])) return null;
+    return {
+      orderId,
+      assignmentId,
+      checks: checks as Record<string, boolean>,
+      bundle: v['bundle'] as string | null,
+      id: v['id'],
+      dwellSec: v['dwellSec'],
+      articles: articles as Record<string, string>,
+    };
+  });
+}
+
+export function rememberVerificationEnVol(store: ActMemoryStore, v: VerificationEnVol): Promise<void> {
+  return inLane(store, async () => {
+    const root = (await readRoot(store)) ?? {};
+    if (Array.isArray(root)) {
+      throw new Error('act-memory: refusing to write over a non-memory store');
+    }
+    root[KEY_VERIF] = {
+      orderId: v.orderId, assignmentId: v.assignmentId, checks: v.checks, bundle: v.bundle,
+      id: v.id, dwellSec: v.dwellSec, articles: v.articles,
+    };
+    await store.write(JSON.stringify(root));
+  });
+}
+
+/** The check is settled, or never left the phone: nothing to send again. */
+export function forgetVerificationEnVol(store: ActMemoryStore): Promise<void> {
+  return inLane(store, async () => {
+    const root = await readRoot(store);
+    if (root === null || !(KEY_VERIF in root)) return;
+    delete root[KEY_VERIF];
     await store.write(JSON.stringify(root));
   });
 }

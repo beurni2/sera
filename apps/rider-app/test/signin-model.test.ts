@@ -105,7 +105,7 @@ describe('every refusal has real words behind it', () => {
   });
 
   it('the screen strings the sign-in needs all exist', () => {
-    for (const key of ['signin.title', 'signin.hint', 'signin.action', 'signin.working', 'signin.greeting', 'signin.not_wired', 'signin.not_wired_hint']) {
+    for (const key of ['signin.title', 'signin.hint', 'signin.action', 'signin.working', 'signin.greeting']) {
       expect(t(key).length).toBeGreaterThan(0);
     }
   });

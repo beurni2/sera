@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react-test-renderer';
 import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
@@ -239,6 +240,72 @@ describe('a course taken back and replaced before the phone reads again', () => 
     expect(s2.shows('Course non disponible'), ecran(s2)).toBe(true);
     expect(s2.canPress('Actualiser'), ecran(s2)).toBe(true);
     s2.unmount();
+  });
+
+  it('the check of the course that left answers AFTER the read that brought the new one: the answer is not the new course\'s — no seal for it, its own check page', async () => {
+    const disk = await import('./doubles/expo-file-system');
+    const [premiere, seconde] = [course(1), course(2)];
+    const m = monde(premiere);
+    const w = wire([logistics(m), custody(m)]);
+    // Custody's answer to the first course's check is held on the road: it
+    // reached custody (the check is recorded) and comes back late, as a slow
+    // network brings it back. The act waits 15 s; the session is read every 20 s.
+    const dessous = globalThis.fetch;
+    let lacher: (() => void) | null = null;
+    let retenue = false;
+    (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+      const reponse = await dessous(input, init);
+      if (!retenue && new URL(input, 'http://sera.test').pathname === '/rider/verification') {
+        retenue = true;
+        await new Promise<void>((ok, non) => {
+          lacher = ok;
+          init?.signal?.addEventListener('abort', () => non(new DOMException('The operation was aborted.', 'AbortError')));
+        });
+      }
+      return reponse;
+    };
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    await s.press('Oui', 2);
+    await s.press('Oui', 1);
+    await s.press('Oui', 0);
+    await s.press('Envoyer la vérification');
+    expect(m.verifiees.has(premiere.orderId), 'custody recorded the first course\'s check').toBe(true);
+    expect(lacher as (() => void) | null, 'its answer is still on the road').not.toBeNull();
+
+    // Séra takes the first course back and gives him another; the read lands before the answer.
+    m.course = seconde;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    await s.settle();
+    expect(s.shows(REPRISE), `the new course is on screen, with why the first left: ${ecran(s)}`).toBe(true);
+
+    const l: () => void = lacher!;
+    l();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.texts().length, 'the tree survived the late answer').toBeGreaterThan(0);
+    const sceaux = w.calls.filter((c) => c.path === '/rider/custody/begin').map((c) => c.body?.['orderId']);
+    expect(sceaux, `no seal fired for the new course on the old course's check: ${ecran(s)}`).toEqual([]);
+    expect(s.shows('Séra a refusé.'), ecran(s)).toBe(false);
+    expect(s.canPress('Envoyer la vérification') || s.shows('Vérifier le colis'), `the new course's own check page: ${ecran(s)}`).toBe(true);
+    const brut = disk.__files()['sera-act-memory.json'];
+    const garde = brut === undefined ? undefined : (JSON.parse(brut) as Record<string, unknown>)['custody-act-memory.v1'] as { orderId?: string } | undefined;
+    expect(garde?.orderId, 'the phone remembers no step for the new course').not.toBe(seconde.orderId);
+
+    // The new course is still his to work: its own check, its own seal.
+    await s.press('Fermer');
+    await s.press('Oui', 2);
+    await s.press('Oui', 1);
+    await s.press('Oui', 0);
+    await s.press('Envoyer la vérification');
+    expect(m.gardien.get(seconde.orderId), `the new course reached its own seal: ${ecran(s)}`).toBe(`courier:${RIDER}`);
+    s.unmount();
   });
 
   it('control — a course this phone handed to the buyer, then a new course in the same read: no card, the new course', async () => {

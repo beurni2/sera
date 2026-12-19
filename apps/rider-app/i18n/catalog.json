@@ -6,12 +6,6 @@
     "screenClass": "general"
   },
   {
-    "key": "shell.work_tab",
-    "fr": "Travail",
-    "register": "neutral",
-    "screenClass": "general"
-  },
-  {
     "key": "shell.no_task",
     "fr": "Pas de course pour le moment.",
     "register": "neutral",
@@ -151,7 +145,7 @@
   },
   {
     "key": "refuse.next",
-    "fr": "Le vendeur va corriger. La commande reste protégée.",
+    "fr": "Le fournisseur va corriger. La commande reste protégée.",
     "register": "money",
     "screenClass": "status"
   },
@@ -426,12 +420,6 @@
     "screenClass": "label"
   },
   {
-    "key": "service.tagline",
-    "fr": "Prenez la route. Les courses vous attendent.",
-    "register": "selling",
-    "screenClass": "general"
-  },
-  {
     "key": "courses.title",
     "fr": "Courses d'essai",
     "register": "neutral",
@@ -619,13 +607,13 @@
   },
   {
     "key": "service.non_certifie",
-    "fr": "Votre profil n'est pas encore certifié. Séra doit l'activer — parlez-en au dispatch.",
+    "fr": "Votre profil n'est pas encore certifié. Appelez Séra pour l'activer.",
     "register": "neutral",
     "screenClass": "status"
   },
   {
     "key": "service.refus_certif",
-    "fr": "Votre profil n'est pas encore certifié. Parlez-en au dispatch.",
+    "fr": "Votre profil n'est pas encore certifié. Appelez Séra.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -644,6 +632,12 @@
   {
     "key": "service.refus_garde",
     "fr": "Vous portez encore un colis. Finissez la course d'abord.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "service.refus_garde_sans_course",
+    "fr": "Vous portez encore un colis. Gardez le colis et appelez Séra.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -930,12 +924,6 @@
     "screenClass": "general"
   },
   {
-    "key": "repere.voice_playing",
-    "fr": "Indications — en lecture",
-    "register": "neutral",
-    "screenClass": "status"
-  },
-  {
     "key": "verify.body",
     "fr": "Vérifiez ce qui se voit. Pas la qualité, pas le vrai ou le faux.",
     "register": "neutral",
@@ -1051,7 +1039,7 @@
   },
   {
     "key": "retour.custodian",
-    "fr": "Vous restez le gardien jusqu'au bout du retour. Le scellé reste intact.",
+    "fr": "Vous restez le gardien jusqu'au bout du retour. Gardez le scellé intact.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -1110,6 +1098,12 @@
     "screenClass": "general"
   },
   {
+    "key": "sos.maintenez",
+    "fr": "Maintenez…",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
     "key": "sos.hold_aide",
     "fr": "Touchez deux fois et gardez le doigt posé.",
     "register": "neutral",
@@ -1123,7 +1117,7 @@
   },
   {
     "key": "sos.queued_hint",
-    "fr": "Rien ne part tant que le réseau ne revient pas. On ne fait pas semblant.",
+    "fr": "Rien ne part tant que le réseau ne revient pas.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -1153,7 +1147,7 @@
   },
   {
     "key": "sos.transport_pending",
-    "fr": "Canal d'alerte au responsable : en cours de branchement (SMS ou appel).",
+    "fr": "Le SMS ou l'appel au responsable n'est pas encore branché.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -1171,7 +1165,7 @@
   },
   {
     "key": "sos.preview_ack",
-    "fr": "(aperçu) réponse du dispatch",
+    "fr": "(aperçu) réponse de Séra",
     "register": "neutral",
     "screenClass": "label"
   },
@@ -1195,7 +1189,7 @@
   },
   {
     "key": "sos.over_hint",
-    "fr": "Prenez soin de vous. L'incident est journalisé.",
+    "fr": "Prenez soin de vous. Séra garde la trace de l'alerte.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -1278,18 +1272,6 @@
     "screenClass": "instruction"
   },
   {
-    "key": "signin.not_wired",
-    "fr": "Cette version ne peut pas joindre Séra.",
-    "register": "neutral",
-    "screenClass": "status"
-  },
-  {
-    "key": "signin.not_wired_hint",
-    "fr": "Parlez-en à Séra.",
-    "register": "neutral",
-    "screenClass": "instruction"
-  },
-  {
     "key": "signin.greeting",
     "fr": "Votre course",
     "register": "neutral",
@@ -1362,30 +1344,6 @@
     "screenClass": "label"
   },
   {
-    "key": "seal.id_title",
-    "fr": "Numéro du scellé",
-    "register": "neutral",
-    "screenClass": "label"
-  },
-  {
-    "key": "seal.id_hint",
-    "fr": "Le numéro écrit sur le scellé que vous posez.",
-    "register": "neutral",
-    "screenClass": "instruction"
-  },
-  {
-    "key": "seal.id_placeholder",
-    "fr": "Tapez le numéro",
-    "register": "neutral",
-    "screenClass": "label"
-  },
-  {
-    "key": "seal.action_send",
-    "fr": "Enregistrer le scellé",
-    "register": "neutral",
-    "screenClass": "label"
-  },
-  {
     "key": "acts.sending",
     "fr": "Un instant…",
     "register": "neutral",
@@ -1435,7 +1393,7 @@
   },
   {
     "key": "acts.verify_refused",
-    "fr": "Colis refusé. Le vendeur garde le colis.",
+    "fr": "Colis refusé. Le fournisseur garde le colis.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -1530,18 +1488,6 @@
     "screenClass": "instruction"
   },
   {
-    "key": "verify.photo_hint",
-    "fr": "Photographiez le colis avant d'envoyer.",
-    "register": "neutral",
-    "screenClass": "instruction"
-  },
-  {
-    "key": "seal.photo_hint",
-    "fr": "Photographiez le scellé posé sur le colis.",
-    "register": "neutral",
-    "screenClass": "instruction"
-  },
-  {
     "key": "photo.needed",
     "fr": "La photo est nécessaire pour envoyer.",
     "register": "neutral",
@@ -1620,6 +1566,12 @@
     "screenClass": "status"
   },
   {
+    "key": "sos.titre_inconnu",
+    "fr": "SOS : résultat inconnu",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
     "key": "sos.sans_reponse",
     "fr": "Pas de réponse de Séra : l'alerte n'est pas confirmée.",
     "register": "neutral",
@@ -1650,6 +1602,24 @@
     "screenClass": "status"
   },
   {
+    "key": "sos.precedente_due",
+    "fr": "Une alerte d'avant n'est pas encore chez Séra.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.renvoi_seul",
+    "fr": "Le téléphone la renvoie tout seul.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "sos.precedente_refusee",
+    "fr": "Séra ne l'a pas prise. Appelez Séra si vous pouvez.",
+    "register": "neutral",
+    "screenClass": "instruction"
+  },
+  {
     "key": "sos.non_gardee",
     "fr": "Le téléphone n'a pas pu l'enregistrer : elle n'est gardée que tant que l'application reste ouverte.",
     "register": "neutral",
@@ -1662,12 +1632,6 @@
     "screenClass": "general"
   },
   {
-    "key": "acts.custody_next",
-    "fr": "Allez chez la cliente. Le code de remise vous sera demandé à l'arrivée.",
-    "register": "neutral",
-    "screenClass": "instruction"
-  },
-  {
     "key": "photo.unconfigured",
     "fr": "Cette version ne peut pas enregistrer de photo. Prévenez Séra.",
     "register": "neutral",
@@ -1678,6 +1642,12 @@
     "fr": "Séra a refusé la photo de cette version. Prévenez Séra : le problème ne vient pas de votre téléphone.",
     "register": "neutral",
     "screenClass": "status"
+  },
+  {
+    "key": "photo.camera_refusee",
+    "fr": "Séra ne peut pas ouvrir l'appareil photo. Allez dans les réglages du téléphone pour le permettre.",
+    "register": "neutral",
+    "screenClass": "instruction"
   },
   {
     "key": "delivery.title",
@@ -1789,7 +1759,7 @@
   },
   {
     "key": "delivery.inspection_not_accepted_hint",
-    "fr": "Enregistrez d'abord que la cliente accepte le colis — c'est l'écran juste avant le code. Une fois l'accord noté, réessayez : le code marchera.",
+    "fr": "Enregistrez d'abord que la cliente accepte le colis — c'est l'écran juste avant le code. Une fois l'accord noté, réessayez le code ensuite.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -1801,7 +1771,7 @@
   },
   {
     "key": "delivery.door_payment_not_confirmed_hint",
-    "fr": "La cliente paie sur sa page de commande. Dès que c'est confirmé, réessayez — le code marchera.",
+    "fr": "La cliente paie sur sa page de commande. Dès que c'est confirmé, réessayez le code ensuite.",
     "register": "money",
     "screenClass": "instruction"
   },
@@ -1927,7 +1897,7 @@
   },
   {
     "key": "verify.par_sera",
-    "fr": "Rien à taper ici. Séra vérifie la course pour vous.",
+    "fr": "Rien à taper ici. Séra envoie le code pour vous.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -2305,7 +2275,7 @@
   },
   {
     "key": "manifeste.etape_ramassage",
-    "fr": "ramassage chez le vendeur",
+    "fr": "ramassage chez le fournisseur",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -2443,19 +2413,13 @@
   },
   {
     "key": "colis.vers_retour_note",
-    "fr": "Le vendeur vous attend avec le sac de retour.",
+    "fr": "Rapportez le sac de retour au vendeur.",
     "register": "neutral",
     "screenClass": "instruction"
   },
   {
     "key": "colis.fin_titre",
     "fr": "Tout est remis.",
-    "register": "neutral",
-    "screenClass": "status"
-  },
-  {
-    "key": "colis.fin_note",
-    "fr": "La course se ferme dans un instant.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -2864,6 +2828,12 @@
   {
     "key": "course.accord_pas_recu",
     "fr": "Séra n'a pas encore votre accord. Vous pouvez accepter encore.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.accord_recu",
+    "fr": "Séra a reçu votre accord. La course va s'ouvrir ici.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -3330,6 +3300,12 @@
     "screenClass": "label"
   },
   {
+    "key": "remise.montant_indisponible",
+    "fr": "Montant indisponible",
+    "register": "money",
+    "screenClass": "label"
+  },
+  {
     "key": "remise.capture_pas_preuve",
     "fr": "Une capture d'écran ou un SMS ne prouve pas le paiement.",
     "register": "money",
@@ -3337,15 +3313,21 @@
   },
   {
     "key": "remise.paie_page",
-    "fr": "La cliente paie sur sa page de commande. Ensuite, actualisez.",
+    "fr": "La cliente paie sur sa page de commande. Ensuite, renvoyez son code.",
     "register": "money",
     "screenClass": "instruction"
   },
   {
-    "key": "remise.actualiser_autorisation",
-    "fr": "Actualiser l'autorisation",
-    "register": "money",
+    "key": "remise.renvoyer_code",
+    "fr": "Renvoyer son code",
+    "register": "neutral",
     "screenClass": "label"
+  },
+  {
+    "key": "remise.renvoi_enregistre",
+    "fr": "Si Séra a confirmé le paiement, la remise sera enregistrée quand vous renvoyez son code.",
+    "register": "money",
+    "screenClass": "status"
   },
   {
     "key": "remise.titre_confirmee",
@@ -3418,6 +3400,18 @@
     "fr": "Rendu au vendeur",
     "register": "neutral",
     "screenClass": "status"
+  },
+  {
+    "key": "colis.etat_annulee",
+    "fr": "Commande annulée, gardez-le",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "colis.annulee_note",
+    "fr": "L'article annulé reste avec vous. Ne le remettez pas : Séra vous dira où le porter.",
+    "register": "neutral",
+    "screenClass": "instruction"
   },
   {
     "key": "colis.article_actuel",

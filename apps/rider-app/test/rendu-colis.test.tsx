@@ -93,6 +93,9 @@ interface CourseState {
   codeRetour: string | null;
   codeRetourFournisseur: string | null;
   closed: boolean;
+  /** The stop logistics names, when a walk derives it from its world (logistics'
+   *  `deriveManifest` names the door once ANY article of the bag is held). */
+  etape?: () => 'ramassage' | 'livraison';
 }
 
 /** Logistics, as `/rider/moi` carries a package course (logistics-do `colisVue`). */
@@ -101,7 +104,11 @@ function logistics(state: CourseState): Route {
     if (path === '/rider/moi') {
       return moi({
         riderId: 'rider-colis',
-        ...(state.codeRetour !== null ? { manifeste: etapeDuSac(Object.values(state.etats)) } : {}),
+        ...(state.codeRetour !== null
+          ? { manifeste: etapeDuSac(Object.values(state.etats)) }
+          : state.etape !== undefined
+            ? { manifeste: { etape: state.etape() } }
+            : {}),
         assignment: state.closed ? null : affectation({
           assignmentId: 'as-colis-1',
           taskId: TASK,
@@ -148,6 +155,9 @@ interface Ledger {
   evidence: boolean;
   inspection: 'accepted' | 'valid_rejection' | 'changement_avis' | 'buyer_risk' | null;
   faute: 'seller' | 'sera' | null;
+  /** The order was cancelled after the seal: the custody router refuses her
+   *  door acts on it by name (`order_cancelled`), before the file. */
+  annulee?: boolean;
   /** Custody holds the rider's arrival on this order's file. */
   partie: boolean;
   arrivee: boolean;
@@ -189,6 +199,10 @@ function custody(world: World, paymentMode: string): Route {
     if (l.panne === path) {
       l.panne = null;
       return { status: 503, json: { ok: false, reason: 'rider_directory_unavailable' } };
+    }
+    // custody-service worker: a cancelled order's drop and door inspection are refused before the object.
+    if (l.annulee === true && (path === '/rider/delivery/drop' || path === '/rider/door/inspection')) {
+      return { status: 409, json: { ok: false, reason: 'order_cancelled' } };
     }
     // Each order is its own object: the same id on two orders is two commands.
     const key = `${orderId}|${String(body?.['command_id'])}`;
@@ -467,6 +481,8 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     expect(s.shows('1 article à remettre.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.shows('Les articles refusés repartent chez le vendeur, dans le sac de retour.')).toBe(true);
     if (s.canPress('Continuer la course')) await s.press('Continuer la course');
+    // Pack 09: her accord is recorded; the payment is the provider's to confirm.
+    expect(s.shows('Accord enregistré. Le paiement reste à confirmer.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.type(DROP);
     await s.press('Valider le code');
     expect(world.ledgers[A]!.delivered).toBe(false);
@@ -754,6 +770,43 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
  * package loop used to stop at the first article that was not ACCEPTED, and a
  * recorded refusal is not an acceptance.
  */
+describe('R29 on a package — Séra’s read never covers an article whose seal did not land', () => {
+  it('the seal lands on the pagne, the sandals’ ledger does not answer: the read that names her door keeps « Scellé non confirmé », and « Réessayer » seals the sandals under the same ids', async () => {
+    const state = course('FULL_PREPAY');
+    const world = freshWorld();
+    world.ledgers[B]!.panne = '/rider/custody/begin';
+    state.etape = () => (world.ledgers[A]!.sealed || world.ledgers[B]!.sealed ? 'livraison' : 'ramassage');
+    const w = wire([logistics(state), custody(world, state.paymentMode)]);
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    await s.press('Accepter la course');
+    await s.press('Oui', 2);
+    await s.press('Oui', 1);
+    await s.press('Oui', 0);
+    await s.press('Envoyer la vérification');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(world.ledgers[A]!.sealed, 'the pagne is sealed').toBe(true);
+    expect(world.ledgers[B]!.sealed, 'the sandals are not').toBe(false);
+    expect(s.shows('Scellé non confirmé'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Scellé non confirmé'), `the read names the door for the pagne alone: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.canPress('Confirmer le départ'), 'the sandals would leave with no custody begun').toBe(false);
+    expect(s.canPress('Réessayer'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+
+    const avant = actes(w.calls, '/rider/custody/begin');
+    await s.press('Réessayer');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    const apres = actes(w.calls, '/rider/custody/begin').slice(avant.length);
+    expect(apres.map((f) => f.id), 'the same ids: the pagne replays, the sandals land').toEqual(avant.map((f) => f.id));
+    expect(world.ledgers[B]!.sealed).toBe(true);
+    expect(s.canPress('Confirmer le départ'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    s.unmount();
+  });
+});
+
 describe('PICKUP-REFUS — the rider refuses the bag at the stall', () => {
   it('a « Non » is recorded on EVERY article’s own ledger, nothing is sealed, the screen says the seller keeps it, a second tap moves nothing, and once the course is cleared the rider is free', async () => {
     const state = course(PORTE);
@@ -774,7 +827,7 @@ describe('PICKUP-REFUS — the rider refuses the bag at the stall', () => {
     expect(world.ledgers[A]!.refusEnlevement && world.ledgers[B]!.refusEnlevement, 'both buyers’ orders hold the refusal').toBe(true);
     expect(actes(w.calls, '/rider/custody/begin'), 'nothing is sealed over refused goods').toEqual([]);
     expect(world.ledgers[A]!.sealed || world.ledgers[B]!.sealed).toBe(false);
-    expect(s.shows('Colis refusé. Le vendeur garde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Colis refusé. Le fournisseur garde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     expect(s.canPress('Confirmer le départ'), 'no road over a refused bag').toBe(false);
 
     // R26 « Colis non conforme » (pack: « Retour au service », then SOS): no
@@ -822,7 +875,7 @@ describe('PICKUP-REFUS — the rider refuses the bag at the stall', () => {
     expect(ids, 'three sends: two, then the sandals again').toHaveLength(4);
     expect(new Set(ids).size, `the same attempt, one id per article: ${JSON.stringify(ids)}`).toBe(2);
     expect(actes(w.calls, '/rider/custody/begin')).toEqual([]);
-    expect(s.shows('Colis refusé. Le vendeur garde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Colis refusé. Le fournisseur garde le colis.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   });
 
   it('verifier MAJOR 1 — answers can never be flipped to « all good » over a bag whose refusal may have landed: the sandals only ever hear the refusal', async () => {
@@ -931,6 +984,45 @@ describe('Séra R4 phase 6 — « Articles du colis », « Article n sur m », �
     expect(s.canPress('La cliente le garde')).toBe(true);
   });
 
+  it('one article cancelled after the seal: it is set aside (« Commande annulée »), the other article is still shown to her, and her code hands over only what she kept', async () => {
+    const state = course('FULL_PREPAY');
+    const world = freshWorld();
+    world.ledgers[A]!.annulee = true;
+    const { s, w } = await toTheDoor(state, world);
+    await s.press('Vérifier le premier article');
+    expect(s.shows('Article 1 sur 2'), ecran(s)).toBe(true);
+    await s.press('La cliente le garde');
+    expect(s.texts().length, 'the tree survived the refusal').toBeGreaterThan(0);
+    expect(world.ledgers[A]!.inspection, 'nothing was written on the cancelled order').toBeNull();
+    expect(s.shows('Article 2 sur 2'), `the next article is reached: ${ecran(s)}`).toBe(true);
+    expect(s.shows('Les sandales'), ecran(s)).toBe(true);
+    expect(s.shows('Le pagne wax : Commande annulée, gardez-le'), ecran(s)).toBe(true);
+    expect(s.canPress('La cliente le garde'), ecran(s)).toBe(true);
+    await s.press('La cliente le garde');
+    expect(s.shows('Bilan des articles'), ecran(s)).toBe(true);
+    expect(s.texts().includes('Commande annulée, gardez-le'), ecran(s)).toBe(true);
+    expect(s.shows('1 article à remettre.'), ecran(s)).toBe(true);
+    await s.press('Continuer la course');
+    await s.type(DROP);
+    await s.press('Valider le code');
+    const remises = w.calls.filter((c) => c.path === '/rider/delivery/drop').map((c) => c.body?.['orderId']);
+    expect(remises, 'her code goes to the kept article only').toEqual([B]);
+    expect(world.ledgers[B]!.delivered, ecran(s)).toBe(true);
+    expect(world.ledgers[A]!.delivered).toBe(false);
+    expect(s.texts().includes('Commande annulée, gardez-le'), `the cancelled one is still his: ${ecran(s)}`).toBe(true);
+    expect(etape(s), 'the cancelled article is not finished').not.toBe('Étape en cours : Terminée');
+    expect(s.shows('Il reste le retour chez le vendeur'), `no return was decided: ${ecran(s)}`).toBe(false);
+    await s.press('Continuer la course');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(s.shows('Tout est remis.'), `the cancelled article is not handed over: ${ecran(s)}`).toBe(false);
+    expect(s.texts().includes('Commande annulée, gardez-le'), ecran(s)).toBe(true);
+    expect(s.shows('Séra vous dira où le porter.'), ecran(s)).toBe(true);
+    const avant = w.calls.length;
+    expect(s.canPress('Actualiser'), ecran(s)).toBe(true);
+    await s.press('Actualiser');
+    expect(w.calls.slice(avant).map((c) => c.path), 'the one way on reads Séra again and sends no act').toEqual(['/rider/moi']);
+  });
+
   it('R45 before her code: each article’s outcome, what is left to hand over, no field until « Continuer la course », which sends nothing; then her code hands both over', async () => {
     const state = course('FULL_PREPAY');
     const world = freshWorld();
@@ -955,6 +1047,13 @@ describe('Séra R4 phase 6 — « Articles du colis », « Article n sur m », �
     expect(world.ledgers[A]!.delivered && world.ledgers[B]!.delivered, 'each on its own ledger').toBe(true);
     expect(s.shows('Remise confirmée'), ecran(s)).toBe(true);
     expect(etape(s), 'every article handed over: the course is finished').toBe('Étape en cours : Terminée');
+    expect(s.texts().filter((x) => x === 'Remis'), 'R43: each article handed over, on its own row').toHaveLength(2);
+    expect(s.shows('La course se ferme dans un instant.'), 'no timing Séra never gave').toBe(false);
+    // The way out reads Séra: with no network it says so, never nothing.
+    await act(async () => reseau.__couper());
+    await s.press('Revenir en service');
+    expect(s.shows('Pas de réseau. Actualisez quand le réseau revient.'), ecran(s)).toBe(true);
+    await act(async () => reseau.__retablir());
   });
 
   it('R45 after her code while one article rides home: « Remis » and « En retour », never « Terminée », and « Continuer la course » leads to the road home', async () => {
@@ -1007,6 +1106,7 @@ describe('Séra R4 phase 6 — « Articles du colis », « Article n sur m », �
     expect(s.shows("Séra n'a pas encore autorisé la remise. Gardez le colis avec vous.")).toBe(true);
     expect(s.shows('La cliente paie sur sa page de commande. Ensuite, entrez de nouveau son code.')).toBe(true);
     expect(champs(s), 'the field stays for her code').toBe(1);
+    expect(s.texts(), 'pack 05: the amount is said to be unknown, never guessed').toContain('Montant indisponible');
     expect(s.shows("Le paiement n'est pas encore confirmé"), 'the notice says Séra\'s refusal, once').toBe(false);
     expect(world.ledgers[A]!.delivered || world.ledgers[B]!.delivered).toBe(false);
     const envoyes = actes(w.calls, '/rider/delivery/drop').length;

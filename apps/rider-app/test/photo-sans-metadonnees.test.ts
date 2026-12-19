@@ -52,7 +52,7 @@ function capturer(): { port: ReturnType<typeof httpEvidenceCapture>; rendus: Uin
   const enregistree: PhotoSource = {
     async capture() {
       const bytes = await expoPhotoSource.capture();
-      if (bytes !== null) rendus.push(bytes);
+      if (bytes instanceof Uint8Array) rendus.push(bytes);
       return bytes;
     },
   };

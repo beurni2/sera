@@ -34,6 +34,7 @@ export default defineConfig({
   resolve: {
     alias: {
       'react-native-svg': at('./test/doubles/react-native-svg.tsx'),
+      'react-native-safe-area-context': at('./test/doubles/react-native-safe-area-context.tsx'),
       'react-native': at('./test/doubles/react-native.tsx'),
       'expo-status-bar': at('./test/doubles/expo-status-bar.tsx'),
       'expo-file-system': at('./test/doubles/expo-file-system.ts'),

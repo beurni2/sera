@@ -44,9 +44,10 @@ type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 /** Bytes from the device camera. The port that produces them is injected so
  *  the native picker never has to run under vitest. */
 export interface PhotoSource {
-  /** Open the camera and return the captured bytes, or null if the rider
-   *  cancelled or refused permission — both of which are ordinary answers. */
-  capture(): Promise<Uint8Array | null>;
+  /** Open the camera and return the captured bytes, null if the rider
+   *  closed the camera, or `'refusee'` if the phone does not let Séra use it
+   *  (he can change that in the phone's settings, so it is said). */
+  capture(): Promise<Uint8Array | null | 'refusee'>;
 }
 
 export type CaptureOutcome =
@@ -59,6 +60,9 @@ export type CaptureOutcome =
   | { readonly ok: true; readonly ref: string; readonly sha256: string | null; readonly mimeType: string }
   /** The rider backed out. Not an error — nothing is said, nothing is sent. */
   | { readonly ok: false; readonly reason: 'cancelled' }
+  /** The phone does not let Séra use its camera. Nothing was taken; where to
+   *  allow it is said. */
+  | { readonly ok: false; readonly reason: 'camera_refusee' }
   /** The device knows it has no network. Nothing was attempted. */
   | { readonly ok: false; readonly reason: 'offline' }
   /** The bucket refused the bytes and said why (empty · unsupported_type ·
@@ -172,9 +176,10 @@ export function httpEvidenceCapture(
   return {
     async captureAndUpload(): Promise<CaptureOutcome> {
       const bytes = await photos.capture();
-      // Cancelled or permission-refused: the rider decides, and neither is a
-      // failure to report at them.
+      // Cancelled: the rider decided, nothing to report. A refused camera is
+      // said: silence left him tapping a button that opened nothing.
       if (bytes === null) return { ok: false, reason: 'cancelled' };
+      if (bytes === 'refusee') return { ok: false, reason: 'camera_refusee' };
       // ⚠ THE PHOTO IS NOT QUEUED OFFLINE. It is taken at the moment of the
       // seal, and a ref that does not exist server-side cannot go into the
       // ledger — so an offline capture has nowhere to live. The rider is told

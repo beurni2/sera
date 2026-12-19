@@ -177,6 +177,14 @@ describe('the approved dependencies — nothing else', () => {
     // bundledNativeModules.json, never a guess. ⚠ Native module = the rider
     // installs a NEW BUILD; an OTA update alone cannot carry it.
     expect(pkg.dependencies['expo-audio']).toBe('~58.0.12');
-    expect(added.sort()).toEqual(['expo-audio', 'expo-crypto', 'expo-file-system', 'expo-font', 'expo-haptics', 'expo-image-manipulator', 'expo-image-picker', 'expo-network', 'react-native-svg']);
+    /**
+     * Séra R4 screen edges (founder card 2026-12-19: « All 31, plus the
+     * screen-edge package »): Android draws the app under its own buttons, and
+     * only the OS can say how tall they are (pack 08: « OS insets, not fixed
+     * values »). The SDK-58 bundled pin; Expo Go already carries the module,
+     * an installed build of the app needs a new install.
+     */
+    expect(pkg.dependencies['react-native-safe-area-context']).toBe('~5.11.1');
+    expect(added.sort()).toEqual(['expo-audio', 'expo-crypto', 'expo-file-system', 'expo-font', 'expo-haptics', 'expo-image-manipulator', 'expo-image-picker', 'expo-network', 'react-native-safe-area-context', 'react-native-svg']);
   });
 });

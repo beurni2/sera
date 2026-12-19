@@ -6,6 +6,7 @@ import * as svgDouble from './doubles/react-native-svg';
 import * as fsDouble from './doubles/expo-file-system';
 import * as netDouble from './doubles/expo-network';
 import * as cryptoDouble from './doubles/expo-crypto';
+import * as bordsDouble from './doubles/react-native-safe-area-context';
 
 /**
  * ═══ RENDU-RÉEL — the harness holds ITSELF to the mock-certification law ═══
@@ -52,6 +53,7 @@ const DOUBLED: readonly { readonly spec: string; readonly mod: Record<string, un
   { spec: 'expo-file-system', mod: fsDouble as unknown as Record<string, unknown> },
   { spec: 'expo-network', mod: netDouble as unknown as Record<string, unknown> },
   { spec: 'expo-crypto', mod: cryptoDouble as unknown as Record<string, unknown> },
+  { spec: 'react-native-safe-area-context', mod: bordsDouble as unknown as Record<string, unknown> },
 ];
 
 describe('every double is CERTIFIED to what the app imports', () => {
@@ -109,6 +111,52 @@ describe('every double is CERTIFIED to what the app imports', () => {
     }
     expect(seen, 'the sweep found no imports — it has stopped looking').toBeGreaterThan(15);
     expect(missing, 'the app imports these and the doubles do not provide them').toEqual([]);
+  });
+
+  it('the screen-edge double keeps the real failure: no provider above, the hook throws the real message', async () => {
+    const real = readFileSync(join(appDir, 'node_modules/react-native-safe-area-context/src/SafeAreaContext.tsx'), 'utf8');
+    const message = /const NO_INSETS_ERROR =\s*'([^']+)'/.exec(real)?.[1];
+    expect(message, 'the real module no longer names its failure this way — re-check this double').toBeDefined();
+    const React = await import('react');
+    const { create, act } = await import('react-test-renderer');
+    const Lit = () => {
+      bordsDouble.useSafeAreaInsets();
+      return null;
+    };
+    let attrapee: unknown = null;
+    class Garde extends React.Component<{ children?: React.ReactNode }, { erreur: unknown }> {
+      override state = { erreur: null as unknown };
+      static getDerivedStateFromError(erreur: unknown) {
+        return { erreur };
+      }
+      override render() {
+        if (this.state.erreur !== null) {
+          attrapee = this.state.erreur;
+          return null;
+        }
+        return this.props.children;
+      }
+    }
+    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+    const bruit = console.error;
+    console.error = () => undefined;
+    try {
+      await act(async () => {
+        create(React.createElement(Garde, null, React.createElement(Lit)));
+      });
+    } finally {
+      console.error = bruit;
+    }
+    expect(String((attrapee as Error | null)?.message), 'no provider, and the hook answered anyway').toBe(message);
+    let ok = false;
+    const Lu = () => {
+      ok = bordsDouble.useSafeAreaInsets().bottom === 0;
+      return null;
+    };
+    await act(async () => {
+      create(React.createElement(bordsDouble.SafeAreaProvider, null, React.createElement(Lu)));
+    });
+    expect(ok, 'under the provider the insets are read').toBe(true);
   });
 
   it('the svg double keeps its default export — the icons import Svg that way', () => {

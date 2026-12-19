@@ -202,6 +202,46 @@ const actesDeGarde = (w: Wire): string[] =>
 const ETAPES = ['Ramassage', 'En route', 'Remise', 'Terminée'];
 const AIDE = 'Si vous avez encore le colis, gardez-le et appelez Séra.';
 
+describe('the newest read of his session wins', () => {
+  it('a slow read that left first and lands last never puts back a course a newer read took away', async () => {
+    const m = monde();
+    wire([logistics(m)]);
+    // The next read of his session is answered at once but reaches the phone
+    // only when the walk lets it go: a slow road.
+    let retenir = false;
+    let lacher: (() => void) | null = null;
+    const dessous = globalThis.fetch;
+    (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+      const res = await dessous(input, init);
+      if (retenir && new URL(input, 'http://sera.test').pathname === '/rider/moi') {
+        retenir = false;
+        await new Promise<void>((r) => {
+          lacher = r;
+        });
+      }
+      return res;
+    };
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    expect(s.shows('Nouvelle course'), ecran(s)).toBe(true);
+
+    retenir = true;
+    await s.poll();
+    expect(lacher, 'the slow read is in the air').not.toBeNull();
+    m.course = false;
+    await s.poll();
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    expect(s.shows('Nouvelle course'), `the newer read took it away: ${ecran(s)}`).toBe(false);
+
+    await act(async () => (lacher as (() => void) | null)?.());
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    expect(s.shows('Nouvelle course'), `the older read changes nothing: ${ecran(s)}`).toBe(false);
+    expect(s.canPress('Accepter la course')).toBe(false);
+    s.unmount();
+  });
+});
+
 describe('R13 — « Nouvelle course »: the course, where it goes, and Séra’s own answer-by time', () => {
   it('with an answer-by time: the scope, the area labelled as the delivery, the hour and what follows it, and « Accepter » wired', async () => {
     const { s, w } = await ouvrir(monde({ avant: '2099-08-10T14:30:00.000Z' }));
@@ -247,6 +287,23 @@ describe('R14 — « Acceptation en cours »: the accord on its way, never sent 
     expect(s.shows('Aller au ramassage'), ecran(s)).toBe(true);
     expect(s.shows('Séra reçoit votre accord.'), ecran(s)).toBe(false);
     expect(accords(w), 'one accord, ever').toBe(1);
+    s.unmount();
+  });
+
+  it('Séra took the accord, but the read after it fails: the screen says Séra has it, never a bare « Accepter » again; the next read opens the pickup', async () => {
+    const m = monde();
+    const { s, w } = await ouvrir(m);
+    m.lecturesEnPanne = 1;
+    await s.press('Accepter la course');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Séra a reçu votre accord. La course va s\'ouvrir ici.'), ecran(s)).toBe(true);
+    // Pack R14: one gesture, one attempt — no second accord under Séra's own word.
+    expect(s.canPress('Accepter la course'), ecran(s)).toBe(false);
+    await s.poll();
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    expect(s.shows('Aller au ramassage'), ecran(s)).toBe(true);
+    expect(s.shows('Séra a reçu votre accord.'), 'the line leaves once the course is open').toBe(false);
+    expect(accords(w), 'one accord').toBe(1);
     s.unmount();
   });
 

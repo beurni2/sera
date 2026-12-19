@@ -14,8 +14,9 @@ import { File } from './expo-file-system';
  *   The picture behind that uri is the manipulator double's to price.
  * · UNARMED, `launchCameraAsync` THROWS: no walk gets a photo it did not ask
  *   for, and the walks that assert the camera is absent stay honest.
- * · PERMISSION is granted, in the real response's shape. Refusal is not
- *   doubled here: no walk claims anything about it.
+ * · PERMISSION is granted, in the real response's shape, unless a walk
+ *   says the rider refused it (`refuserPermission`): then the real refusal's
+ *   shape, and the camera is never opened.
  * · THE SHOT IS A FILE IN THE APP'S CACHE, as the system sheet leaves it
  *   (`ImagePicker/` under the cache folder): it is written on the phone
  *   double (`expo-file-system`) at the asset's uri, and stays there until
@@ -40,11 +41,20 @@ type Asset = {
 let arme: { readonly width: number; readonly height: number } | 'annule' | null = null;
 let lancements: Record<string, unknown>[] = [];
 
+let permissionRefusee = false;
+
 /** Arm the next shots: the size the camera hands over, `'annule'` for the
- *  rider closing the sheet, or `null` to disarm. Clears the record. */
+ *  rider closing the sheet, or `null` to disarm (which also gives the
+ *  permission back). Clears the record. */
 export function armerAppareil(shot: { readonly width: number; readonly height: number } | 'annule' | null): void {
   arme = shot;
   lancements = [];
+  if (shot === null) permissionRefusee = false;
+}
+
+/** The rider says no in the system's camera dialog. */
+export function refuserPermission(): void {
+  permissionRefusee = true;
 }
 
 /** The options of every `launchCameraAsync` call, in order. */
@@ -53,11 +63,12 @@ export function lancementsAppareil(): readonly Record<string, unknown>[] {
 }
 
 export async function requestCameraPermissionsAsync(): Promise<{
-  status: 'granted';
-  granted: true;
+  status: 'granted' | 'denied';
+  granted: boolean;
   canAskAgain: true;
   expires: 'never';
 }> {
+  if (permissionRefusee) return { status: 'denied', granted: false, canAskAgain: true, expires: 'never' };
   return { status: 'granted', granted: true, canAskAgain: true, expires: 'never' };
 }
 
