@@ -1,6 +1,6 @@
 import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useEffect, useRef, useState } from 'react';
-import { alpha, C, GEO, L, motionOf, rad, ty } from './faso';
+import { alpha, C, GEO, L, motionOf, rad, TAILLE, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
 import { useReducedMotion } from './reduced-motion';
 import { IconSos } from './icons';
@@ -185,19 +185,21 @@ function HoldButton({
     fill.setValue(0);
     onHoldEnd();
   };
+  // What the button says is what a screen reader says: « Maintenez… » while held.
+  const texte = reduced && tenu ? tenant : label;
   return (
     <Pressable
       style={({ pressed }) => [styles.hold, pressed && styles.pressed]}
       onPressIn={tenir}
       onPressOut={lacher}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={texte}
       // A screen reader's own gesture for a hold; the hold itself is unchanged.
       accessibilityHint={aide}
     >
       {/* Grows from the left edge by scale, never by width: no layout moves. */}
       <Animated.View style={[styles.holdFill, { transform: [{ scaleX: fill }] }]} pointerEvents="none" />
-      <Text style={styles.holdText}>{reduced && tenu ? tenant : label}</Text>
+      <Text style={styles.holdText}>{texte}</Text>
     </Pressable>
   );
 }
@@ -243,7 +245,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: GEO.paddingPx, overflow: 'hidden',
   },
   holdFill: { ...StyleSheet.absoluteFill, transformOrigin: 'left', backgroundColor: alpha(C.ink, 0.3) },
-  holdText: { fontFamily: displayFace(800), fontSize: 15, fontWeight: '800', color: C.card },
+  holdText: { fontFamily: displayFace(800), fontSize: TAILLE.bouton, fontWeight: '800', color: C.card },
   // Where the dock was: the one thing SOS never touches.
   footer: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.hairline, paddingHorizontal: L.outerInsetDp, paddingTop: 14 },
   footerText: { fontFamily: textFace(400), fontSize: 14, fontWeight: '400', color: C.sub },
@@ -251,5 +253,5 @@ const styles = StyleSheet.create({
     borderWidth: 1.5, borderColor: C.hairlineStrong, borderStyle: 'dashed', minHeight: L.interactiveMinDp, borderRadius: rad('button'),
     alignItems: 'center', justifyContent: 'center', opacity: 0.65,
   },
-  previewAckText: { ...ty('pill'), color: C.sub, textTransform: 'uppercase' },
+  previewAckText: { ...ty('pill'), color: C.sub },
 });

@@ -641,12 +641,34 @@ describe('R39 « Code de la cliente », R41 « Code refusé », R42 « Code bloq
     expect(s.canPress('Valider le code'), 'no send without a code').toBe(false);
     expect(s.canPress('Un souci ?')).toBe(true);
 
+    const rn = await import('./doubles/react-native');
+    type Cible = { hote: unknown; props: Record<string, unknown> };
+    const debut = rn.__evenementsAccessibilite().length;
+    const focus = () => rn.__evenementsAccessibilite().slice(debut).filter((e) => e.type === 'focus').map((e) => e.cible as Cible);
+    const mots = (x: unknown): string =>
+      typeof x === 'string' ? x
+        : Array.isArray(x) ? x.map(mots).join(' ')
+        : x !== null && typeof x === 'object' && 'props' in x ? mots((x as { props: { children?: unknown } }).props.children)
+        : '';
     await s.type('FAUX-1', 'Saisir le code');
     await s.press('Valider le code');
     expect(s.shows('Code refusé'), ecran(s)).toBe(true);
     expect(s.shows("Ce n'est pas le bon code.")).toBe(true);
     expect(s.shows('Redemandez le code à la cliente.')).toBe(true);
     expect(s.tree.root.findAllByType('TextInput' as never), 'the field stays').toHaveLength(1);
+    // Pack 08/09: the reader goes to Séra's answer under the field, once.
+    expect(focus(), 'the reader was not taken to the refusal').toHaveLength(1);
+    expect(focus()[0]!.props['accessible']).toBe(true);
+    expect(mots(focus()[0]!.props['children'])).toContain("Ce n'est pas le bon code.");
+    expect(focus()[0]!.props['accessibilityLiveRegion'], 'said twice: by the move and by a live region').toBe('none');
+    await s.settle();
+    expect(focus(), 'a re-render moved the reader again').toHaveLength(1);
+    // The page comes back after « Mon compte » with the same answer: not news.
+    await s.press('Moi');
+    await s.press('Fermer');
+    expect(s.shows("Ce n'est pas le bon code."), ecran(s)).toBe(true);
+    expect(focus().map((c) => mots(c.props['children'])).filter((x) => x.includes("Ce n'est pas le bon code.")), 'the old refusal took the reader again').toHaveLength(1);
+    expect(focus().at(-1)!.props['accessibilityLabel'], 'closing did not give the reader back to « Moi »').toBe('Ouvrir mon compte');
     await s.type(DROP);
     await s.press('Valider le code');
     expect(appels(w, '/rider/delivery/drop')).toHaveLength(2);

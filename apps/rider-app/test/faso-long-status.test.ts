@@ -53,7 +53,8 @@ describe('WO-FP-SERA — a long honest status never clips (safety-copy law)', ()
     expect(pillSrc).not.toContain('ellipsizeMode');
     // the full pill is full-width (stretch) and wraps at body size (planche l.desc)
     expect(kit).toMatch(/pillFull:\s*\{[^}]*alignSelf:\s*'stretch'/s);
-    expect(kit).toMatch(/pillTextFull:\s*\{[^}]*fontSize:\s*12[^}]*lineHeight/s);
+    // support size since the R4 pack (pack 08: 14 sp at least), with its own line height
+    expect(kit).toMatch(/pillTextFull:\s*\{[^}]*fontSize:\s*TAILLE\.appui[^}]*lineHeight/s);
     expect(kit).toMatch(/lineagePillTextFull:\s*\{[^}]*color:\s*C\.accentDeepAlt/s);
   });
 

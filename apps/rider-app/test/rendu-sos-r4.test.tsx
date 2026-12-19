@@ -234,6 +234,9 @@ describe('R69 — with reduced motion, the words say the hold is counting', () =
       await vi.advanceTimersByTimeAsync(300);
     });
     expect(s.texts(), JSON.stringify(s.texts())).toContain(HOLDING);
+    // A screen reader says what the button says: « Maintenez… » while held.
+    const nom = () => s.tree.root.findAll((n) => typeof n.type === 'string' && typeof n.props['onPressIn'] === 'function').map((n) => n.props['accessibilityLabel']);
+    expect(nom(), 'the held button still says its name at rest').toEqual([HOLDING]);
     expect(sosCalls(w), 'a part hold sent').toHaveLength(0);
     await act(async () => {
       (c[0]!.props['onPressOut'] as () => void)();
@@ -243,6 +246,7 @@ describe('R69 — with reduced motion, the words say the hold is counting', () =
     });
     expect(s.texts()).not.toContain(HOLDING);
     expect(s.texts()).toContain(HOLD);
+    expect(nom()).toEqual([HOLD]);
     expect(sosCalls(w)).toHaveLength(0);
 
     await hold(s);
@@ -823,8 +827,10 @@ describe('pack 09 — a screen reader on the SOS page', () => {
     const named = (name: string) =>
       s.tree.root.findAll((n) => typeof n.type === 'string' && n.props['accessibilityLabel'] === name && typeof n.props['onPress'] === 'function');
     expect(named('Ouvrir SOS'), 'the SOS control has no name of its own').toHaveLength(1);
+    // The stage strip is always silent (its course title says the stage), so it is not counted.
     const hidden = () =>
-      s.tree.root.findAll((n) => typeof n.type === 'string' && n.props['importantForAccessibility'] === 'no-hide-descendants');
+      s.tree.root.findAll((n) => typeof n.type === 'string' && n.props['importantForAccessibility'] === 'no-hide-descendants'
+        && !String(n.props['accessibilityLabel'] ?? '').startsWith('Étape en cours :'));
     expect(hidden(), 'something is hidden from a screen reader with no page open').toHaveLength(0);
 
     await s.press('SOS');

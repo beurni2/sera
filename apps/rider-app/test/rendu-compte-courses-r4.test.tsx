@@ -472,6 +472,100 @@ describe('pack 02 — Android Back closes the account sheet a page at a time, an
   });
 });
 
+describe('pack 09 — the screen reader on these pages', () => {
+  type Cible = { hote: unknown; props: Record<string, unknown> };
+  const mots = (x: unknown): string =>
+    typeof x === 'string' ? x
+      : Array.isArray(x) ? x.map(mots).join(' ')
+      : x !== null && typeof x === 'object' && 'props' in x ? mots((x as { props: { children?: unknown } }).props.children)
+      : '';
+  const focusDepuis = async () => {
+    const rn = await import('./doubles/react-native');
+    const tous = () => rn.__evenementsAccessibilite().filter((e) => e.type === 'focus').map((e) => e.cible as Cible);
+    const debut = tous().length;
+    return () => tous().slice(debut);
+  };
+
+  it('« Moi » takes the reader to « Mon compte »; « Confidentialité » to its title; back to the button that opened it; closing gives it back to « Moi », Back the same — once each', async () => {
+    const m = monde();
+    const { s } = await connecte(m);
+    const focus = await focusDepuis();
+    expect(focus(), 'the reader was moved with no page open').toHaveLength(0);
+
+    await s.press('Moi');
+    expect(focus()).toHaveLength(1);
+    expect(focus()[0]!.props['accessibilityRole'], 'not taken to a title').toBe('header');
+    expect(mots(focus()[0]!.props['children'])).toBe('Mon compte');
+    await s.settle();
+    expect(focus(), 'a re-render moved the reader again').toHaveLength(1);
+
+    await s.press('Confidentialité');
+    expect(focus()).toHaveLength(2);
+    expect(focus()[1]!.props['accessibilityRole']).toBe('header');
+    expect(mots(focus()[1]!.props['children'])).toBe('Confidentialité');
+
+    await s.press('Retour au profil');
+    expect(focus()).toHaveLength(3);
+    expect(focus()[2]!.props['accessibilityRole'], 'not given back to the button that opened it').toBe('button');
+    expect(mots(focus()[2]!.props['children'])).toBe('Confidentialité');
+
+    await s.press('Fermer');
+    expect(focus()).toHaveLength(4);
+    expect(focus()[3]!.props['accessibilityLabel'], 'not given back to « Moi »').toBe('Ouvrir mon compte');
+
+    await s.press('Moi');
+    expect((await s.back()).handled).toBe(true);
+    expect(focus()).toHaveLength(6);
+    expect(focus()[5]!.props['accessibilityLabel']).toBe('Ouvrir mon compte');
+  });
+
+  it('the course page says its title, then its stage, in the title itself; the strip drawn above it stays silent', async () => {
+    // Android reads siblings top to bottom, and the strip is drawn first: a
+    // reading order that depends on the tree order would be the stage first.
+    const m = monde({ course: true });
+    const { s } = await connecte(m);
+    expect(etape(s), ecran(s)).toBe('Étape en cours : Ramassage');
+    const titres = s.tree.root.findAll((n) => typeof n.type === 'string' && n.props['accessibilityRole'] === 'header' && n.props['children'] === 'Aller au ramassage');
+    expect(titres).toHaveLength(1);
+    expect(titres[0]!.props['accessibilityLabel'], 'the title does not say the stage after it').toBe('Aller au ramassage. Étape en cours : Ramassage');
+    const bandes = s.tree.root.findAll((n) => typeof n.type === 'string' && String(n.props['accessibilityLabel'] ?? '').startsWith('Étape en cours :'));
+    expect(bandes).toHaveLength(1);
+    expect(bandes[0]!.props['accessibilityElementsHidden'], 'the strip is read on its own, before the title').toBe(true);
+    expect(bandes[0]!.props['importantForAccessibility']).toBe('no-hide-descendants');
+  });
+
+  it('the line that shows his access code back is for his eyes only; a refusal takes the reader to it, once per answer', async () => {
+    const m = monde();
+    brancher(m);
+    const s = await mountRider();
+    await s.type(NEW_CODE);
+    const echo = s.tree.root.findAll((n) => typeof n.type === 'string' && n.props['children'] === NEW_CODE);
+    expect(echo, 'the code is not shown back for him to compare').toHaveLength(1);
+    expect(echo[0]!.props['accessibilityElementsHidden']).toBe(true);
+    expect(echo[0]!.props['importantForAccessibility']).toBe('no-hide-descendants');
+    const nomme = s.tree.root.findAll((n) => typeof n.props['accessibilityLabel'] === 'string' && String(n.props['accessibilityLabel']).replace(/[^A-Z0-9]/g, '').includes('PQRSTVWXYZ23'));
+    expect(nomme, 'something speaks the code').toHaveLength(0);
+
+    const focus = await focusDepuis();
+    await s.press('Me connecter');
+    expect(s.shows('Ce code ne marche pas'), ecran(s)).toBe(true);
+    expect(focus()).toHaveLength(1);
+    expect(focus()[0]!.props['accessible'], 'the refusal is not one stop').toBe(true);
+    expect(focus()[0]!.props['accessibilityLiveRegion'], 'said twice: by the move and by a live region').toBe('none');
+    expect(mots(focus()[0]!.props['children'])).toContain('Ce code ne marche pas');
+    await s.settle();
+    expect(focus(), 'a re-render moved the reader again').toHaveLength(1);
+    await s.type('SR-');
+    await s.type(NEW_CODE);
+    expect(s.shows('Ce code ne marche pas'), ecran(s)).toBe(true);
+    expect(focus(), 'typing moved the reader back to the refusal').toHaveLength(1);
+
+    await s.press('Réessayer');
+    expect(s.shows('Ce code ne marche pas'), ecran(s)).toBe(true);
+    expect(focus(), 'the same refusal, answered again, was not said').toHaveLength(2);
+  });
+});
+
 describe('Before access is complete — no destination, no account', () => {
   it('R06 and R07: no « Moi », no tab, the dock says « Accès coursier »; the notice still asks « D’accord ? » before « Accepter les conditions »', async () => {
     const m = monde({ certifie: false, notice: false });
