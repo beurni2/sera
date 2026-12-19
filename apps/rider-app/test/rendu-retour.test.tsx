@@ -1142,6 +1142,15 @@ describe('Séra R4 · the road home, page by page (pack R54–R59)', () => {
     expect(s.texts()).not.toContain('Retour chez le vendeur');
     expect(s.shows('Garde confirmée : vous'), 'nothing of this course is his now').toBe(false);
     expect(s.canPress('Revenir en service')).toBe(true);
+    // The way out reads Séra and says how the read went: an answer clears
+    // what the earlier failed read said; silence is said, never nothing.
+    const SILENCE = 'Pas de réponse de Séra. Réessayez dans un moment.';
+    await s.press('Revenir en service');
+    expect(s.shows(SILENCE), `Séra answered: ${vu(s)}`).toBe(false);
+    expect(s.canPress('Revenir en service'), vu(s)).toBe(true);
+    panne.add('/rider/moi');
+    await s.press('Revenir en service');
+    expect(s.shows(SILENCE), vu(s)).toBe(true);
   }, 20_000);
 
   it('R55 refused by name: no « Réessayer » (it would replay the refusal) — « Actualiser » reads Séra, and nothing is sent again', async () => {

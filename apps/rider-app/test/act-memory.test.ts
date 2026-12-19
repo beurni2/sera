@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { forgetActs, forgetDerniereCourse, loadActMemory, loadDerniereCourse, rememberAct, rememberDerniereCourse, type ActMemoryStore, type DerniereCourse } from '../src/net/act-memory';
+import {
+  forgetActs, forgetDerniereCourse, forgetVerificationEnVol, loadActMemory, loadDerniereCourse, loadVerificationEnVol, rememberAct,
+  rememberDerniereCourse, rememberVerificationEnVol, type ActMemoryStore, type DerniereCourse, type VerificationEnVol,
+} from '../src/net/act-memory';
 import { append, restore, type OutboxEntry, type OutboxStore } from '../src/offline/outbox';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -245,5 +248,59 @@ describe('the course this phone last carried, for the card that outlives a kill'
     expect(bytes).not.toContain(SEAL_ID);
     expect(bytes).not.toContain(RIDER_CODE);
     expect(Object.keys(JSON.parse(bytes)['derniere-course.v1']).sort()).toEqual(['finie', 'orderId', 'riderId', 'tenue']);
+  });
+});
+
+describe('a pickup check in the air outlives a kill: his answers and the act\'s numbers, never the code', () => {
+  const enVol: VerificationEnVol = {
+    orderId: 'ord-1',
+    assignmentId: 'as-1',
+    checks: { produit_conforme: true, quantite_complete: false, emballage_intact: true },
+    bundle: null,
+    id: 'cmd-verif-1',
+    dwellSec: 140,
+    articles: { 'ord-2': 'cmd-verif-2' },
+  };
+
+  it('comes back for its own order and course only', async () => {
+    const store = fakeStore();
+    await rememberVerificationEnVol(store, enVol);
+    expect(await loadVerificationEnVol(store, 'ord-1', 'as-1')).toEqual(enVol);
+    expect(await loadVerificationEnVol(store, 'ord-1', 'as-2'), 'the same order given again is a new course').toBeNull();
+    expect(await loadVerificationEnVol(store, 'ord-9', 'as-1')).toBeNull();
+  });
+
+  it('goes when the ledger answers a stage for that order, and stays beside another order\'s stage', async () => {
+    const store = fakeStore();
+    await rememberVerificationEnVol(store, enVol);
+    await rememberAct(store, { orderId: 'ord-9', assignmentId: 'as-9', stage: 'verification_accepted' });
+    expect(await loadVerificationEnVol(store, 'ord-1', 'as-1')).toEqual(enVol);
+    await rememberAct(store, { orderId: 'ord-1', assignmentId: 'as-1', stage: 'verification_accepted' });
+    expect(await loadVerificationEnVol(store, 'ord-1', 'as-1')).toBeNull();
+  });
+
+  it('goes on sign-out, and when forgotten, leaving the stage alone', async () => {
+    const store = fakeStore();
+    await rememberAct(store, { orderId: 'ord-1', assignmentId: 'as-1', stage: 'custody_taken' });
+    await rememberVerificationEnVol(store, enVol);
+    await forgetVerificationEnVol(store);
+    expect(await loadVerificationEnVol(store, 'ord-1', 'as-1')).toBeNull();
+    expect((await loadActMemory(store, 'ord-1', 'as-1'))?.stage).toBe('custody_taken');
+    await rememberVerificationEnVol(store, enVol);
+    await forgetActs(store);
+    expect(await loadVerificationEnVol(store, 'ord-1', 'as-1')).toBeNull();
+  });
+
+  it('a record that is not whole is no record', async () => {
+    const store = fakeStore(JSON.stringify({ 'verification-en-vol.v1': { ...enVol, checks: { produit_conforme: 'oui' } } }));
+    expect(await loadVerificationEnVol(store, 'ord-1', 'as-1')).toBeNull();
+    const sansId = fakeStore(JSON.stringify({ 'verification-en-vol.v1': { ...enVol, id: '' } }));
+    expect(await loadVerificationEnVol(sansId, 'ord-1', 'as-1')).toBeNull();
+  });
+
+  it('holds no secret', async () => {
+    const store = fakeStore();
+    await rememberVerificationEnVol(store, enVol);
+    for (const secret of [PICKUP_CODE, SEAL_ID, RIDER_CODE]) expect(store.bytes()).not.toContain(secret);
   });
 });

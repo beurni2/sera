@@ -106,6 +106,11 @@ describe('a refusal custody names says what to do next', () => {
     expect(s.shows("Séra n'a pas pu enregistrer la preuve. Gardez le colis et appelez Séra pour finir la remise."), `the card's own way out: ${ecran}`).toBe(true);
     expect(s.texts().filter((t) => /appelez séra/i.test(t)), `one call-Séra line: ${ecran}`).toHaveLength(1);
     expect(s.canPress('SOS'), 'a way out').toBe(true);
+    // Pack R34: a read of Séra, which sends no act.
+    expect(s.canPress('Actualiser'), `a read is offered: ${ecran}`).toBe(true);
+    const avant = w.calls.length;
+    await s.press('Actualiser');
+    expect(w.calls.slice(avant).map((c) => c.path), 'only his session is read').toEqual(['/rider/moi']);
     s.unmount();
   });
 });

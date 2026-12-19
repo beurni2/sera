@@ -5,7 +5,7 @@ import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
 import { armerManipulateur, journalManipulateur, octetsBornes, sauvegardesManipulateur } from './doubles/expo-image-manipulator';
-import { armerAppareil, lancementsAppareil } from './doubles/expo-image-picker';
+import { armerAppareil, lancementsAppareil, refuserPermission } from './doubles/expo-image-picker';
 
 /**
  * ═══ RENDU-RÉEL — the rider's proof photo, taken on the real screen ═══
@@ -186,6 +186,22 @@ afterEach(() => {
   armerManipulateur(null);
   armerAppareil(null);
   delete process.env['EXPO_PUBLIC_SERA_MEDIA_WRITE_KEY'];
+});
+
+describe('the camera refused in the phone’s own dialog', () => {
+  it('says where to allow it, opens no camera, sends nothing, and the check can still go', async () => {
+    armerAppareil({ width: 4000, height: 3000 });
+    refuserPermission();
+    const { s, m } = await aLEcart();
+    ecran = s;
+    await s.press('Prendre la photo');
+    await jusqua(s, () => s.canPress('Prendre la photo'), 'the camera button back');
+    expect(s.shows("Séra ne peut pas ouvrir l'appareil photo. Allez dans les réglages du téléphone pour le permettre."), JSON.stringify(s.texts())).toBe(true);
+    expect(lancementsAppareil(), 'no camera opened').toHaveLength(0);
+    expect(m.bodies, 'nothing uploaded').toHaveLength(0);
+    expect(s.canPress('Prendre la photo'), 'he can try again once allowed').toBe(true);
+    expect(s.canPress('Envoyer la vérification'), 'the photo is never demanded').toBe(true);
+  }, 20_000);
 });
 
 describe('PHOTOS LÉGÈRES — the proof photo that leaves the stall fits its budget', () => {

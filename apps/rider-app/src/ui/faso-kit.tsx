@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Platform, Pressable, StatusBar, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, DARK, GEO, L, rad, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
 import { FpBar, FpPop } from './signature';
@@ -56,6 +57,27 @@ export function AccountButton({ label, a11yLabel, onPress }: { label: string; a1
   );
 }
 
+/** The room under the last row of a bar that sits on the screen's bottom
+ *  edge: the drawing's own, or the phone's buttons when they need more. */
+export const BAS_MIN = 20;
+export function useBasSysteme(): number {
+  return Math.max(BAS_MIN, useSafeAreaInsets().bottom);
+}
+
+/** The room Android's status bar takes at the top. Android draws the app edge
+ * to edge and React Native's SafeAreaView pads on iOS only, so on Android the
+ * shell keeps this room itself (and the SOS page starts under it); on iOS the
+ * safe area already does, and this is 0. */
+export const HAUT_SYSTEME: number = Platform.OS === 'android' ? (StatusBar.currentHeight ?? 0) : 0;
+
+/** The status bar's room, as a plain band at the top of the shell. A band, not
+ * padding: the pages laid over everything (SOS) fill their parent, padding
+ * included, and keep the same room by starting at `HAUT_SYSTEME`. */
+export function BandeSysteme() {
+  if (HAUT_SYSTEME <= 0) return null;
+  return <View style={{ height: HAUT_SYSTEME }} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden />;
+}
+
 /** The courier dock (pack 02 § Application shell): the navigation targets in
  * the left region, SOS in its own right region of at least 64 dp behind a
  * boundary — always present, never a third tab. With no tabs to show (signed
@@ -73,8 +95,10 @@ export function CourierDock({
    *  wander back into the dock under it. */
   masque?: boolean | undefined;
 }) {
+  // Android draws the app under its own buttons: the bar stands clear of them.
+  const bas = useBasSysteme();
   return (
-    <View style={styles.dock} importantForAccessibility={masque === true ? 'no-hide-descendants' : 'auto'}>
+    <View style={[styles.dock, { paddingBottom: bas }]} importantForAccessibility={masque === true ? 'no-hide-descendants' : 'auto'}>
       {(items ?? []).length === 0 && caption !== undefined ? (
         <Text style={styles.dockCaption} numberOfLines={2}>{caption}</Text>
       ) : (
@@ -799,7 +823,7 @@ const styles = StyleSheet.create({
   chevron: { fontFamily: displayFace(700), fontSize: 24, color: C.hairlineStrong },
   pressed: { opacity: 0.9, transform: [{ scale: 0.98 }] },
 
-  dock: { flexDirection: 'row', alignItems: 'stretch', backgroundColor: C.card, borderTopWidth: CARD_HAIR, borderTopColor: C.hairline, paddingBottom: 20 },
+  dock: { flexDirection: 'row', alignItems: 'stretch', backgroundColor: C.card, borderTopWidth: CARD_HAIR, borderTopColor: C.hairline },
   dockNav: { flex: 1, flexDirection: 'row' },
   dockTab: { flex: 1, minHeight: L.interactiveMinDp, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingBottom: 8, gap: 6 },
   dockIndicator: { alignSelf: 'stretch', height: 3, marginHorizontal: 12, borderRadius: 2, backgroundColor: 'transparent' },

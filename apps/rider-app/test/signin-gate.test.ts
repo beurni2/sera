@@ -136,7 +136,10 @@ describe('⚠ a WIRED build shows only what a server said (blocker A3)', () => {
     // rider as « Séra a refusé ». Measured on the shipped Worker: correcting a
     // mistyped code, and even a byte-identical retry after a timeout, both
     // conflicted — the second while the ledger had ACCEPTED.
-    expect(app).toMatch(/attemptFor\(\s*`verify\|/);
+    // The key is built once (`cle`), so a check restored after a relaunch can
+    // be matched to it before its numbers are reused.
+    expect(app).toMatch(/const cle = `verify\|/);
+    expect(app).toMatch(/let attempt = attemptFor\(cle\);/);
     expect(app).toMatch(/attemptFor\(\s*`seal\|/);
     /**
      * ⚠ DERIVED FROM THE PAYLOAD, NOT PINNED TO A LITERAL. This assertion used
@@ -159,7 +162,7 @@ describe('⚠ a WIRED build shows only what a server said (blocker A3)', () => {
     const verifyEnd = ancre(app, 'tenuVerification(', verifyStart);
     expect(verifyEnd, 'the verify call site ends at its held predicate').toBeGreaterThan(verifyStart);
     const verifySite = app.slice(verifyStart, verifyEnd);
-    const keyExpr = (/attemptFor\(\s*`verify\|([^`]*)`/.exec(app) ?? [])[1];
+    const keyExpr = (/const cle = `verify\|([^`]*)`/.exec(app) ?? [])[1];
     expect(keyExpr, 'the verify attempt key').toBeTypeOf('string');
     const sent = [...verifySite.matchAll(/^\s{12}(\w+):\s*(.+?),\s*$/gm)].map(([, field, expr]) => ({
       field: field as string,
@@ -438,7 +441,9 @@ describe('⚠ the ports are CALLED, not merely present (blockers A1 + A2, round 
      */
     expect(app, 'the seal act is CALLED, with no tap').toMatch(/sendSeal\(scelle\);/);
     expect(app, '…on the ledger accepting the verification').toMatch(/sealScreenIsDue\(verifyPhase, remembered\)/);
-    expect(app, '…and never twice').toMatch(/!packageIsHeld\(sealPhase, remembered\)/);
+    // « Held » is this session's answer, the remembered rung, or Séra's own read placing the parcel with him.
+    expect(app, '…and never twice').toMatch(/!colisTenu\b/);
+    expect(app).toMatch(/const colisTenu =\s*packageIsHeld\(sealPhase, remembered\) \|\|/);
     /**
      * ⚠ A STALE DEP ARRAY IS A DEAD PRIMARY ACTION, AND THE STRING ASSERTIONS
      * ABOVE CANNOT SEE IT. Mutation, verified applied: changing this effect's

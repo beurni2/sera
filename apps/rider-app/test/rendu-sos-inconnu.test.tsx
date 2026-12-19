@@ -338,9 +338,9 @@ describe('signed out: the alert leaves under the phone’s own id', () => {
   }, 20_000);
 
   it('Séra answers but does not take it: « not yet received, call Séra » — never the network sentence', async () => {
-    // The door's own failure is a 500 it was never recorded giving; what reaches
-    // the phone here is a 5xx with no reason of the door's, the platform's.
-    const w = wire([(path) => (path === '/sos/inconnu' ? { status: 503, json: { ok: false } } : null)]);
+    // The worker's own refusal (400). A failing server (5xx) is not a refusal:
+    // its result is unknown (`rendu-sos-r4`).
+    const w = wire([(path) => (path === '/sos/inconnu' ? { status: 400, json: { ok: false, reason: 'malformed' } } : null)]);
     const s = await mountRider();
     await s.press('SOS');
     await holdSos(s);

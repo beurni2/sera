@@ -9,9 +9,11 @@ import { trajet } from './doubles/reponses-sera';
  * ═══ RENDU-RÉEL — the answer at the stall is lost, the phone dies, the rider sends again ═══
  *
  * The check (or the seal) reached Séra and was recorded; the answer never
- * reached the phone; the app was killed and opened again, so it no longer
- * holds the act's id and sends again under a fresh one. The rider must still
- * reach the next step: after the check, the seal; after the seal, « En route ».
+ * reached the phone; the app was killed and opened again. A check keeps its
+ * numbers and his answers on the phone (never the code), so it goes again as
+ * the SAME act, his answers locked; a seal goes again under a fresh id. The
+ * rider must still reach the next step: after the check, the seal; after the
+ * seal, « En route ».
  *
  * ⚠ THE CUSTODY STAND-IN IS CERTIFIED TO THE REAL WORKER (Execution Contract
  * §3). `services/logistics-service/test/prise-qui-tourne-mal.e2e.test.ts`
@@ -148,7 +150,8 @@ describe('a lost answer at the stall never strands the rider', () => {
     if (s2.canPress('Envoyer la vérification')) await s2.press('Envoyer la vérification');
     else await verifier(s2);
     const ids = w.calls.filter((c) => c.path === '/rider/verification').map((c) => String(c.body?.['command_id']));
-    expect(new Set(ids).size, `a relaunched phone sends under a fresh id: ${JSON.stringify(ids)}`).toBe(2);
+    expect(ids, 'sent again').toHaveLength(2);
+    expect(new Set(ids).size, `a relaunched phone sends the SAME act: ${JSON.stringify(ids)}`).toBe(1);
     expect(s2.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(g.scellee, `the seal went after the repeated check: ${JSON.stringify(s2.texts())}`).toBe(true);
     expect(s2.canPress('Confirmer le départ'), JSON.stringify(s2.texts())).toBe(true);
@@ -157,7 +160,7 @@ describe('a lost answer at the stall never strands the rider', () => {
     s2.unmount();
   });
 
-  it('the check reached Séra, its answer was lost, the phone was killed: answering « Non » this time seals nothing, and the screen leaves him a way on', async () => {
+  it('the check reached Séra, its answer was lost, the phone was killed: his answers come back locked — never a « Non » under a new number over a check that may have landed — and the same act goes', async () => {
     const state = course();
     const g: Grand = { verifiee: false, scellee: false, vus: new Map() };
     const w = wire([logistiqueCourse(state, ORDER), custody(g)]);
@@ -170,21 +173,18 @@ describe('a lost answer at the stall never strands the rider', () => {
 
     const s2 = await ouvrir();
     expect(s2.texts().length, 'the tree survived the relaunch').toBeGreaterThan(0);
-    await s2.press('Oui', 2);
-    await s2.press('Oui', 1);
-    await s2.press('Non', 0);
+    const texte = JSON.stringify(s2.texts());
+    expect(s2.shows('Vos réponses sont gardées.'), `on screen: ${texte}`).toBe(true);
+    expect(s2.canPress('Non'), `no answer can be turned under a new number: ${texte}`).toBe(false);
+    expect(s2.canPress('Oui')).toBe(false);
+    expect(s2.canPress('SOS'), 'a way to call for help').toBe(true);
     await s2.press('Envoyer la vérification');
     expect(s2.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
-    const checks = w.calls.filter((c) => c.path === '/rider/verification');
-    expect(checks.length, 'the « Non » went to Séra').toBe(2);
-    expect(w.calls.some((c) => c.path === '/rider/custody/begin'), 'no seal over goods he just refused').toBe(false);
-    expect(g.scellee).toBe(false);
-    expect(s2.canPress('Confirmer le départ'), 'no road').toBe(false);
-    // Séra's refusal is said, and something on screen can still be pressed.
-    const texte = JSON.stringify(s2.texts());
-    expect(s2.shows('Séra a refusé.'), `on screen: ${texte}`).toBe(true);
-    expect(s2.canPress('SOS') && s2.canPress('Réessayer'), `a way out — call for help or check again: ${texte}`).toBe(true);
-    expect(s2.shows('Vos réponses sont gardées.'), `on screen: ${texte}`).toBe(true);
+    const checks = w.calls.filter((c) => c.path === '/rider/verification').map((c) => String(c.body?.['command_id']));
+    expect(checks, 'the same act, once more').toHaveLength(2);
+    expect(new Set(checks).size).toBe(1);
+    expect(g.scellee, 'custody replayed its yes and the seal followed').toBe(true);
+    expect(s2.canPress('Confirmer le départ'), JSON.stringify(s2.texts())).toBe(true);
     s2.unmount();
   });
 

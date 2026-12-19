@@ -195,7 +195,7 @@ describe('RENDU-RÉEL — the proof photo leaves the stall without camera metada
     const verif = w.calls.filter((c) => c.path === '/rider/verification');
     expect(verif.length, 'the next step was reached').toBeGreaterThan(0);
     expect(verif[0]!.body?.['evidenceBundleId'], 'the act carries the photo the media service stored').toBe(m.refs[0]);
-    await jusqua(s, () => s.shows('Colis refusé. Le vendeur garde le colis.'), 'the recorded answer');
+    await jusqua(s, () => s.shows('Colis refusé. Le fournisseur garde le colis.'), 'the recorded answer');
   }, 20_000);
 
   it('a save that cannot be read to its end never leaves: the screen says so, the camera is offered again, and the next good shot goes and is carried by the send', async () => {
@@ -222,6 +222,6 @@ describe('RENDU-RÉEL — the proof photo leaves the stall without camera metada
     const verif = w.calls.filter((c) => c.path === '/rider/verification');
     expect(verif.length, 'the next step was reached').toBeGreaterThan(0);
     expect(verif[0]!.body?.['evidenceBundleId'], 'the act carries the second shot').toBe(m.refs[0]);
-    await jusqua(s, () => s.shows('Colis refusé. Le vendeur garde le colis.'), 'the recorded answer');
+    await jusqua(s, () => s.shows('Colis refusé. Le fournisseur garde le colis.'), 'the recorded answer');
   }, 20_000);
 });

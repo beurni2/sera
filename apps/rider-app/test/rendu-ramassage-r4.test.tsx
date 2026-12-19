@@ -81,6 +81,8 @@ interface Monde {
   /** Custody already spent this seal (`seal_already_used`, a recorded refusal). */
   scelleUtilise: boolean;
   partie: boolean;
+  /** The session already says the parcel is with him (logistics' manifest names the delivery stop). */
+  gardeLue: boolean;
   recorded: Map<string, { status: number; json: Record<string, unknown> }>;
   /** The next act on these doors meets the door's 503. */
   panne: Set<string>;
@@ -98,6 +100,7 @@ const monde = (o: Partial<Monde> = {}): Monde => ({
   scellee: false,
   scelleUtilise: false,
   partie: false,
+  gardeLue: false,
   recorded: new Map(),
   panne: new Set(),
   ...o,
@@ -122,6 +125,7 @@ function logistics(m: Monde): Route {
           codeVerification: m.codeVerification,
           codeScelle: m.codeScelle,
         }),
+        ...(m.gardeLue ? { manifeste: { etape: 'livraison' as const } } : {}),
       });
     }
     if (path === '/rider/assignment/ack') {
@@ -333,7 +337,7 @@ describe('R20 — « Vérifier le colis »: three questions, each answered, none
     expect(choix(s), 'no answer is chosen for him').toEqual(['Oui:false', 'Non:false', 'Oui:false', 'Non:false', 'Oui:false', 'Non:false']);
     expect(s.shows('Répondez aux trois questions.'), ecran(s)).toBe(true);
     expect(s.canPress('Envoyer la vérification'), 'two answers are not three').toBe(false);
-    expect(s.shows('Rien à taper ici. Séra vérifie la course pour vous.'), ecran(s)).toBe(true);
+    expect(s.shows('Rien à taper ici. Séra envoie le code pour vous.'), ecran(s)).toBe(true);
     expect(s.shows('Comparez avec les photos du fournisseur.'), 'no photos, no line about them').toBe(false);
     expect(s.canPress('Voir les photos'), 'no photos, no way to them').toBe(false);
 
@@ -505,6 +509,122 @@ describe('R25 — « Vérification non enregistrée »: the check did not land, 
   });
 });
 
+describe('R25 after a kill — the check left, its answer never came back, the app was killed', () => {
+  /** Custody records the check; its answer never reaches the phone (killed with it in the air). */
+  async function tueEnVol(m: Monde): Promise<{ s: Screen; w: Wire }> {
+    const w = wire([logistics(m), custody(m)]);
+    const dessous = globalThis.fetch;
+    (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+      const r = await dessous(input, init);
+      if (new URL(input, 'http://sera.test').pathname === '/rider/verification') return new Promise<Response>(() => undefined);
+      return r;
+    };
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    return { s, w };
+  }
+  async function relancer(s: Screen, m: Monde): Promise<{ s: Screen; w: Wire }> {
+    s.unmount();
+    const w = wire([logistics(m), custody(m)]);
+    const s2 = await mountRider();
+    await s2.type(CODE);
+    await s2.press('Me connecter');
+    return { s: s2, w };
+  }
+
+  it('the relaunch keeps his three answers, locked, and the send is the SAME act: custody replays it and the seal follows; no secret on the phone', async () => {
+    const m = monde({ status: 'acknowledged', confirme: CONFIRME });
+    const avant = await tueEnVol(m);
+    await repondre(avant.s);
+    await avant.s.press('Envoyer la vérification');
+    const premier = idsDe(avant.w, '/rider/verification');
+    expect(premier, 'the check left').toHaveLength(1);
+    expect(m.verifiee, 'custody recorded it').toBe(true);
+
+    const { s, w } = await relancer(avant.s, m);
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
+    expect(choix(s), `his answers are back: ${ecran(s)}`).toEqual(['Oui:true', 'Non:false', 'Oui:true', 'Non:false', 'Oui:true', 'Non:false']);
+    expect(reponsesModifiables(s), 'a check that may have landed is never changed under a new number').toEqual([false, false, false, false, false, false]);
+    expect(s.shows('Vos réponses sont gardées.'), ecran(s)).toBe(true);
+
+    const disk = await import('./doubles/expo-file-system');
+    for (const [nom, contenu] of Object.entries(disk.__files())) {
+      for (const secret of [CODE, PICKUP, SEAL]) expect(contenu, `no secret on the phone: ${nom}`).not.toContain(secret);
+    }
+
+    await s.press('Envoyer la vérification');
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    expect(idsDe(w, '/rider/verification'), 'the same act, the same number').toEqual(premier);
+    expect(s.shows('Prêt à partir'), `custody replayed its yes and the seal followed: ${ecran(s)}`).toBe(true);
+    expect(appels(w, '/rider/custody/begin')).toHaveLength(1);
+    s.unmount();
+  });
+
+  it('control — a check that never left the phone (no network): after a relaunch nothing is kept, the answers are his to give', async () => {
+    const m = monde({ status: 'acknowledged', confirme: CONFIRME });
+    const avant = await ouvrir(m);
+    await repondre(avant.s);
+    await act(async () => reseau.__couper());
+    await avant.s.settle();
+    await avant.s.press('Envoyer la vérification');
+    expect(appels(avant.w, '/rider/verification'), 'nothing left the phone').toEqual([]);
+    await act(async () => reseau.__retablir());
+    const { s } = await relancer(avant.s, m);
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
+    expect(choix(s), 'none chosen').toEqual(['Oui:false', 'Non:false', 'Oui:false', 'Non:false', 'Oui:false', 'Non:false']);
+    expect(s.shows('Vos réponses sont gardées.')).toBe(false);
+    s.unmount();
+  });
+
+  it('the answer was lost, then « Réessayer » found no network: his answers stay locked, and after a kill the send is still the SAME act', async () => {
+    const m = monde({ status: 'acknowledged', confirme: CONFIRME });
+    const w0 = wire([logistics(m), custody(m)]);
+    const dessous = globalThis.fetch;
+    (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+      const r = await dessous(input, init);
+      if (new URL(input, 'http://sera.test').pathname !== '/rider/verification') return r;
+      // Custody recorded it; its answer never comes back before the phone gives up.
+      return new Promise<Response>((_, rejeter) => {
+        init?.signal?.addEventListener('abort', () => rejeter(new Error('aborted')));
+      });
+    };
+    const s0 = await mountRider();
+    await s0.type(CODE);
+    await s0.press('Me connecter');
+    await repondre(s0);
+    await s0.press('Envoyer la vérification');
+    await s0.poll();
+    for (let i = 0; i < 3; i += 1) await s0.settle();
+    const premier = idsDe(w0, '/rider/verification');
+    expect(premier, 'the check left').toHaveLength(1);
+    expect(m.verifiee, 'custody recorded it').toBe(true);
+    expect(s0.canPress('Réessayer'), ecran(s0)).toBe(true);
+
+    await act(async () => reseau.__couper());
+    await s0.settle();
+    if (s0.canPress('Réessayer')) await s0.press('Réessayer');
+    for (let i = 0; i < 3; i += 1) await s0.settle();
+    expect(idsDe(w0, '/rider/verification'), 'nothing left the phone offline').toEqual(premier);
+    await s0.press('Retour à la course');
+    expect(reponsesModifiables(s0), `still a check that may have landed: ${ecran(s0)}`).toEqual([false, false, false, false, false, false]);
+    expect(s0.shows('Vos réponses sont gardées.'), ecran(s0)).toBe(true);
+    await act(async () => reseau.__retablir());
+
+    const { s, w } = await relancer(s0, m);
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    expect(choix(s), `his answers are back: ${ecran(s)}`).toEqual(['Oui:true', 'Non:false', 'Oui:true', 'Non:false', 'Oui:true', 'Non:false']);
+    expect(reponsesModifiables(s)).toEqual([false, false, false, false, false, false]);
+    await s.press('Envoyer la vérification');
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    expect(idsDe(w, '/rider/verification'), 'the same act, the same number').toEqual(premier);
+    expect(s.shows('Prêt à partir'), ecran(s)).toBe(true);
+    s.unmount();
+  });
+});
+
 describe('R26 — « Colis non conforme »: the refusal Séra recorded', () => {
   it('a « Non » sent: the supplier keeps the parcel, no seal, no road, no new check; « Retour au service » reads Séra and says the course is still open; once Séra closes it, he is back in service', async () => {
     const { s, w, m } = await auControle();
@@ -513,7 +633,7 @@ describe('R26 — « Colis non conforme »: the refusal Séra recorded', () => {
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     ramassageVisible(s);
     expect(s.shows('Colis non conforme'), ecran(s)).toBe(true);
-    expect(s.shows('Colis refusé. Le vendeur garde le colis.'), ecran(s)).toBe(true);
+    expect(s.shows('Colis refusé. Le fournisseur garde le colis.'), ecran(s)).toBe(true);
     expect(s.shows('Attendez la réponse de Séra.'), ecran(s)).toBe(true);
     expect(appels(w, '/rider/custody/begin'), 'nothing is sealed over refused goods').toEqual([]);
     expect(s.canPress('Réessayer'), 'a recorded refusal is not retried').toBe(false);
@@ -594,6 +714,32 @@ describe('R29 — « Scellé non confirmé »: the seal did not land, the last g
     expect(s.shows('Séra a refusé.'), ecran(s)).toBe(true);
     expect(s.canPress('Réessayer'), ecran(s)).toBe(false);
     expect(appels(w, '/rider/custody/begin')).toHaveLength(1);
+    // Pack R29: reconcile before anything else. A read sends no act.
+    expect(s.canPress('Actualiser'), `a read is offered over a named refusal: ${ecran(s)}`).toBe(true);
+    const avant = w.calls.length;
+    await s.press('Actualiser');
+    expect(w.calls.slice(avant).map((c) => c.path), 'only his session is read').toEqual(['/rider/moi']);
+    expect(appels(w, '/rider/custody/begin')).toHaveLength(1);
+    s.unmount();
+  });
+
+  it('the seal landed but its answer was lost: « Actualiser » reads Séra, who now places the parcel with him, and « Prêt à partir » follows with no second seal', async () => {
+    const { s, w, m } = await auControle();
+    await repondre(s);
+    m.panne.add('/rider/custody/begin');
+    await s.press('Envoyer la vérification');
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    expect(s.shows('Scellé non confirmé'), ecran(s)).toBe(true);
+    // Custody recorded the seal; only its answer never reached the phone.
+    m.scellee = true;
+    m.gardeLue = true;
+    expect(s.canPress('Actualiser'), `the read is offered: ${ecran(s)}`).toBe(true);
+    await s.press('Actualiser');
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    expect(s.shows('Prêt à partir'), ecran(s)).toBe(true);
+    expect(s.shows('Scellé non confirmé'), 'the lost answer no longer speaks over Séra').toBe(false);
+    expect(s.shows('Garde confirmée : fournisseur'), 'the supplier is no longer named as holder').toBe(false);
+    expect(appels(w, '/rider/custody/begin'), 'no second seal').toHaveLength(1);
     s.unmount();
   });
 });

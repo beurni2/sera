@@ -65,4 +65,34 @@ describe('the courier dock — tabs reach their screens, SOS stays reachable', (
     expect(w.calls.filter((c) => c.path.includes('sos')), 'opening the sheet sends nothing').toEqual([]);
     s.unmount();
   });
+
+  /**
+   * The keyboard is up whenever he types a code: his own at the door of the
+   * app, the cliente's at hers. Android draws the app under the keyboard and
+   * only the keyboard-aware view gives it room, so a dock left outside that
+   * view sat under the keyboard, SOS with it. The double has no keyboard and
+   * no layout: this asks only the TREE question its note allows — is the SOS
+   * button inside that view — never whether it is seen above a keyboard.
+   */
+  it('live build, signed out at the code field: SOS is inside the view that makes room for the keyboard', async () => {
+    wiredEnv();
+    wire([]);
+    const s = await mountRider();
+    expect(s.tree.root.findAllByType('TextInput' as never).length, 'the code field is on screen').toBeGreaterThan(0);
+    const sos = s.tree.root
+      .findAllByType('Pressable' as never)
+      .filter((n) => n.props['accessibilityLabel'] === 'Ouvrir SOS');
+    expect(sos, 'one SOS button').toHaveLength(1);
+    let node = sos[0]!.parent;
+    let abrite = false;
+    while (node !== null && node !== undefined) {
+      if (String(node.type) === 'KeyboardAvoidingView') {
+        abrite = true;
+        break;
+      }
+      node = node.parent;
+    }
+    expect(abrite, 'the SOS button renders outside the keyboard-aware view').toBe(true);
+    s.unmount();
+  });
 });

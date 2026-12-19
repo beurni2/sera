@@ -149,6 +149,30 @@ export const __pressBack = (): { reached: number; handled: boolean } => {
 };
 
 /**
+ * The app coming back to the front, the EVENT boundary only: `change` with
+ * `'active'` or `'background'`, as the real module sends it. Nothing here
+ * knows what is on the phone's screen.
+ */
+type AppStateListener = (state: string) => void;
+const appStateListeners = new Set<AppStateListener>();
+export const AppState = {
+  currentState: 'active' as string,
+  addEventListener: (event: 'change', cb: AppStateListener): { remove: () => void } => {
+    if (event !== 'change') throw new Error(`AppState double: unknown event « ${event} »`);
+    appStateListeners.add(cb);
+    return { remove: () => void appStateListeners.delete(cb) };
+  },
+};
+/** TEST HOOK — the app goes to `state`; RETURNS how many listeners it reached.
+ *  Import it AFTER the mount, for the reason `__emitKeyboard` gives. */
+export const __appState = (state: string): number => {
+  AppState.currentState = state;
+  const subscribed = [...appStateListeners];
+  for (const cb of subscribed) cb(state);
+  return subscribed.length;
+};
+
+/**
  * Pressable renders a function-child in the real library (`({pressed}) => …`).
  * Both forms are supported because the kit uses both; anything else about
  * pressing — ripple, delay, hit slop — is layout, and layout is not here.
@@ -254,24 +278,42 @@ export const Linking = {
   addEventListener: (): { remove: () => void } => ({ remove: () => {} }),
 };
 
-/** The real one asks the OS. Here it answers « motion is fine » and never
- *  changes — the reduced-motion BRANCHES are covered by their own unit tests.
+/** The real one asks the OS. Here it answers « motion is fine » until a walk
+ *  turns reduced motion on with `__mouvementReduit`, the way the OS tells an
+ *  app (`reduceMotionChanged`). Whether anything moves is not a walk's to say.
  *  `sendAccessibilityEvent` only RECORDS which element the app asked a screen
  *  reader to move to (the host-ref token `mountRider` hands out): whether
  *  TalkBack really goes there, and what it says, is his phone's answer. */
 const evenementsAccessibilite: Array<{ cible: unknown; type: string }> = [];
+const ecouteursMouvement = new Set<(reduit: boolean) => void>();
+let mouvementReduit = false;
 export const AccessibilityInfo = {
-  isReduceMotionEnabled: async (): Promise<boolean> => false,
-  addEventListener: (): { remove: () => void } => ({ remove: () => {} }),
+  isReduceMotionEnabled: async (): Promise<boolean> => mouvementReduit,
+  addEventListener: (event: string, cb: (reduit: boolean) => void): { remove: () => void } => {
+    if (event !== 'reduceMotionChanged') throw new Error(`AccessibilityInfo double: unknown event « ${event} »`);
+    ecouteursMouvement.add(cb);
+    return { remove: () => void ecouteursMouvement.delete(cb) };
+  },
   sendAccessibilityEvent: (cible: unknown, type: string): void => {
     evenementsAccessibilite.push({ cible, type });
   },
+};
+/** TEST HOOK — the phone's reduced-motion setting changes; RETURNS how many
+ *  listeners it reached. Import it AFTER the mount, for the reason
+ *  `__emitKeyboard` gives, and assert the count. */
+export const __mouvementReduit = (reduit: boolean): number => {
+  mouvementReduit = reduit;
+  for (const cb of ecouteursMouvement) cb(reduit);
+  return ecouteursMouvement.size;
 };
 /** TEST HOOK — the accessibility events asked so far, oldest first. Import it
  *  AFTER the mount, for the reason `__emitKeyboard` gives. */
 export const __evenementsAccessibilite = (): ReadonlyArray<{ cible: unknown; type: string }> => evenementsAccessibilite;
 
 export const Platform = { OS: 'android' as const, select: <T,>(o: { android?: T; default?: T }): T | undefined => o.android ?? o.default };
+/** No status bar here: no height to give, so the shell keeps no room for one.
+ *  A walk may never claim where anything sits under it. */
+export const StatusBar = { currentHeight: undefined as number | undefined };
 export const Dimensions = { get: () => ({ width: 360, height: 640, scale: 2, fontScale: 1 }) };
 
 export type StyleProp<T> = T | T[] | null | undefined;

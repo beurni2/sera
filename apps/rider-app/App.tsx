@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
+  AppState,
   BackHandler,
   Image,
   Keyboard,
@@ -29,6 +30,7 @@ import { IS_PREVIEW } from './src/preview';
 import { t } from './src/i18n';
 import { COURSE_BACK_STEPS, JOURNEY, START, type Screen } from './src/journey';
 import { attemptReturnHandover } from './src/two-key-return';
+import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
 import { mintCommandId } from './src/offline/commandId';
 import { appendSosRaise, SOS_RAISE_KIND, type SosRaiseIntent } from './src/offline/sos';
 import { appendEvidence } from './src/offline/evidence';
@@ -287,10 +289,13 @@ import {
   windowIsOpen,
   type ActPhase,
 } from './src/net/act-model';
-import { forgetDerniereCourse, loadActMemory, loadDerniereCourse, rememberAct, rememberDerniereCourse, type ActStage } from './src/net/act-memory';
+import {
+  forgetDerniereCourse, forgetVerificationEnVol, loadActMemory, loadDerniereCourse, loadVerificationEnVol, rememberAct,
+  rememberDerniereCourse, rememberVerificationEnVol, type ActStage, type VerificationEnVol,
+} from './src/net/act-memory';
 import { FasoActCode, FasoCheckAnswer, FasoChoix } from './src/ui/faso-act-code';
 import { FpIn, FpPulseDot, QuoteRule as FasoQuoteRule, CornerTicks as FasoCornerTicks } from './src/ui/signature';
-import { C as FASO } from './src/ui/faso';
+import { C as FASO, L as LAYOUT } from './src/ui/faso';
 import {
   FasoHeader,
   CourseCard as FasoCourseCard,
@@ -303,6 +308,7 @@ import {
   ProofSeal as FasoProofSeal,
   Celebration as FasoCelebration,
   CourierDock as FasoCourierDock,
+  BandeSysteme as FasoBandeSysteme,
   AccountButton as FasoAccountButton,
   StatusChip as FasoStatusChip,
   Overline as FasoOverline,
@@ -790,6 +796,13 @@ export default function App() {
    * code, never the seal id, never the rider's own code.
    */
   const [rememberedOnPhone, setRemembered] = useState<ActStage>('none');
+  /** A pickup check that may have reached Séra before a relaunch, its answer
+   *  never heard: his answers come back, locked, and go again as the same act. */
+  const [verifEnVol, setVerifEnVol] = useState<VerificationEnVol | null>(null);
+  /** A check that may have reached Séra with no answer read yet: set by a lost
+   *  answer or a restored record, ended only by Séra's own answer. A try that
+   *  never left (offline, a dead code) leaves it standing. */
+  const [verifDouteuse, setVerifDouteuse] = useState(false);
   /**
    * ⚠ VERIFIER BLOCKER A3 — MY RETRY REASONING WAS WRONG, AND IT POISONED THE
    * ACT. I minted the id once per mount and said that made retries safe.
@@ -832,6 +845,7 @@ export default function App() {
     // 2026-08-10: the seal photo never left the phone and the screen kept
     // saying « Réessayez ».
     if (issue.reason === 'refused_key') return 'photo.cle_refusee';
+    if (issue.reason === 'camera_refusee') return 'photo.camera_refusee';
     return 'photo.lost';
   };
   /** Generous — the rider is framing a parcel, not filling a form — but finite.
@@ -920,6 +934,15 @@ export default function App() {
       if (k === key || k.startsWith(`${key}|`)) attempts.current.delete(k);
     }
   }, []);
+  /** Her code lives in memory only while it can still serve: the wait's
+   *  resend, and the attempts keyed by it. A new visit or another course
+   *  forgets it. */
+  const oublierCodesRemise = useCallback(() => {
+    dernierCode.current = null;
+    for (const k of [...attempts.current.keys()]) {
+      if (k.startsWith('drop|')) attempts.current.delete(k);
+    }
+  }, []);
 
   const riderCode = signInState.kind === 'signed_in' ? signInState.code : null;
   const liveSession = signInState.kind === 'signed_in' ? signInState.session : null;
@@ -957,10 +980,14 @@ export default function App() {
    * return answered, an accord the ledger holds). An article with none of
    * these is still to be shown to her.
    */
-  const choixArticle = (a: ArticleColis): 'garde' | 'refuse' | null => {
+  const choixArticle = (a: ArticleColis): 'garde' | 'refuse' | 'annulee' | null => {
     if (a.etat === 'livree' || livresLocal.includes(a.orderId)) return 'garde';
     if (a.etat === 'en_retour' || a.etat === 'retournee' || retourLocal.includes(a.orderId)) return 'refuse';
     const p = porteColis[a.orderId];
+    // Shop+ cancelled this order after the seal: custody refuses its door acts
+    // by name, so it is set aside (pack §06: each article of a mixed package
+    // waits for Séra's own decision) and her other articles carry on.
+    if (p !== undefined && p.phase.kind === 'answered' && p.phase.answer.kind === 'refused' && p.phase.answer.reason === 'order_cancelled') return 'annulee';
     if (p !== undefined && p.choix === 'garde' && p.phase.kind === 'answered' && inspectionHeld(p.phase.answer)) return 'garde';
     return null;
   };
@@ -987,6 +1014,8 @@ export default function App() {
       : colis.articles
           .filter((a) => choixArticle(a) === 'garde' && a.etat !== 'livree' && !livresLocal.includes(a.orderId))
           .map((a) => a.orderId);
+  /** Set aside at her door (cancelled after the seal): still his, never hers. */
+  const annuleesIds = colis === null ? [] : articlesPortes.filter((a) => choixArticle(a) === 'annulee').map((a) => a.orderId);
   /** In the return bag and not yet handed back — what the two keys give back. */
   const enRetourIds =
     colis === null
@@ -1219,6 +1248,11 @@ export default function App() {
    *  answers must neither be remembered for it nor fire its seal. */
   const [phasesDe, setPhasesDe] = useState<string | null>(null);
   const phasesDeCetteCourse = phasesDe !== null && phasesDe === courseCourante;
+  /** The course on screen now, for an answer that lands later than the read
+   *  that replaced its course (pack 02: ids must match before a late response
+   *  is applied). Assigned during render, the app's latest-ref pattern. */
+  const courseAffichee = useRef<string | null>(null);
+  courseAffichee.current = courseCourante;
   /**
    * The rung every screen reads: what this phone remembers the ledger said,
    * floored by the session's word that custody places the package with him
@@ -1303,6 +1337,8 @@ export default function App() {
     setLivresLocal([]);
     setRetourLocal([]);
     setRetourDejaConfirme(false);
+    // Her code was this course's: it leaves memory with it.
+    oublierCodesRemise();
     // The same order given again is a new course (after « Le coursier ne
     // revient pas »): its acts start over, even between two polls.
     setPhasesDe(courseCourante);
@@ -1316,7 +1352,21 @@ export default function App() {
    * stall) leaves without a word. Kept per course, because the celebration's
    * « Revenir en service » clears the drop's phase before the course leaves.
    */
-  const courseTenue = packageIsHeld(sealPhase, remembered);
+  /**
+   * Is the parcel his? The seal's own answer, or Séra's read. A seal whose
+   * answer was lost (or refused, then sent again from elsewhere) leaves this
+   * phone's answer short of custody while Séra's session already names her
+   * door: the read is the fresher word and wins, so « Scellé non confirmé »
+   * and the supplier as holder never stand over a parcel Séra placed with him.
+   * Not on a package: the read names her door once ANY article is held, so it
+   * would cover an article whose seal did not land; there « Réessayer » sends
+   * every article's seal again under its own id, and custody replays the rest.
+   */
+  const colisTenu =
+    packageIsHeld(sealPhase, remembered) ||
+    (colis === null &&
+      rememberedWithSession('none', liveSession?.manifest.currentStop ?? null, dwellOrderId) === 'custody_taken');
+  const courseTenue = colisTenu;
   const courseFinie =
     dropDone(dropPhase) ||
     returnDone(handoverPhase) ||
@@ -1438,6 +1488,8 @@ export default function App() {
    * revient pas »): the stage belongs to its assignment.
    */
   useEffect(() => {
+    setVerifEnVol(null);
+    setVerifDouteuse(false);
     if (dwellOrderId === null || dwellAssignmentId === null) {
       setRemembered('none');
       return;
@@ -1453,6 +1505,18 @@ export default function App() {
       () => {
         if (live) setRemembered('none');
       },
+    );
+    void loadVerificationEnVol(actMemoryStore, dwellOrderId, dwellAssignmentId).then(
+      (enVol) => {
+        // A record that does not answer every question of this version would
+        // lock a page that can never send.
+        if (!live || enVol === null || !POLICY_CHECK_IDS.every((id) => typeof enVol.checks[id] === 'boolean')) return;
+        setVerifEnVol(enVol);
+        setVerifDouteuse(true);
+        setChecks(enVol.checks as Partial<Record<PolicyCheckId, boolean>>);
+        setVerifyBundleId(enVol.bundle);
+      },
+      () => undefined,
     );
     return () => {
       live = false;
@@ -1517,14 +1581,37 @@ export default function App() {
     garderEtape('etape', () => rememberAct(actMemoryStore, { orderId, assignmentId, stage: 'arrived' }));
   }, [returnOpenPhase, dwellOrderId, dwellAssignmentId, phasesDeCetteCourse, actMemoryStore, garderEtape]);
 
+  /** The course an act left for: its late answer lands only there, as in
+   *  `runAct` below — for the door's per-article acts, which write their
+   *  answers themselves. */
+  const pourCetteCourse = useCallback((): (() => boolean) => {
+    const pour = courseAffichee.current;
+    return () => {
+      const maintenant = courseAffichee.current;
+      return maintenant === null || maintenant === pour;
+    };
+  }, []);
+
   const runAct = useCallback(
     (set: (p: ActPhase) => void, act: () => Promise<CustodyAnswer>) => {
+      // An answer is its own course's. Séra can swap the course while the act
+      // is on the road (up to its 15 s bound, inside the 20 s read): landing
+      // on the course that replaced it would hand that course an accepted
+      // check, a seal or a road it never had, and the phone would remember
+      // them for it. A course that merely left (none on screen) keeps today's
+      // landing; the next course's reset clears it.
+      const pour = courseAffichee.current;
+      const poser = (p: ActPhase): void => {
+        const maintenant = courseAffichee.current;
+        if (maintenant !== null && maintenant !== pour) return;
+        set(p);
+      };
       set({ kind: 'working' });
       void act().then(
-        (answer) => set({ kind: 'answered', answer }),
+        (answer) => poser({ kind: 'answered', answer }),
         // A thrown port is still an answer the rider deserves — « Séra ne
         // répond pas », never a button that spins forever.
-        () => set({ kind: 'answered', answer: { kind: 'unreachable', reason: 'transport' } }),
+        () => poser({ kind: 'answered', answer: { kind: 'unreachable', reason: 'transport' } }),
       );
     },
     [],
@@ -1573,13 +1660,30 @@ export default function App() {
        * accepted, the rider is now told their accepted goods were refused.
        * A new photo is a new attempt, not a retry of the old one.
        */
-      let attempt = attemptFor(
-        `verify|${liveAssignment.orderId}|${codeVerification ?? SANS_CODE}|${verifyBundleId ?? SANS_PHOTO}|${JSON.stringify(checks)}`,
-      );
+      const cle = `verify|${liveAssignment.orderId}|${codeVerification ?? SANS_CODE}|${verifyBundleId ?? SANS_PHOTO}|${JSON.stringify(checks)}`;
+      // After a relaunch: the check that may have reached Séra goes again
+      // under its own numbers, so custody replays what it recorded.
+      if (
+        verifEnVol !== null &&
+        !attempts.current.has(cle) &&
+        verifEnVol.orderId === liveAssignment.orderId &&
+        verifEnVol.assignmentId === liveAssignment.assignmentId &&
+        verifEnVol.bundle === verifyBundleId &&
+        JSON.stringify(verifEnVol.checks) === JSON.stringify(checks)
+      ) {
+        attempts.current.set(cle, { id: verifEnVol.id as ReturnType<typeof mintActId>, cle, dwellSec: verifEnVol.dwellSec });
+        for (const [orderId, id] of Object.entries(verifEnVol.articles)) {
+          attempts.current.set(`${cle}|${orderId}`, { id: id as ReturnType<typeof mintActId>, cle: `${cle}|${orderId}`, dwellSec: verifEnVol.dwellSec });
+        }
+      }
+      setVerifEnVol(null);
+      let attempt = attemptFor(cle);
       // The drop's rule: an answer that will change once a fact lands (the
       // waiting tones — custody not holding the code yet) makes the next tap
-      // a fresh check; any other answer keeps the held id, replay-safe.
+      // a fresh check; any other answer keeps the held id, replay-safe. Never
+      // while an earlier try may have landed: that one is still the act.
       if (
+        !verifDouteuse &&
         verifyPhase.kind === 'answered' &&
         verifyPhase.answer.kind === 'refused' &&
         verifyOutcome(verifyPhase.answer).tone === 'waiting'
@@ -1587,10 +1691,24 @@ export default function App() {
         oublierTentative(attempt.cle);
         attempt = attemptFor(attempt.cle);
       }
+      // On the phone before it leaves: a kill while it travels keeps his
+      // answers and its numbers (never the pickup code). A disk that refuses
+      // costs only that, never the check.
+      const articles: Record<string, string> = {};
+      for (const [rang, orderId] of ordresEnCours.entries()) if (rang > 0) articles[orderId] = attemptFor(`${attempt.cle}|${orderId}`).id;
+      const enVol: VerificationEnVol = {
+        orderId: liveAssignment.orderId,
+        assignmentId: liveAssignment.assignmentId,
+        checks: checks as Record<string, boolean>,
+        bundle: verifyBundleId,
+        id: attempt.id,
+        dwellSec: attempt.dwellSec,
+        articles,
+      };
       // COLIS-FOURNISSEUR-1 — one check at the stall, verified on every
       // article's own ledger with the one machine code logistics armed on
       // each (the same dwell, frozen with the attempt, for all of them).
-      runAct(setVerifyPhase, () =>
+      runAct(setVerifyPhase, () => rememberVerificationEnVol(actMemoryStore, enVol).catch(() => undefined).then(() =>
         surColis(ordresEnCours, attempt, (orderId, commandId) => custodyActs.verifyPickup(
           {
             commandId,
@@ -1619,11 +1737,30 @@ export default function App() {
             checkResults: checks,
           },
           riderCode,
-        ), tenuVerification(Object.values(checks).some((v) => v === false))),
+        ), tenuVerification(Object.values(checks).some((v) => v === false)))),
       );
     },
-    [custodyActs, riderCode, liveAssignment, checks, runAct, attemptFor, oublierTentative, verifyPhase, verifyBundleId, surColis, ordresEnCours],
+    [custodyActs, riderCode, liveAssignment, checks, runAct, attemptFor, oublierTentative, verifyPhase, verifyBundleId, surColis, ordresEnCours, verifEnVol, verifDouteuse, actMemoryStore],
   );
+  /** Séra's own answer ends the doubt, and the record with it (an accepted
+   *  check is dropped with its stage too). A try that never left the phone
+   *  (offline, a dead code, no code in the session yet) forgets the record
+   *  only when no earlier try may have landed: otherwise the next send must
+   *  still be that act. */
+  useEffect(() => {
+    if (verifyPhase.kind !== 'answered') return;
+    const a = verifyPhase.answer;
+    if (a.kind === 'unreachable') {
+      setVerifDouteuse(true);
+      return;
+    }
+    if (a.kind === 'offline' || a.kind === 'unauthorized' || (a.kind === 'refused' && a.reason === 'verification_code_missing')) {
+      if (!verifDouteuse) void forgetVerificationEnVol(actMemoryStore).catch(() => undefined);
+      return;
+    }
+    setVerifDouteuse(false);
+    void forgetVerificationEnVol(actMemoryStore).catch(() => undefined);
+  }, [verifyPhase, verifDouteuse, actMemoryStore]);
 
   /**
    * ═══ ROUTE-DIRECTE (founder ruling 2026-08-10) — THE SEAL IS NO LONGER A
@@ -1690,7 +1827,7 @@ export default function App() {
    */
   const scelleAuto = phasesDeCetteCourse
     && sealScreenIsDue(verifyPhase, remembered)
-    && !packageIsHeld(sealPhase, remembered)
+    && !colisTenu
     && sealPhase.kind === 'idle'
     && (liveAssignment?.codeScelle ?? null) !== null;
   useEffect(() => {
@@ -1708,9 +1845,9 @@ export default function App() {
    * recorded, and never the article left behind.
    */
   useEffect(() => {
-    if (sealPhase.kind !== 'answered' || packageIsHeld(sealPhase, remembered)) return;
+    if (sealPhase.kind !== 'answered' || colisTenu) return;
     if (scellePour.current.some((orderId) => !ordresEnCours.includes(orderId))) setSealPhase(ACT_IDLE);
-  }, [sealPhase, remembered, ordresEnCours]);
+  }, [sealPhase, colisTenu, ordresEnCours]);
 
   /**
    * The seal the DELIVERY evidence must present at the door — the same value
@@ -2001,16 +2138,21 @@ export default function App() {
       remiseEnVol.current = remise;
       if (colis === null) dernierCode.current = dropCode;
       const attempt = attemptFor(key);
-      runAct(setDropPhase, () =>
+      // Her code answers for this visit only: a new visit asks it again.
+      const visite = visitePorte.current;
+      const ici = pourCetteCourse();
+      runAct((p) => {
+        if (visitePorte.current === visite) setDropPhase(p);
+      }, () =>
         surColis(remise, attempt, (orderId, commandId) => custodyActs.confirmDrop({ commandId, orderId, dropCode }, riderCode), TENU.remise, {
           jusquauBout: colis !== null,
           quandTenu: (orderId) => {
-            if (colis !== null) setLivresLocal((l) => (l.includes(orderId) ? l : [...l, orderId]));
+            if (colis !== null && ici()) setLivresLocal((l) => (l.includes(orderId) ? l : [...l, orderId]));
           },
         }),
       );
     },
-    [custodyActs, riderCode, liveAssignment, dropPhase, runAct, attemptFor, oublierTentative, surColis, colis, aRemettreIds],
+    [custodyActs, riderCode, liveAssignment, dropPhase, runAct, attemptFor, oublierTentative, surColis, colis, aRemettreIds, pourCetteCourse],
   );
 
   /** Pack R37 — the payment wait holds while its own resend is in flight,
@@ -2190,6 +2332,11 @@ export default function App() {
     if (vu !== null && vu.orderId === dwellOrderId && passageCourant > vu.passage) {
       visitePorte.current += 1;
       oublierAccordsPorte();
+      // Her code and what Séra answered to it were the last visit's: this
+      // visit asks it again, as a new act.
+      oublierCodesRemise();
+      // A code still on its way was the last visit's: its answer stays there.
+      setDropPhase(ACT_IDLE);
       // A page open on the last visit never rides into the new one (each
       // page clears its own pick when it opens).
       setRefusValideOuvert(false);
@@ -2236,8 +2383,10 @@ export default function App() {
       if (riderCode === null) return;
       const attempt = attemptFor(cleVisite(`door-inspection|${orderId}|garde`));
       const porte = bornesPorte(attempt.id);
-      const noter = (phase: ActPhase): void =>
-        setPorteColis((p) => ({ ...p, [orderId]: { choix: 'garde', etape: 'inspection', phase } }));
+      const ici = pourCetteCourse();
+      const noter = (phase: ActPhase): void => {
+        if (ici()) setPorteColis((p) => ({ ...p, [orderId]: { choix: 'garde', etape: 'inspection', phase } }));
+      };
       noter({ kind: 'working' });
       void custodyActs
         .recordDoorInspection(
@@ -2261,7 +2410,7 @@ export default function App() {
             // her refusal stands, and the one step left is the re-seal into the
             // return bag — the same state as a refusal whose re-seal did not land.
             if (answer.kind === 'refused' && answer.reason === 'change_of_mind_recorded') {
-              setPorteColis((p) => ({ ...p, [orderId]: { choix: 'refuse', etape: 'retour', phase: { kind: 'answered', answer } } }));
+              if (ici()) setPorteColis((p) => ({ ...p, [orderId]: { choix: 'refuse', etape: 'retour', phase: { kind: 'answered', answer } } }));
               return;
             }
             noter({ kind: 'answered', answer });
@@ -2269,7 +2418,7 @@ export default function App() {
           () => noter({ kind: 'answered', answer: { kind: 'unreachable', reason: 'transport' } }),
         );
     },
-    [custodyActs, riderCode, attemptFor, cleVisite, bornesPorte],
+    [custodyActs, riderCode, attemptFor, cleVisite, bornesPorte, pourCetteCourse],
   );
 
   /**
@@ -2288,8 +2437,10 @@ export default function App() {
       const custodySealIntact = motif !== 'abime';
       const attempt = attemptFor(cleVisite(`door-inspection|${orderId}|${avis ? 'changement-avis' : `refus-valide|${motif}`}`));
       const porte = bornesPorte(attempt.id);
-      const noter = (etape: 'inspection' | 'retour', phase: ActPhase): void =>
-        setPorteColis((p) => ({ ...p, [orderId]: { choix: 'refuse', etape, phase } }));
+      const ici = pourCetteCourse();
+      const noter = (etape: 'inspection' | 'retour', phase: ActPhase): void => {
+        if (ici()) setPorteColis((p) => ({ ...p, [orderId]: { choix: 'refuse', etape, phase } }));
+      };
       noter('inspection', { kind: 'working' });
       void (async () => {
         const inspection = await custodyActs.recordDoorInspection(
@@ -2321,11 +2472,11 @@ export default function App() {
           { commandId: attemptFor(`return-open|${orderId}|${scelleRetour}`).id, orderId, returnSealId: scelleRetour },
           riderCode,
         );
-        if (returnOpened(ouverture)) setRetourLocal((r) => (r.includes(orderId) ? r : [...r, orderId]));
+        if (returnOpened(ouverture) && ici()) setRetourLocal((r) => (r.includes(orderId) ? r : [...r, orderId]));
         noter('retour', { kind: 'answered', answer: ouverture });
       })().catch(() => noter('inspection', { kind: 'answered', answer: { kind: 'unreachable', reason: 'transport' } }));
     },
-    [custodyActs, riderCode, attemptFor, cleVisite, scelleRetour, bornesPorte],
+    [custodyActs, riderCode, attemptFor, cleVisite, scelleRetour, bornesPorte, pourCetteCourse],
   );
 
   /** Her refusal is on the ledger, the re-seal did not land: ONLY the re-seal
@@ -2333,20 +2484,22 @@ export default function App() {
   const reessayerRetourArticle = useCallback(
     (orderId: string) => {
       if (riderCode === null || scelleRetour === null) return;
-      const noter = (phase: ActPhase): void =>
-        setPorteColis((p) => ({ ...p, [orderId]: { choix: 'refuse', etape: 'retour', phase } }));
+      const ici = pourCetteCourse();
+      const noter = (phase: ActPhase): void => {
+        if (ici()) setPorteColis((p) => ({ ...p, [orderId]: { choix: 'refuse', etape: 'retour', phase } }));
+      };
       noter({ kind: 'working' });
       void custodyActs
         .openReturn({ commandId: attemptFor(`return-open|${orderId}|${scelleRetour}`).id, orderId, returnSealId: scelleRetour }, riderCode)
         .then(
           (answer) => {
-            if (returnOpened(answer)) setRetourLocal((r) => (r.includes(orderId) ? r : [...r, orderId]));
+            if (returnOpened(answer) && ici()) setRetourLocal((r) => (r.includes(orderId) ? r : [...r, orderId]));
             noter({ kind: 'answered', answer });
           },
           () => noter({ kind: 'answered', answer: { kind: 'unreachable', reason: 'transport' } }),
         );
     },
-    [custodyActs, riderCode, attemptFor, scelleRetour],
+    [custodyActs, riderCode, attemptFor, scelleRetour, pourCetteCourse],
   );
 
   /**
@@ -2614,9 +2767,11 @@ export default function App() {
           ? 'colis.etat_rendu'
           : a.etat === 'en_retour' || retourLocal.includes(a.orderId)
             ? 'colis.etat_en_retour'
-            : choixArticle(a) === 'garde'
-              ? 'colis.etat_accord'
-              : 'colis.etat_a_verifier',
+            : choixArticle(a) === 'annulee'
+              ? 'colis.etat_annulee'
+              : choixArticle(a) === 'garde'
+                ? 'colis.etat_accord'
+                : 'colis.etat_a_verifier',
     );
   /** One row per article he carries: its name, then its own outcome. */
   const lignes = (): React.JSX.Element => (
@@ -2787,6 +2942,7 @@ export default function App() {
       <>
         <FasoBody>{`${aRemettreIds.length} ${t(aRemettreIds.length === 1 ? 'colis.a_remettre_un' : 'colis.a_remettre_plusieurs')}`}</FasoBody>
         {refuses > 0 ? <FasoBody>{t('colis.refuses_retour')}</FasoBody> : null}
+        {annuleesIds.length > 0 ? <FasoBody>{t('colis.annulee_note')}</FasoBody> : null}
       </>
     );
     if (etatPorte === 'colis_bilan') {
@@ -2811,6 +2967,8 @@ export default function App() {
              what she kept; her code is typed again once she has paid. */
           <>
             <FasoNotice tone="warn" live lines={[t('remise.verifie_autorisation')]} />
+            {/* Pack 05: no amount reaches the rider's read, so it is said unknown. */}
+            <FasoBody>{t('remise.montant_indisponible')}</FasoBody>
             {dejaRemis ? (
               <FasoBody>{t('remise.capture_pas_preuve')}</FasoBody>
             ) : (
@@ -2818,6 +2976,10 @@ export default function App() {
             )}
             <FasoBody>{t('colis.paie_puis_code')}</FasoBody>
           </>
+        ) : liveAssignment?.paymentMode === MODE_PORTE && accordTenu && !paiementConfirme ? (
+          /* Pack 09, as on a single article: her accords are recorded, and
+             only the payment provider settles the rest. */
+          <FasoNotice tone="info" lines={[t('remise.accord_paiement')]} />
         ) : null}
         <FasoActCode
           champ
@@ -2904,6 +3066,8 @@ export default function App() {
   /** Reads are numbered: a read sent before an act with no answer cannot
    *  settle it (it may have left before the act reached Séra). */
   const lectureSeq = useRef(0);
+  /** The newest read whose session is on screen. */
+  const lectureMontree = useRef(0);
   const incertainDepuis = useRef(0);
   const [serviceTermine, setServiceTermine] = useState(false);
   const [privacyEchec, setPrivacyEchec] = useState<'offline' | 'unreachable' | null>(null);
@@ -2972,6 +3136,10 @@ export default function App() {
       // A read that lands after the code changed — refused, or a new one typed
       // — speaks for a code that is no longer his: it changes nothing.
       if (next.kind === 'signed_in') {
+        // A read that left before one already shown is older news: the newer
+        // one stands (a slow road must not put back what Séra took away).
+        if (numero < lectureMontree.current) return 'lu';
+        lectureMontree.current = numero;
         setSignInState((prev) => (prev.kind === 'signed_in' && prev.code === riderCode ? next : prev));
         // The server's word is in: an act with no answer is now told by the
         // session itself — if this read left after the act did.
@@ -3039,7 +3207,15 @@ export default function App() {
   useEffect(() => {
     if (!WIRED || riderCode === null) return;
     const timer = setInterval(() => void refreshSession(), MOI_POLL_MS);
-    return () => clearInterval(timer);
+    // Back from the map app (or any other): what he sees may be a poll old,
+    // so the session is read once, now.
+    const retour = AppState.addEventListener('change', (etat) => {
+      if (etat === 'active') void refreshSession();
+    });
+    return () => {
+      clearInterval(timer);
+      retour.remove();
+    };
   }, [WIRED, riderCode, refreshSession]);
   const accepterPrivacy = useCallback(() => {
     if (riderCode === null || serviceBusy) return;
@@ -3133,7 +3309,13 @@ export default function App() {
           setAccordEnvoi(false);
         };
         if (r.ok) {
-          void refreshSession().finally(fini);
+          // Séra has the accord. A read that fails after it would leave the
+          // offer drawn as before, with no word: it says Séra has it.
+          void refreshSession()
+            .then((lu) => {
+              if (lu !== 'lu') setServiceAvis('course.accord_recu');
+            })
+            .finally(fini);
           return;
         }
         if (r.reason === 'refused') {
@@ -3166,6 +3348,11 @@ export default function App() {
     },
     [shiftActs, riderCode, serviceBusy, refreshSession, codeMort],
   );
+  // The course Séra took the accord for is open, or gone: the line has said its part.
+  useEffect(() => {
+    if (liveAssignment !== null && liveAssignment.status !== 'acknowledged') return;
+    setServiceAvis((avant) => (avant === 'course.accord_recu' ? null : avant));
+  }, [liveAssignment]);
   // The read has landed: the course still offered means Séra has no accord,
   // and « Accepter » may go again; accepted or gone, the doubt is over.
   useEffect(() => {
@@ -3231,6 +3418,11 @@ export default function App() {
   const phoneIdStore = useMemo(() => createDocumentPhoneIdStore(), []);
   /** Why an alert the sheet speaks for is still on the phone. */
   const sosRefus = useRef(new Map<string, SosRefus>());
+  /** Why the last try that left an alert on the phone did not land. After a
+   *  refusal Séra named, nothing goes by itself and nothing promises it will
+   *  (pack 07, R73); after a relaunch it is unknown until the next try. */
+  const [sosRaison, setSosRaison] = useState<SosRefus | null>(null);
+  const sosRefusFinal = sosRaison === 'refusee' || sosRaison === 'plein';
   const reconnectSender = useMemo(() => {
     const base = process.env.EXPO_PUBLIC_SERA_LOGISTICS_BASE;
     if (!WIRED || base === undefined) {
@@ -3242,7 +3434,10 @@ export default function App() {
       riderId: signInState.kind === 'signed_in' ? signInState.session.riderId : null,
       phoneId: () => phoneIdOf(phoneIdStore),
       onUnauthorized: codeMort,
-      onRefus: (commandId, why) => sosRefus.current.set(commandId, why),
+      onRefus: (commandId, why) => {
+        sosRefus.current.set(commandId, why);
+        setSosRaison(why);
+      },
     });
   }, [WIRED, signInState, phoneIdStore, codeMort]);
   const refreshBacklog = useCallback(() => {
@@ -3327,6 +3522,19 @@ export default function App() {
       if (n === 0 && unsavedSos.current.length === 0 && !keptAside.current) setPersistFailed(false);
     }, () => setPersistFailed(true));
   }, [outboxStore]);
+  /**
+   * Signed in, every read of his session sends what is owed again (the sender
+   * follows the session). Signed out nothing reads, so an alert Séra did not
+   * take waits on a beat of its own while the phone is online: the same alert,
+   * under its command_id, so Séra counts it once.
+   */
+  const [relanceSos, setRelanceSos] = useState(0);
+  const connecteSos = signInState.kind === 'signed_in';
+  useEffect(() => {
+    if (!WIRED || connectivity !== 'online' || connecteSos || sosRefusFinal || (backlog === 0 && !persistFailed)) return;
+    const id = setInterval(() => setRelanceSos((n) => n + 1), MOI_POLL_MS);
+    return () => clearInterval(id);
+  }, [WIRED, connectivity, connecteSos, sosRefusFinal, backlog, persistFailed]);
   // Reconnect → flush the durable outbox, the banner clears with the backlog; offline
   // just re-counts what is queued (queued = pending, never done — SE-I06 family).
   useEffect(() => {
@@ -3360,7 +3568,7 @@ export default function App() {
     } else {
       refreshBacklog();
     }
-  }, [connectivity, outboxStore, reconnectSender, refreshBacklog, sosDecolle, sosAtterrit, leverAvisDisque]);
+  }, [connectivity, outboxStore, reconnectSender, refreshBacklog, sosDecolle, sosAtterrit, leverAvisDisque, relanceSos]);
 
   // SOS hold timer — a deliberate HOLD fires the SOS; released or unmounted, it
   // is cleared. There are NO post-fire timers: the acknowledgment comes from the
@@ -3635,9 +3843,11 @@ export default function App() {
    *     l'alerte » and that no human has answered yet: the server recorded
    *     it, nobody has necessarily seen it, no phone has rung.
    *   · 'owed'   — still on the phone. WHY picks the page (SOS-VRAI-1): only
-   *     'reseau' (no answer at all) says it waits for the network, and it
-   *     claims no refusal it never heard; 'refusee' and 'plein' are « SOS non
-   *     enregistré », and a full door says to call Séra now (his ruling).
+   *     'reseau' (no real answer: no network, a timeout or a failing server)
+   *     claims no refusal it never heard — offline it waits for the network,
+   *     online its result is unknown (pack R73); 'refusee' and 'plein' are
+   *     « SOS non enregistré », and a full door says to call Séra now (his
+   *     ruling).
    *   · null     — in the air. « Envoi du SOS », never a claim.
    * Whether the phone itself holds the alert (`sosGarde`) is said beside it:
    * « enregistrée ici » only after the save answered yes.
@@ -3652,15 +3862,27 @@ export default function App() {
           : sosPourquoi === 'refusee'
             ? { title: t('sos.titre_refus'), notice: [t('sos.pas_notee_hint'), ...sosNonGardee] }
             : {
-                title: t('sos.queued'),
-                // « repart avec le réseau » only while offline: online and signed
-                // out, nothing sends it again until the rider retries.
+                title: t(connectivity === 'online' ? 'sos.titre_inconnu' : 'sos.queued'),
+                // « repart avec le réseau » only while offline. Online, the
+                // phone sends it again by itself: on every read of his session
+                // when signed in, on its own beat when signed out.
                 notice: [
                   t('sos.sans_reponse'),
                   ...(sosGarde === 'oui' ? [t(connectivity === 'online' ? 'sos.gardee_ici' : 'sos.reste_ici')] : sosNonGardee),
+                  ...(connectivity === 'online' ? [t('sos.renvoi_seul')] : []),
                 ],
               }
         : { title: t('sos.titre_envoi'), notice: [t('sos.envoi_en_cours'), ...sosNonGardee] };
+  /** An earlier alert Séra does not have yet. On a live build the outbox holds
+   *  only alerts (see the sender above), so what it owes is an alert. Its line
+   *  follows the last try: a refusal Séra named sends people to Séra, and only
+   *  an unknown result is sent again by itself. */
+  const sosPrecedente = WIRED && (backlog > 0 || unsavedSos.current.length > 0)
+    ? [
+        t('sos.precedente_due'),
+        t(sosRaison === 'plein' ? 'sos.plein_hint' : sosRaison === 'refusee' ? 'sos.precedente_refusee' : 'sos.renvoi_seul'),
+      ]
+    : [];
   /** Pressed offline: it has never left the phone. */
   const sosEnAttente: SosPage = {
     title: t('sos.queued'),
@@ -3736,7 +3958,7 @@ export default function App() {
    *  the parcel not yet placed with him by Séra's word. Which screen comes
    *  from Séra's read and the acts' own answers, never from a tap alone. */
   const etatRamassage: EtatRamassage | null =
-    ecranService !== null || liveAssignment === null || liveAssignment.status !== 'acknowledged' || allerAuRamassage || packageIsHeld(sealPhase, remembered)
+    ecranService !== null || liveAssignment === null || liveAssignment.status !== 'acknowledged' || allerAuRamassage || colisTenu
       ? null
       : sealScreenIsDue(verifyPhase, remembered)
         ? liveAssignment.codeScelle === null
@@ -3765,7 +3987,7 @@ export default function App() {
    *  answers and the photo stay as sent, so the next send is the SAME act
    *  under the same command id and custody replays what it recorded —
    *  never a new check over one that may have landed. */
-  const reponsesFigees = verifyPhase.kind === 'answered' && verifyPhase.answer.kind === 'unreachable';
+  const reponsesFigees = verifDouteuse;
   useEffect(() => {
     if (auStand) repereAudio?.stop();
   }, [auStand, repereAudio]);
@@ -3779,7 +4001,7 @@ export default function App() {
     liveAssignment.passage === 1 &&
     liveSession?.manifest.currentStop?.kind !== 'retour' &&
     !allerAuRamassage &&
-    packageIsHeld(sealPhase, remembered) &&
+    colisTenu &&
     !roadDeparted(departPhase, remembered);
   /** Phase 5 — the road and her door, once Séra placed the parcel with him
    *  (the road home keeps its own screens). Every state comes from Séra's
@@ -3791,7 +4013,7 @@ export default function App() {
     liveSession?.manifest.currentStop?.kind !== 'retour' &&
     !allerAuRamassage &&
     etatRamassage === null &&
-    packageIsHeld(sealPhase, remembered) &&
+    colisTenu &&
     !dropDone(dropPhase);
   const parti = roadDeparted(departPhase, remembered);
   const arrive = roadArrived(arrivePhase, remembered);
@@ -3921,7 +4143,7 @@ export default function App() {
   /** Pack R45 after her code: some articles are hers, some still ride home
    *  with him. The holder card leads every road and door screen until her
    *  hand-over, and stays on that page. */
-  const bilanApresRemise = etatPorte === 'confirmee' && colis !== null && enRetourIds.length > 0;
+  const bilanApresRemise = etatPorte === 'confirmee' && colis !== null && (enRetourIds.length > 0 || annuleesIds.length > 0);
   /**
    * Phase 7b (pack R54–R59, R68) — the road home and an order cancelled
    * after the seal, one page each, from the same facts the screen's arms
@@ -3996,7 +4218,7 @@ export default function App() {
         ? 'en_route'
         : // « Terminée » needs the recorded final outcome: a package with
           // articles still going home is not finished.
-          (etatPorte === 'confirmee' && !(colis !== null && enRetourIds.length > 0)) || etatRetour === 'terminee'
+          (etatPorte === 'confirmee' && !bilanApresRemise) || etatRetour === 'terminee'
           ? 'terminee'
           : surRouteRetour
             ? null
@@ -4023,7 +4245,7 @@ export default function App() {
               ? TITRE_ROUTE[etatRoute]
               : pretAPartir
                 ? 'route.pret_titre'
-                : bilanApresRemise
+                : bilanApresRemise || (colis !== null && annuleesIds.length > 0 && etatPorte === null && etatRetour === null)
                   ? 'colis.titre_bilan'
                   : etatRetour !== null
                     ? TITRE_RETOUR[etatRetour]
@@ -4193,12 +4415,16 @@ export default function App() {
   }, [signInState.kind]);
 
   return (
+    // The phone's screen edges, measured, for the bars that sit on them.
+    <SafeAreaProvider initialMetrics={initialWindowMetrics}>
     <SafeAreaView style={styles.screen}>
       {/* EXPO-57-3: `backgroundColor` left expo-status-bar at SDK 56 — Android is
           edge-to-edge, so the bar's ground is this SafeAreaView's own fill
           (`styles.screen`, the paper token). The SDK-54 restore (WO-4.0d-prep
           ruling ③) is retired with the re-target. */}
       <StatusBar style="dark" />
+      {/* Android draws the app under its status bar; this keeps the bar's room. */}
+      <FasoBandeSysteme />
       {/**
         * ⚠ THE KEYBOARD COVERED THE ONLY FIELD IN THE APP (founder, 2026-08-15:
         * « while typing the buyer's code the keyboard on my phone is hiding
@@ -4281,6 +4507,9 @@ export default function App() {
       {/* SERA-S4: a background-persist failure surfaces HERE (the CTO's banner
           surface) — honest « à réessayer », never a lost-in-silence write. */}
       {persistFailed && <FasoPendingNotice lines={[t('offline.persist_failed')]} />}
+      {/* Online, the page closed: an alert Séra does not have yet is still said.
+          Offline, the banner above counts it. */}
+      {!offline && sosPrecedente.length > 0 && <FasoPendingNotice lines={sosPrecedente} />}
       {etapeNonGardee && (
         <>
           <FasoPendingNotice lines={[t('offline.etape_non_gardee')]} />
@@ -4442,7 +4671,14 @@ export default function App() {
                 * rung at a time, one primary action per screen; every state
                 * shown is the SERVER'S answer, never a tap's echo.
                 */}
-              {serviceAvis !== null ? <FasoNotice tone="warn" live lines={[t(serviceAvis)]} /> : null}
+              {serviceAvis !== null ? (
+                <FasoNotice
+                  tone="warn"
+                  live
+                  // With his course on screen, finishing it is the way; with none, Séra is.
+                  lines={[t(serviceAvis === 'service.refus_garde' && liveAssignment === null ? 'service.refus_garde_sans_course' : serviceAvis)]}
+                />
+              ) : null}
               {liveAssignment !== null && ecranService === null ? carteQuittee : null}
               {ecranService === 'certif' ? (
                 /* R06 — only Séra can certify: the prerequisite named, the
@@ -4600,7 +4836,7 @@ export default function App() {
                   {accordEnvoi ? <FasoNotice tone="info" live lines={[t('course.accord_attente')]} /> : null}
                   <FasoPrimaryButton
                     label={t(serviceBusy ? 'acts.sending' : 'course.accepter')}
-                    disabled={serviceBusy || serviceAvis === 'course.accord_incertain'}
+                    disabled={serviceBusy || serviceAvis === 'course.accord_incertain' || serviceAvis === 'course.accord_recu'}
                     onPress={() => accepterCourse(liveAssignment.assignmentId)}
                   />
                 </>
@@ -4887,6 +5123,18 @@ export default function App() {
                           {o.tone === 'waiting' && scelle !== null ? (
                             <FasoPrimaryButton label={t('seal.reessayer')} onPress={() => sendSeal(scelle)} />
                           ) : null}
+                          {/* Pack R29: reconcile before retry. A read sends
+                              no act; if Séra placed the parcel with him, the
+                              road opens on its word. */}
+                          {o.tone === 'waiting' && scelle !== null ? (
+                            <FasoSecondaryButton label={t(relecture ? 'acts.sending' : 'service.actualiser')} onPress={relire} />
+                          ) : (
+                            <FasoPrimaryButton
+                              label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                              disabled={relecture}
+                              onPress={relire}
+                            />
+                          )}
                         </>
                       );
                     })()
@@ -5046,14 +5294,17 @@ export default function App() {
                             article's own outcome, then the way on. */}
                         {bilanApresRemise ? (
                           <>
-                            <FasoNotice tone="ok" live lines={[t('remise.sera_confirme'), t('colis.livre_suite')]} />
+                            <FasoNotice tone="ok" live lines={[t('remise.sera_confirme'), ...(enRetourIds.length > 0 ? [t('colis.livre_suite')] : [])]} />
                             {lignes()}
-                            <FasoBody>{t('colis.vers_retour_note')}</FasoBody>
+                            {enRetourIds.length > 0 ? <FasoBody>{t('colis.vers_retour_note')}</FasoBody> : null}
+                            {annuleesIds.length > 0 ? <FasoBody>{t('colis.annulee_note')}</FasoBody> : null}
                             <FasoPrimaryButton label={t('colis.continuer')} onPress={() => setDropPhase(ACT_IDLE)} />
                           </>
                         ) : (
                           <>
                             <FasoNotice tone="ok" live lines={[t('delivery.done'), t('remise.sera_confirme')]} />
+                            {/* Pack R43: a package names each article's outcome. */}
+                            {colis === null ? null : lignes()}
                             <FasoBody>{t('delivery.done_next')}</FasoBody>
                             <FasoBody>{t('delivered.retour_service')}</FasoBody>
                             {/* The read comes first: once it lands the course
@@ -5267,8 +5518,13 @@ export default function App() {
                             {/* Re-ask the session ONLY (verifier MINOR, closed):
                                 clearing the phase re-armed the two keys over a
                                 handover the ledger already held. The phases reset
-                                by themselves when the course leaves the session. */}
-                            <FasoPrimaryButton label={t('delivered.fermer')} onPress={refreshSession} />
+                                by themselves when the course leaves the session.
+                                The read says how it went, as « Actualiser » does. */}
+                            <FasoPrimaryButton
+                              label={t(relecture ? 'acts.sending' : 'delivered.fermer')}
+                              disabled={relecture}
+                              onPress={relire}
+                            />
                           </>
                         ) : routeRetour ? (
                           /**
@@ -5684,9 +5940,19 @@ export default function App() {
                                          out is a phone call, said plainly, the
                                          same escape `delivery.ids_missing`
                                          already offers. */
-                                      <FasoCard>
-                                        <FasoBody>{t('delivery.preuve_bloquee')}</FasoBody>
-                                      </FasoCard>
+                                      <>
+                                        <FasoCard>
+                                          <FasoBody>{t('delivery.preuve_bloquee')}</FasoBody>
+                                        </FasoCard>
+                                        {/* Pack R34: a read, never the act
+                                            again; if Séra settles it, the
+                                            course follows its word. */}
+                                        <FasoPrimaryButton
+                                          label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                                          disabled={relecture}
+                                          onPress={relire}
+                                        />
+                                      </>
                                     )}
                                   </>
                                 );
@@ -5695,14 +5961,34 @@ export default function App() {
                               <FasoPendingNotice lines={[t('remise.preuve_attente'), t('remise.garde_colis')]} />
                             )}
                           </>
+                        ) : colis !== null && annuleesIds.length > 0 ? (
+                          /* An article cancelled after the seal stays with him
+                             until Séra says where it goes (pack §06, R4-15).
+                             Nothing here is sent; the read brings Séra's word. */
+                          <>
+                            {lignes()}
+                            <FasoNotice tone="warn" live lines={[t('colis.annulee_note')]} />
+                            <FasoPrimaryButton
+                              label={t(relecture ? 'acts.sending' : 'service.actualiser')}
+                              disabled={relecture}
+                              onPress={relire}
+                            />
+                          </>
                         ) : colis !== null ? (
                           /* COLIS-FOURNISSEUR-1 — every article handed over or
-                             home: the course closes on custody's own wires in a
-                             moment. Never the single-order door below. */
+                             home. Pack R43: each article's own outcome, then
+                             the way out, which reads Séra and says how it went.
+                             No promise of when the course closes: Séra has not
+                             said. Never the single-order door below. */
                           <>
                             <FasoPosterTitle>{t('colis.fin_titre')}</FasoPosterTitle>
-                            <FasoPendingNotice title={t('colis.fin_note')} lines={[t('delivery.done_next')]} />
-                            <FasoPrimaryButton label={t('delivered.fermer')} onPress={refreshSession} />
+                            {lignes()}
+                            <FasoPendingNotice lines={[t('delivery.done_next')]} />
+                            <FasoPrimaryButton
+                              label={t(relecture ? 'acts.sending' : 'delivered.fermer')}
+                              disabled={relecture}
+                              onPress={relire}
+                            />
                           </>
                         ) : etatPorte === 'arrivee' ? (
                           /* Pack R33 « Arrivée chez la cliente » — Séra noted
@@ -5789,10 +6075,16 @@ export default function App() {
                              it now stands. */
                           <>
                             <FasoNotice tone="warn" live lines={[t('remise.verifie_autorisation')]} />
-                            <FasoFactCard title={t('remise.aucune_confirmee')} lines={[t('remise.capture_pas_preuve')]} />
+                            {/* Pack 05: no amount reaches the rider's read, so it is said unknown. */}
+                            <FasoFactCard title={t('remise.aucune_confirmee')} lines={[t('remise.montant_indisponible'), t('remise.capture_pas_preuve')]} />
                             <FasoBody>{t('remise.paie_page')}</FasoBody>
+                            {/* The pack names this « Actualiser l'autorisation », but
+                                no read of the payment exists: the press presents
+                                her code again, which IS the hand-over once paid.
+                                So it says what it does, and what follows. */}
+                            <FasoBody>{t('remise.renvoi_enregistre')}</FasoBody>
                             <FasoPrimaryButton
-                              label={t(dropPhase.kind === 'working' ? 'acts.sending' : 'remise.actualiser_autorisation')}
+                              label={t(dropPhase.kind === 'working' ? 'acts.sending' : 'remise.renvoyer_code')}
                               disabled={dropPhase.kind === 'working'}
                               onPress={() => {
                                 if (dernierCode.current !== null) sendDrop(dernierCode.current);
@@ -6507,9 +6799,6 @@ export default function App() {
           </Pressable>
         </View>}
       </ScrollView>
-      </KeyboardAvoidingView>
-
-
       {/* R11 « Course validée » peak — a top-level full-screen overlay (outside the
           ScrollView) so the scrim covers the whole screen, never the scroll content.
           Rendered UNDER the SOS so the safety gesture stays reachable in the moment. */}
@@ -6519,7 +6808,9 @@ export default function App() {
 
       {/* R4 courier dock (pack 02): the two destinations on the left where
           this world has them, SOS in its own right region on EVERY screen —
-          one gesture, never a tab, never behind the content. */}
+          one gesture, never a tab, never behind the content. Inside the
+          keyboard-aware view: outside it, Android's keyboard sat on top of the
+          dock, and of SOS with it, while he typed a code. */}
       <FasoCourierDock
         items={!WIRED && HUBS.includes(screen) ? [
           { key: 'service', label: t('nav.tab_service'), active: screen === 'service', onPress: () => setStack([START]) },
@@ -6543,6 +6834,7 @@ export default function App() {
         sos={<SosButton label={t('sos.label')} nom={t('sos.ouvrir')} onOpen={openSos} ref={sosBouton} />}
         masque={sos !== 'closed'}
       />
+      </KeyboardAvoidingView>
       <SosSheet
         state={sos}
         strings={{
@@ -6551,9 +6843,12 @@ export default function App() {
           aide: t('sos.aide_locale'),
           footer: t('sos.garde'),
           // Pack R69: opening this page sends nothing, and it says so.
-          confirm: { title: t('sos.title'), notice: [t('sos.ouvrir_sans_envoi')] },
+          // An earlier alert still owed is said here, so a closed page never
+          // hides it; a new alert stays possible.
+          confirm: { title: t('sos.title'), notice: [t('sos.ouvrir_sans_envoi'), ...sosPrecedente] },
           hold: t('sos.hold'),
           holdAide: t('sos.hold_aide'),
+          holding: t('sos.maintenez'),
           queued: WIRED ? sosEnAttente : { title: t('sos.queued'), notice: [t('sos.queued_hint')] },
           // The demo world keeps its stand-in words; a wired page says only
           // what Séra has (`sosEnvoi`). « Escalated » is unreachable on a wired
@@ -6585,6 +6880,7 @@ export default function App() {
         invocateur={sosBouton}
       />
     </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 
@@ -6621,7 +6917,11 @@ const styles = StyleSheet.create({
   // below it; the bottom pad keeps the last action clear of the edge.
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: spacing.xxl * 3, flexGrow: 1 },
+  // Pack layout: one column, never wider than its 480 dp on a big screen.
   content: {
+    width: '100%',
+    maxWidth: LAYOUT.contentMaxDp,
+    alignSelf: 'center',
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.sm,
     gap: spacing.md,

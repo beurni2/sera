@@ -481,7 +481,7 @@ describe('R60–R62 · ending the day', () => {
     await s.press('Passer hors ligne');
     await s.press('Passer hors ligne');
     expect(s.shows('Vous restez en ligne'), ecran(s)).toBe(true);
-    expect(s.shows("Vous portez encore un colis. Finissez la course d'abord.")).toBe(true);
+    expect(s.shows("Vous portez encore un colis. Gardez le colis et appelez Séra.")).toBe(true);
     expect(s.shows('Vous gardez encore un colis.'), 'Séra says he holds one: said under « Vos colis »').toBe(true);
     expect(s.shows('Aucun colis sous votre garde.'), 'never « none » under that refusal').toBe(false);
     expect(s.canPress('Actualiser')).toBe(true);

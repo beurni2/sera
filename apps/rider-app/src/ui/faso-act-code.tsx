@@ -205,7 +205,8 @@ export function FasoActCode({
 }
 
 const styles = StyleSheet.create({
-  wrap: { gap: GEO.paddingPx, paddingHorizontal: GEO.paddingPx },
+  // The page already keeps the screen edge; a second inset pushed code pages in further than the rest.
+  wrap: { gap: GEO.paddingPx },
   field: {
     // The house treatment for a code (`sealCode`): read at arm's length, in
     // sun, and compared character by character against a seal or a voice.

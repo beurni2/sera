@@ -30,6 +30,8 @@ const T_WAIT = 'SOS en attente du réseau';
 const T_SENDING = 'Envoi du SOS';
 const T_RECEIVED = "Séra a reçu l'alerte";
 const T_REFUSED = 'SOS non enregistré';
+const T_UNKNOWN = 'SOS : résultat inconnu';
+const HOLDING = 'Maintenez…';
 const SAVED_HERE = "Alerte enregistrée ici. Elle n'est pas encore envoyée.";
 const NOT_SENT = "L'alerte n'est pas encore envoyée.";
 const MEMORY_ONLY = "Le téléphone n'a pas pu l'enregistrer : elle n'est gardée que tant que l'application reste ouverte.";
@@ -43,6 +45,9 @@ const NO_ANSWER = "Pas de réponse de Séra : l'alerte n'est pas confirmée.";
 const STAYS_HERE = 'Elle reste enregistrée ici et repart avec le réseau.';
 const KEPT_ON_PHONE = "L'alerte reste sur ce téléphone.";
 const RETRY = "Réessayer l'envoi";
+const PRECEDENTE = "Une alerte d'avant n'est pas encore chez Séra.";
+const RENVOI = 'Le téléphone la renvoie tout seul.';
+const PAS_PRISE = "Séra ne l'a pas prise. Appelez Séra si vous pouvez.";
 const OFFLINE_WIRED = "Hors ligne : rien n'est envoyé sans réseau. La garde ne change pas.";
 const PERSIST_FAILED = "Un envoi n'est pas enregistré sur le téléphone. Ne supposez pas qu'il partira.";
 
@@ -53,12 +58,15 @@ let reseau: typeof import('./doubles/expo-network');
  * Séra's two SOS doors, CERTIFIED TO THE REAL WORKER as `rendu-sos.test.tsx`
  * and `rendu-sos-inconnu.test.tsx` certify them (`worker/sos-book.ts`):
  * first-wins on `command_id`, born open; the door with no name answers 429
- * `complet` past twenty open alerts and writes nothing. `down` stands for a
- * Worker that did not answer 200 (a platform 503).
+ * `complet` past twenty open alerts and writes nothing. `refuse` is Séra
+ * answering and not taking it, with the worker's own refusal (400
+ * `malformed`); `down` is a Worker that failed (a platform 503): nobody can
+ * say whether the alert was written, so the phone never calls it refused.
  */
 interface Board {
   readonly incidents: Map<string, 'open' | 'acknowledged'>;
   down: boolean;
+  refuse: boolean;
   fullUnnamed: boolean;
   /** His code was replaced: the rider door answers its one uniform 401 and writes nothing. */
   codeMort: boolean;
@@ -70,6 +78,7 @@ function doors(board: Board): Route {
     const id = body?.['command_id'];
     if (typeof id !== 'string' || id.trim() === '') return { status: 400, json: { ok: false, reason: 'malformed' } };
     if (board.down) return { status: 503, json: { ok: false } };
+    if (board.refuse) return { status: 400, json: { ok: false, reason: 'malformed' } };
     const duplicate = board.incidents.has(id);
     if (path === '/sos/inconnu') {
       if (duplicate) return { status: 200, json: { ok: true, duplicate: true } };
@@ -84,6 +93,19 @@ function doors(board: Board): Route {
 
 const textOf = (n: ReactTestInstance): string =>
   n.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
+
+/** What a screen reader reaches: every text not under a node hidden from it
+ *  (with the SOS page open, the page alone). */
+const lisible = (s: Screen): string[] =>
+  s.tree.root
+    .findAll((n) => n.type === ('Text' as never))
+    .filter((n) => {
+      for (let p: ReactTestInstance | null = n; p !== null; p = (p.parent as ReactTestInstance | null) ?? null) {
+        if (p.props['importantForAccessibility'] === 'no-hide-descendants') return false;
+      }
+      return true;
+    })
+    .map(textOf);
 
 const holdControls = (s: Screen): ReactTestInstance[] =>
   s.tree.root.findAll((n) => typeof n.type === 'string' && typeof n.props['onPressIn'] === 'function' && textOf(n).includes(HOLD));
@@ -150,7 +172,7 @@ async function onCourse(board: Board, around?: (inner: typeof fetch) => typeof f
   return { s, w };
 }
 
-const freshBoard = (): Board => ({ incidents: new Map(), down: false, fullUnnamed: false, codeMort: false });
+const freshBoard = (): Board => ({ incidents: new Map(), down: false, refuse: false, fullUnnamed: false, codeMort: false });
 
 /** Holds the first POST to `door` until `gate.open()`: a slow answer, inside the bound. */
 function holdDoor(door: string, gate: { open?: () => void }) {
@@ -191,6 +213,42 @@ describe('R69 — opening the page sends nothing; only a full hold does', () => 
     expect(sosCalls(w)).toHaveLength(0);
     expect(s.shows('Code de ramassage'), 'the course is still his').toBe(true);
     s.unmount();
+  }, 20_000);
+});
+
+describe('R69 — with reduced motion, the words say the hold is counting', () => {
+  it('the bar stays still, so a held finger reads « Maintenez… »; lifted early it reads « Maintenir pour envoyer » again and nothing is sent; a full hold sends', async () => {
+    const board = freshBoard();
+    const { s, w } = await onCourse(board);
+    const rn = await import('./doubles/react-native');
+    await act(async () => {
+      expect(rn.__mouvementReduit(true), 'the app listens for the setting').toBeGreaterThan(0);
+    });
+    await s.press('SOS');
+    const c = holdControls(s);
+    expect(c).toHaveLength(1);
+    await act(async () => {
+      (c[0]!.props['onPressIn'] as () => void)();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(HOLDING);
+    expect(sosCalls(w), 'a part hold sent').toHaveLength(0);
+    await act(async () => {
+      (c[0]!.props['onPressOut'] as () => void)();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    expect(s.texts()).not.toContain(HOLDING);
+    expect(s.texts()).toContain(HOLD);
+    expect(sosCalls(w)).toHaveLength(0);
+
+    await hold(s);
+    expect(sosCalls(w), 'a full hold sends under reduced motion too').toHaveLength(1);
+    s.unmount();
+    rn.__mouvementReduit(false);
   }, 20_000);
 });
 
@@ -341,7 +399,7 @@ describe('R71 and R72 — in the air, then received: never a person on the way',
 describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi » sends the SAME alert', () => {
   it('Séra answers without taking it: the page names it; once Séra is back, « Réessayer l’envoi » lands the same alert, once', async () => {
     const board = freshBoard();
-    board.down = true;
+    board.refuse = true;
     const { s, w } = await onCourse(board);
     await s.press('SOS');
     await hold(s);
@@ -352,7 +410,7 @@ describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi
     expect(s.canPress(RETRY), JSON.stringify(s.texts())).toBe(true);
     expect(s.canPress('Fermer')).toBe(true);
 
-    board.down = false;
+    board.refuse = false;
     await s.press(RETRY);
     for (let i = 0; i < 6; i += 1) await s.settle();
     expect(sosCalls(w), 'the retry sent nothing').toHaveLength(2);
@@ -388,6 +446,30 @@ describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi
     s.unmount();
   }, 20_000);
 
+  it('Séra\'s server fails (503): the result is unknown, never « non enregistré »; the retry lands the same alert', async () => {
+    const board = freshBoard();
+    board.down = true;
+    const { s, w } = await onCourse(board);
+    await s.press('SOS');
+    await hold(s);
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(T_UNKNOWN);
+    expect(s.shows(T_REFUSED), 'a refusal nobody gave').toBe(false);
+    expect(s.shows(NOT_RECEIVED)).toBe(false);
+    expect(s.shows(T_WAIT), 'online, the network is there').toBe(false);
+    expect(s.shows(NO_ANSWER)).toBe(true);
+    expect(s.shows(KEPT_ON_PHONE), JSON.stringify(s.texts())).toBe(true);
+    expect(s.canPress(RETRY)).toBe(true);
+
+    board.down = false;
+    await s.press(RETRY);
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(sosCalls(w)).toHaveLength(2);
+    expect(ids(w).size, 'the retry made a second alert').toBe(1);
+    expect(board.incidents.size).toBe(1);
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(T_RECEIVED);
+    s.unmount();
+  }, 20_000);
+
   it('no answer at all: never « non enregistré » (nobody refused), it stays saved here, and the retry lands it', async () => {
     const board = freshBoard();
     let cut = true;
@@ -404,7 +486,8 @@ describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi
     const { s, w } = await onCourse(board, flaky);
     await s.press('SOS');
     await hold(s);
-    expect(s.texts(), JSON.stringify(s.texts())).toContain(T_WAIT);
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(T_UNKNOWN);
+    expect(s.shows(T_WAIT), 'online, the network is not what it waits for').toBe(false);
     expect(s.shows(NO_ANSWER)).toBe(true);
     // Online, it says the alert stays; « repart avec le réseau » is for offline.
     expect(s.shows(KEPT_ON_PHONE), JSON.stringify(s.texts())).toBe(true);
@@ -422,6 +505,8 @@ describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi
     // Offline: no retry; it leaves with the network, and it does.
     await act(async () => reseau.__couper());
     await s.settle();
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(T_WAIT);
+    expect(s.shows(T_UNKNOWN)).toBe(false);
     expect(s.shows(STAYS_HERE), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows(KEPT_ON_PHONE)).toBe(false);
     expect(s.canPress(RETRY)).toBe(false);
@@ -437,7 +522,7 @@ describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi
 
   it('an alert the disk never held: the retry sends it from memory, the same alert, and the memory-only line goes with the receipt', async () => {
     const board = freshBoard();
-    board.down = true;
+    board.refuse = true;
     const { s, w } = await onCourse(board);
     disk.__refuseWrites('sera-outbox');
     await s.press('SOS');
@@ -446,7 +531,7 @@ describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi
     expect(s.shows(MEMORY_ONLY)).toBe(true);
     expect(s.shows(PERSIST_FAILED), 'the app hid the failed save').toBe(true);
 
-    board.down = false;
+    board.refuse = false;
     await s.press(RETRY);
     for (let i = 0; i < 6; i += 1) await s.settle();
     expect(sosCalls(w)).toHaveLength(2);
@@ -486,7 +571,7 @@ describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi
 
   it('the poll already sends it again when he presses retry: the page waits for that try, and no third send goes', async () => {
     const board = freshBoard();
-    board.down = true;
+    board.refuse = true;
     const gate: { open?: () => void } = {};
     let holding = false;
     const { s, w } = await onCourse(board, (inner) => {
@@ -499,7 +584,7 @@ describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi
     expect(s.texts(), JSON.stringify(s.texts())).toContain(T_REFUSED);
     expect(sosCalls(w)).toHaveLength(1);
 
-    board.down = false;
+    board.refuse = false;
     holding = true;
     await s.poll();
     expect(gate.open, 'the poll did not send it again').toBeDefined();
@@ -518,7 +603,7 @@ describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi
 
   it('offline, no retry is offered: it would reach nobody; « Fermer » stays', async () => {
     const board = freshBoard();
-    board.down = true;
+    board.refuse = true;
     const { s, w } = await onCourse(board);
     await s.press('SOS');
     await hold(s);
@@ -528,6 +613,151 @@ describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi
     expect(s.canPress(RETRY), 'a retry offered with no network').toBe(false);
     expect(s.canPress('Fermer')).toBe(true);
     expect(sosCalls(w)).toHaveLength(1);
+    s.unmount();
+  }, 20_000);
+});
+
+describe('R70/R73 — closing the page keeps the alert, and opening SOS again shows it', () => {
+  it('signed in: an alert whose result is unknown, the page closed: the screen still says it, SOS opens fresh with a line about it and sends nothing, and the next read sends the same alert', async () => {
+    const board = freshBoard();
+    board.down = true;
+    const { s, w } = await onCourse(board);
+    await s.press('SOS');
+    await hold(s);
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(T_UNKNOWN);
+    await s.press('Fermer');
+    expect(s.shows(T_UNKNOWN), 'the page closed').toBe(false);
+    expect(s.texts(), `the closed page does not hide it: ${JSON.stringify(s.texts())}`).toContain(PRECEDENTE);
+    expect(s.texts()).toContain(RENVOI);
+    const envoyes = sosCalls(w).length;
+
+    await s.press('SOS');
+    expect(holdReady(s), `a new alert stays possible: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows(NO_SEND)).toBe(true);
+    expect(lisible(s), 'the earlier alert is said on the page itself').toContain(PRECEDENTE);
+    expect(lisible(s)).toContain(RENVOI);
+    expect(sosCalls(w), 'opening sent nothing').toHaveLength(envoyes);
+    await s.press('Fermer');
+
+    board.down = false;
+    await s.poll();
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(sosCalls(w).length, 'sent again without a tap').toBeGreaterThan(envoyes);
+    expect(ids(w).size, 'the same alert').toBe(1);
+    expect(board.incidents.size).toBe(1);
+    expect(s.texts(), JSON.stringify(s.texts())).not.toContain(PRECEDENTE);
+    await s.press('SOS');
+    expect(holdReady(s), `received, SOS opens fresh: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.texts(), 'nothing owed, no line').not.toContain(PRECEDENTE);
+    s.unmount();
+  }, 20_000);
+
+  it('signed in, Séra refused it: the closed page names the refusal and promises no send by itself', async () => {
+    const board = freshBoard();
+    board.refuse = true;
+    const { s } = await onCourse(board);
+    await s.press('SOS');
+    await hold(s);
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(T_REFUSED);
+    await s.press('Fermer');
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(PRECEDENTE);
+    expect(s.texts()).toContain(PAS_PRISE);
+    expect(s.texts(), 'no automatic send promised after a refusal (pack R73)').not.toContain(RENVOI);
+    await s.press('SOS');
+    expect(holdReady(s), JSON.stringify(s.texts())).toBe(true);
+    expect(lisible(s)).toContain(PRECEDENTE);
+    expect(lisible(s)).toContain(PAS_PRISE);
+    expect(lisible(s)).not.toContain(RENVOI);
+    s.unmount();
+  }, 20_000);
+
+  it('signed out, Séra refused it: no send by itself after the refusal, and the screen says so; a new alert stays possible', async () => {
+    const board = freshBoard();
+    board.refuse = true;
+    const w = wire([doors(board)]);
+    const s = await mountRider();
+    expect(s.shows('Me connecter'), 'he is signed out').toBe(true);
+    await s.press('SOS');
+    await hold(s);
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(T_REFUSED);
+    await s.press('Fermer');
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(PRECEDENTE);
+    expect(s.texts()).toContain(PAS_PRISE);
+    expect(s.texts()).not.toContain(RENVOI);
+    const envoyes = sosCalls(w).length;
+    board.refuse = false;
+    await s.poll(3);
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(sosCalls(w), 'pack 07: no automatic future send after a final refusal').toHaveLength(envoyes);
+    await s.press('SOS');
+    expect(holdReady(s), JSON.stringify(s.texts())).toBe(true);
+    s.unmount();
+  }, 20_000);
+
+  it('signed out, Séra’s door for alerts with no name is full: the closed page still says « Appelez Séra maintenant. », and nothing goes by itself', async () => {
+    const board = freshBoard();
+    board.fullUnnamed = true;
+    const w = wire([doors(board)]);
+    const s = await mountRider();
+    await s.press('SOS');
+    await hold(s);
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(T_REFUSED);
+    await s.press('Fermer');
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(PRECEDENTE);
+    expect(s.texts()).toContain(CALL_NOW);
+    expect(s.texts()).not.toContain(RENVOI);
+    const envoyes = sosCalls(w).length;
+    await s.poll(3);
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(sosCalls(w)).toHaveLength(envoyes);
+    s.unmount();
+  }, 20_000);
+
+  it('an alert only memory holds (the disk refused), the page closed: the screen still names it, and the next read sends it', async () => {
+    const board = freshBoard();
+    board.down = true;
+    const { s, w } = await onCourse(board);
+    disk.__refuseWrites('sera-outbox');
+    await s.press('SOS');
+    await hold(s);
+    expect(s.shows(MEMORY_ONLY), JSON.stringify(s.texts())).toBe(true);
+    await s.press('Fermer');
+    expect(s.texts(), `the alert memory holds is named: ${JSON.stringify(s.texts())}`).toContain(PRECEDENTE);
+    const envoyes = sosCalls(w).length;
+    board.down = false;
+    await s.poll();
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(sosCalls(w).length).toBeGreaterThan(envoyes);
+    expect(ids(w).size).toBe(1);
+    expect(board.incidents.size).toBe(1);
+    expect(s.texts(), JSON.stringify(s.texts())).not.toContain(PRECEDENTE);
+    s.unmount();
+  }, 20_000);
+
+  it('signed out: an alert whose result is unknown, the page closed, the network fine: the phone sends the same alert again by itself', async () => {
+    const board = freshBoard();
+    board.down = true;
+    const w = wire([doors(board)]);
+    const s = await mountRider();
+    expect(s.shows('Me connecter'), 'he is signed out').toBe(true);
+    await s.press('SOS');
+    await hold(s);
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(T_UNKNOWN);
+    await s.press('Fermer');
+    expect(s.texts(), `signed out too, the screen says it: ${JSON.stringify(s.texts())}`).toContain(PRECEDENTE);
+    expect(s.texts()).toContain(RENVOI);
+    const envoyes = sosCalls(w).length;
+
+    board.down = false;
+    await s.poll();
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(sosCalls(w).length, 'sent again without a tap').toBeGreaterThan(envoyes);
+    expect(ids(w).size, 'the same alert').toBe(1);
+    expect(board.incidents.size).toBe(1);
+    expect(s.texts(), JSON.stringify(s.texts())).not.toContain(PRECEDENTE);
+    await s.press('SOS');
+    expect(holdReady(s), JSON.stringify(s.texts())).toBe(true);
+    expect(s.texts()).not.toContain(PRECEDENTE);
     s.unmount();
   }, 20_000);
 });
@@ -649,11 +879,11 @@ describe('pack 02 — Back on the demo build\'s stand-in SOS pages', () => {
     const s = await mountRider();
     await s.press('SOS');
     await hold(s);
-    expect(s.canPress('(aperçu) réponse du dispatch'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.canPress('(aperçu) réponse de Séra'), JSON.stringify(s.texts())).toBe(true);
     expect(s.canPress('Fermer'), 'this page has a « Fermer » after all').toBe(false);
     expect((await s.back()).handled).toBe(true);
-    expect(s.canPress('(aperçu) réponse du dispatch'), 'Back closed a page with no way to close it').toBe(true);
-    await s.press('(aperçu) réponse du dispatch');
+    expect(s.canPress('(aperçu) réponse de Séra'), 'Back closed a page with no way to close it').toBe(true);
+    await s.press('(aperçu) réponse de Séra');
     expect(s.canPress('Je suis en sécurité — clore'), JSON.stringify(s.texts())).toBe(true);
     expect((await s.back()).handled).toBe(true);
     expect(s.canPress('Je suis en sécurité — clore'), 'Back closed the answered page').toBe(true);

@@ -1,10 +1,10 @@
 import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { alpha, C, GEO, L, motionOf, rad, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
 import { useReducedMotion } from './reduced-motion';
 import { IconSos } from './icons';
-import { FasoHeader, Notice, PrimaryButton, ScreenTitle, SecondaryButton, type NoticeTone } from './faso-kit';
+import { FasoHeader, HAUT_SYSTEME, Notice, PrimaryButton, ScreenTitle, SecondaryButton, useBasSysteme, type NoticeTone } from './faso-kit';
 
 /**
  * Séra R4 phase 8 · the SOS page (pack R69–R74, « Safety sheet »). A light
@@ -55,6 +55,8 @@ export interface SosPage {
 export interface SosStrings {
   brand: string; lead: string; aide: string; footer: string;
   confirm: SosPage; hold: string; holdAide: string;
+  /** Said on the hold while the finger is down, when the bar cannot move. */
+  holding: string;
   queued: SosPage; raised: SosPage; escalated: SosPage; acknowledged: SosPage; over: SosPage;
   previewAck: string; previewAckEscalated: string; safe: string; close: string; retry: string;
 }
@@ -83,6 +85,7 @@ export function SosSheet({
   invocateur?: { readonly current: React.ComponentRef<typeof Pressable> | null } | undefined;
 }) {
   const reduced = useReducedMotion();
+  const bas = useBasSysteme();
   const slide = useRef(new Animated.Value(state === 'closed' ? 1 : 0)).current;
   const opened = state !== 'closed';
   /** Pack 09: a sheet takes a screen reader inside, on its title, and gives it
@@ -125,7 +128,7 @@ export function SosSheet({
       <View style={styles.actions}>
         {state === 'confirm' && (
           <>
-            <HoldButton label={strings.hold} aide={strings.holdAide} onHoldStart={onHoldStart} onHoldEnd={onHoldEnd} reduced={reduced} />
+            <HoldButton label={strings.hold} tenant={strings.holding} aide={strings.holdAide} onHoldStart={onHoldStart} onHoldEnd={onHoldEnd} reduced={reduced} />
             <SecondaryButton label={strings.close} onPress={onCancel} />
           </>
         )}
@@ -151,7 +154,7 @@ export function SosSheet({
         {state === 'over' && <PrimaryButton label={strings.close} onPress={onClose} />}
       </View>
       </ScrollView>
-      <View style={styles.footer}>
+      <View style={[styles.footer, { paddingBottom: bas }]}>
         <Text style={styles.footerText}>{strings.footer}</Text>
       </View>
     </Animated.View>
@@ -161,19 +164,23 @@ export function SosSheet({
 /**
  * The hold. The finger down arms the app's timer and fills the bar over the
  * same `SOS_HOLD_MS`; lifted early, both stop and the bar empties. Under
- * reduced motion the bar stays empty — the hold itself is unchanged.
+ * reduced motion the bar stays empty, so the words say it is counting
+ * (« Maintenez… ») while the finger is down — the hold itself is unchanged.
  */
 function HoldButton({
-  label, aide, onHoldStart, onHoldEnd, reduced,
-}: { label: string; aide: string; onHoldStart: () => void; onHoldEnd: () => void; reduced: boolean }) {
+  label, tenant, aide, onHoldStart, onHoldEnd, reduced,
+}: { label: string; tenant: string; aide: string; onHoldStart: () => void; onHoldEnd: () => void; reduced: boolean }) {
   const fill = useRef(new Animated.Value(0)).current;
+  const [tenu, setTenu] = useState(false);
   const tenir = () => {
+    setTenu(true);
     fill.stopAnimation();
     fill.setValue(0);
     if (!reduced) Animated.timing(fill, { toValue: 1, duration: SOS_HOLD_MS, easing: Easing.linear, useNativeDriver: true }).start();
     onHoldStart();
   };
   const lacher = () => {
+    setTenu(false);
     fill.stopAnimation();
     fill.setValue(0);
     onHoldEnd();
@@ -190,7 +197,7 @@ function HoldButton({
     >
       {/* Grows from the left edge by scale, never by width: no layout moves. */}
       <Animated.View style={[styles.holdFill, { transform: [{ scaleX: fill }] }]} pointerEvents="none" />
-      <Text style={styles.holdText}>{label}</Text>
+      <Text style={styles.holdText}>{reduced && tenu ? tenant : label}</Text>
     </Pressable>
   );
 }
@@ -223,7 +230,8 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.9, transform: [{ scale: 0.97 }] },
 
   // Pack R69–R74: a whole page on the canvas, over the dock.
-  page: { ...StyleSheet.absoluteFill, backgroundColor: C.paper },
+  // Under Android's status bar, never behind it (see HAUT_SYSTEME).
+  page: { ...StyleSheet.absoluteFill, top: HAUT_SYSTEME, backgroundColor: C.paper },
   scroll: { flex: 1 },
   scrollContent: { flexGrow: 1 },
   body: { flexGrow: 1, paddingHorizontal: L.outerInsetDp, paddingTop: 20, paddingBottom: 20, gap: 14 },
@@ -237,7 +245,7 @@ const styles = StyleSheet.create({
   holdFill: { ...StyleSheet.absoluteFill, transformOrigin: 'left', backgroundColor: alpha(C.ink, 0.3) },
   holdText: { fontFamily: displayFace(800), fontSize: 15, fontWeight: '800', color: C.card },
   // Where the dock was: the one thing SOS never touches.
-  footer: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.hairline, paddingHorizontal: L.outerInsetDp, paddingTop: 14, paddingBottom: 20 },
+  footer: { backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.hairline, paddingHorizontal: L.outerInsetDp, paddingTop: 14 },
   footerText: { fontFamily: textFace(400), fontSize: 14, fontWeight: '400', color: C.sub },
   previewAck: {
     borderWidth: 1.5, borderColor: C.hairlineStrong, borderStyle: 'dashed', minHeight: L.interactiveMinDp, borderRadius: rad('button'),

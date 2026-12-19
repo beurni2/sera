@@ -6,6 +6,9 @@ import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __enLecture, __modeChargement } from './doubles/expo-audio';
 import { accepte, affectation, moi, scelle, trajet } from './doubles/reponses-sera';
 
+/** Pack R37's way on. It presents her code again, so it says so: a read it is not. */
+const RENVOYER = 'Renvoyer son code';
+
 /**
  * ═══ SÉRA R4, PHASE 5 — THE ROAD AND THE DOOR (pack R31–R43), DRIVEN ═══
  *
@@ -73,6 +76,8 @@ interface Monde {
   recorded: Map<string, { status: number; json: Record<string, unknown> }>;
   /** Her place reached Séra with no usable landmark (only the area). */
   sansRepere: boolean;
+  /** Which door visit this is (the founder fixes a 2nd passage). */
+  passage: number;
 }
 const monde = (o: Partial<Monde> = {}): Monde => ({
   paymentMode: PREPAYE,
@@ -88,6 +93,7 @@ const monde = (o: Partial<Monde> = {}): Monde => ({
   panne: new Set(),
   recorded: new Map(),
   sansRepere: false,
+  passage: 1,
   ...o,
 });
 
@@ -110,6 +116,7 @@ function logistics(m: Monde): Route {
           codeVerification: PICKUP,
           codeScelle: SEAL,
           paymentMode: m.paymentMode,
+          passage: m.passage,
           ...(m.sansRepere ? { location: { zone: 'Gounghin, Ouagadougou' } } : {}),
         }),
       });
@@ -493,7 +500,7 @@ describe('R33 « Arrivée chez la cliente », then R35 or R36 by the course\'s o
 });
 
 describe('R37 « Remise en attente » — Séra checks the door payment', () => {
-  it('neutral words, no field; « Actualiser l\'autorisation » sends her code again as a fresh act; a send with no network stays on the wait and sends nothing; a lost answer stays and goes again under the same act; once the provider confirms, the hand-over lands', async () => {
+  it('neutral words, no field; « Renvoyer son code » sends her code again as a fresh act; a send with no network stays on the wait and sends nothing; a lost answer stays and goes again under the same act; once the provider confirms, the hand-over lands', async () => {
     const m = monde({ paymentMode: PORTE });
     const { s, w, f } = await aLaPorte(m);
     await s.press("Continuer l'inspection");
@@ -505,30 +512,93 @@ describe('R37 « Remise en attente » — Séra checks the door payment', () => 
     expect(s.shows('Aucune remise confirmée')).toBe(true);
     expect(s.shows("Une capture d'écran ou un SMS ne prouve pas le paiement.")).toBe(true);
     expect(s.shows('FCFA'), 'no amount: the rider\'s read carries none').toBe(false);
+    expect(s.texts(), 'pack 05: the amount is said to be unknown, never guessed').toContain('Montant indisponible');
     expect(s.shows('Remise autorisée'), 'never an authorization Séra did not give').toBe(false);
     expect(s.tree.root.findAllByType('TextInput' as never)).toHaveLength(0);
     expect(s.canPress('Un souci ?')).toBe(true);
+    expect(s.shows("Actualiser l'autorisation"), 'no read is promised: the button hands the parcel over').toBe(false);
+    expect(s.shows('La cliente paie sur sa page de commande. Ensuite, renvoyez son code.'), ecran(s)).toBe(true);
+    expect(s.shows('Si Séra a confirmé le paiement, la remise sera enregistrée quand vous renvoyez son code.'), ecran(s)).toBe(true);
 
     await act(async () => reseau.__couper());
-    await s.press("Actualiser l'autorisation");
+    await s.press(RENVOYER);
     expect(appels(w, '/rider/delivery/drop'), 'nothing leaves a phone with no network').toHaveLength(1);
     expect(s.shows('Remise en attente'), `the wait holds: ${ecran(s)}`).toBe(true);
     expect(s.shows('Pas de réseau.')).toBe(true);
-    expect(s.canPress("Actualiser l'autorisation")).toBe(true);
+    expect(s.canPress(RENVOYER)).toBe(true);
 
     await act(async () => reseau.__retablir());
     m.paye = true;
     f.perdre.add('/rider/delivery/drop');
-    await s.press("Actualiser l'autorisation");
+    await s.press(RENVOYER);
     expect(m.livree, 'custody handed it over; the phone never heard').toBe(true);
     expect(s.shows('Remise en attente'), `the wait holds through a lost answer: ${ecran(s)}`).toBe(true);
     expect(s.shows('Séra ne répond pas.')).toBe(true);
-    await s.press("Actualiser l'autorisation");
+    await s.press(RENVOYER);
     const drops = appels(w, '/rider/delivery/drop');
     expect(drops).toHaveLength(3);
     expect(drops[1]?.body?.['dropCode'], 'her code, from memory').toBe(DROP);
     expect(drops[0]?.body?.['command_id'], 'a fresh act after the waiting refusal').not.toBe(drops[1]?.body?.['command_id']);
     expect(drops[2]?.body?.['command_id'], 'the lost answer goes again under the same act').toBe(drops[1]?.body?.['command_id']);
+    expect(s.shows('Remise confirmée'), ecran(s)).toBe(true);
+  });
+});
+
+describe('R37 on a new door visit — each visit starts fresh', () => {
+  it('her code met the payment wait on the 1st visit; the founder fixes a 2nd passage: the wait and its « Renvoyer son code » are gone, her accord is asked again, and her code goes as a new act', async () => {
+    const m = monde({ paymentMode: PORTE });
+    const { s, w } = await aLaPorte(m);
+    await s.press("Continuer l'inspection");
+    await s.press('Enregistrer son accord');
+    await s.type(DROP);
+    await s.press('Valider le code');
+    expect(s.shows('Remise en attente'), ecran(s)).toBe(true);
+
+    m.passage = 2;
+    await s.poll();
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    if (s.canPress('Voir le prochain arrêt')) await s.press('Voir le prochain arrêt');
+    expect(s.shows('Remise en attente'), `the last visit's wait does not ride into this one: ${ecran(s)}`).toBe(false);
+    expect(s.canPress(RENVOYER), 'no code from the last visit to send again').toBe(false);
+    if (s.canPress("Continuer l'inspection")) await s.press("Continuer l'inspection");
+    expect(s.canPress('Enregistrer son accord'), `her accord is asked again: ${ecran(s)}`).toBe(true);
+    await s.press('Enregistrer son accord');
+    m.paye = true;
+    await s.type(DROP);
+    await s.press('Valider le code');
+    const drops = appels(w, '/rider/delivery/drop');
+    expect(drops).toHaveLength(2);
+    expect(drops[1]?.body?.['command_id'], 'this visit\'s own act').not.toBe(drops[0]?.body?.['command_id']);
+    expect(s.shows('Remise confirmée'), ecran(s)).toBe(true);
+  });
+
+  it('her code is still on its way when the founder fixes a 2nd passage: its late answer stays with the 1st visit — never a « Renvoyer son code » with no code to send', async () => {
+    const m = monde({ paymentMode: PORTE });
+    const { s, f } = await aLaPorte(m);
+    await s.press("Continuer l'inspection");
+    await s.press('Enregistrer son accord');
+    const lacher = f.retenir('/rider/delivery/drop');
+    await s.type(DROP);
+    await s.press('Valider le code');
+
+    m.passage = 2;
+    await s.poll();
+    for (let i = 0; i < 3; i += 1) await s.settle();
+    if (s.canPress('Voir le prochain arrêt')) await s.press('Voir le prochain arrêt');
+    await act(async () => lacher());
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Remise en attente'), `the 1st visit's answer landed on the 2nd: ${ecran(s)}`).toBe(false);
+    expect(s.canPress(RENVOYER), 'a button with no code behind it').toBe(false);
+    if (s.canPress("Continuer l'inspection")) await s.press("Continuer l'inspection");
+    expect(s.canPress('Enregistrer son accord'), `this visit asks her accord: ${ecran(s)}`).toBe(true);
+    await s.press('Enregistrer son accord');
+    expect(s.shows('Remise en attente'), `the 1st visit's wait, under this visit's accord: ${ecran(s)}`).toBe(false);
+    expect(s.canPress(RENVOYER)).toBe(false);
+    expect(s.tree.root.findAllByType('TextInput' as never), 'her code is asked again').toHaveLength(1);
+    m.paye = true;
+    await s.type(DROP);
+    expect(s.canPress('Valider le code'), `this visit's send is free, not held by the last one: ${ecran(s)}`).toBe(true);
+    await s.press('Valider le code');
     expect(s.shows('Remise confirmée'), ecran(s)).toBe(true);
   });
 });
@@ -544,11 +614,11 @@ describe('R37 then R41 — a mistyped code on a door not paid yet', () => {
     expect(s.shows('Remise en attente'), ecran(s)).toBe(true);
     expect(s.tree.root.findAllByType('TextInput' as never)).toHaveLength(0);
     m.paye = true;
-    await s.press("Actualiser l'autorisation");
+    await s.press(RENVOYER);
     expect(s.shows('Code refusé'), ecran(s)).toBe(true);
     expect(s.shows("Ce n'est pas le bon code.")).toBe(true);
     expect(s.tree.root.findAllByType('TextInput' as never), 'the field is back').toHaveLength(1);
-    expect(s.canPress("Actualiser l'autorisation"), 'the wait has ended').toBe(false);
+    expect(s.canPress(RENVOYER), 'the wait has ended').toBe(false);
     await s.type(DROP);
     await s.press('Valider le code');
     expect(m.livree).toBe(true);

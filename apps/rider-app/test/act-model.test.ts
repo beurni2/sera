@@ -28,7 +28,7 @@ describe('a refused package is a custody fact, not a failure', () => {
     const answer = recorded({ ok: true, kind: 'refused' });
     const out = verifyOutcome(answer);
     expect(out.tone).toBe('refused');
-    expect(t(out.title)).toBe('Colis refusé. Le vendeur garde le colis.');
+    expect(t(out.title)).toBe('Colis refusé. Le fournisseur garde le colis.');
     // SE-I05: the seal may not follow a verification the ledger refused.
     expect(maySeal({ kind: 'answered', answer })).toBe(false);
     expect(holdsPackage({ kind: 'answered', answer })).toBe(false);
@@ -38,7 +38,7 @@ describe('a refused package is a custody fact, not a failure', () => {
     // French Voice + the trust test: the refusal path is as dignified as the
     // purchase path. It states where the package IS, not what went wrong.
     const words = t(verifyOutcome(recorded({ ok: true, kind: 'refused' })).title);
-    expect(words).toContain('vendeur garde');
+    expect(words).toContain('fournisseur garde');
     for (const blame of ['erreur', 'échec', 'invalide', 'impossible']) {
       expect(`${blame} in refusal: ${words.toLowerCase().includes(blame)}`).toBe(`${blame} in refusal: false`);
     }
@@ -122,7 +122,6 @@ describe('every outcome has real words behind it', () => {
   it('the screen strings for both acts exist', () => {
     for (const key of [
       'verify.action_send', 'verify.par_sera',
-      'seal.id_title', 'seal.id_hint', 'seal.id_placeholder', 'seal.action_send',
       'acts.sending',
     ]) {
       expect(t(key).length).toBeGreaterThan(0);
@@ -141,8 +140,10 @@ describe('every outcome has real words behind it', () => {
     expect(t('verify.par_sera')).toContain('Rien à taper');
   });
 
-  it('the seal hint says to read it off the seal being applied', () => {
-    expect(t('seal.id_hint')).toContain('scellé');
+  it('the seal is automatic (his ruling): the strings of a typed seal number are gone', () => {
+    for (const gone of ['seal.id_title', 'seal.id_hint', 'seal.id_placeholder', 'seal.action_send']) {
+      expect(() => t(gone)).toThrow(/missing catalog string/);
+    }
   });
 });
 

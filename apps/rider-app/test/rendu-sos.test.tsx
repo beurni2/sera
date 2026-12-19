@@ -21,7 +21,7 @@ const ORDER = 'ord-rendu-sos';
 const HOLD = 'Maintenir pour envoyer';
 const RECEIVED = "Séra a reçu l'alerte.";
 const HUMAN = "Cela ne veut pas dire qu'une personne l'a vue.";
-/** Pack R73: Séra answered and did not take it (the boards here answer 503). */
+/** Pack R73: Séra answered and did not take it (the boards here answer the worker's own 400). */
 const NOT_YET = 'SOS non enregistré';
 const SENDING = 'Envoi en cours. Pas encore de réponse de Séra.';
 const NOTICE = "Un envoi n'est pas enregistré sur le téléphone.";
@@ -37,7 +37,8 @@ let disk: typeof import('./doubles/expo-file-system');
  * `POST /rider/sos` answers `{ ok, duplicate, incident, event }`, first-wins on
  * `command_id` (`worker/sos-book.ts` `raise`), and an incident is born
  * `state: 'open'` — only a human at the ops door acknowledges it. `refuse`
- * stands for a Worker that did not answer 200 for this alert.
+ * is the worker's own refusal of this alert (`malformed`, 400). A failing
+ * server (5xx) is not a refusal: its result is unknown (`rendu-sos-r4`).
  */
 interface Board {
   readonly incidents: Map<string, { state: 'open' | 'acknowledged' }>;
@@ -48,9 +49,7 @@ function sosBoard(board: Board): Route {
     if (path !== '/rider/sos') return null;
     const id = body?.['command_id'];
     if (typeof id !== 'string' || id === '') return { status: 400, json: { ok: false, reason: 'malformed' } };
-    // The door's own failure is a 500 it was never recorded giving; what reaches
-    // the phone here is a 5xx with no reason of the door's, the platform's.
-    if (board.refuse(id)) return { status: 503, json: { ok: false } };
+    if (board.refuse(id)) return { status: 400, json: { ok: false, reason: 'malformed' } };
     const duplicate = board.incidents.has(id);
     if (!duplicate) board.incidents.set(id, { state: 'open' });
     return alerte({ commandId: id, duplicate });
@@ -232,14 +231,16 @@ describe('⚠ the escalated sheet has its way out too', () => {
     const page = (k: string) => ({ title: label(k), notice: [label(`${k}.notice`)] });
     const strings = {
       brand: label('brand'), lead: label('lead'), aide: label('aide'), footer: label('footer'),
-      confirm: page('confirm'), hold: label('hold'), holdAide: label('holdAide'), queued: page('queued'), raised: page('raised'),
+      confirm: page('confirm'), hold: label('hold'), holdAide: label('holdAide'), holding: label('holding'), queued: page('queued'), raised: page('raised'),
       escalated: page('escalated'), acknowledged: page('acknowledged'), over: page('over'),
       previewAck: label('previewAck'), previewAckEscalated: label('previewAckEscalated'), safe: label('safe'),
       close: t('sos.close'), retry: label('retry'),
     };
     let cancelled = 0;
+    // The app mounts the sheet under its screen-edge provider; so does this.
+    const { SafeAreaProvider } = await import('react-native-safe-area-context');
     const sheet = (sandbox: boolean) =>
-      React.createElement(SosSheet, {
+      React.createElement(SafeAreaProvider, null, React.createElement(SosSheet, {
         state: 'escalated',
         strings,
         onHoldStart: () => undefined,
@@ -250,7 +251,7 @@ describe('⚠ the escalated sheet has its way out too', () => {
         ...(sandbox ? { onSandboxAck: () => undefined } : {}),
         onSafe: () => undefined,
         onClose: () => undefined,
-      });
+      }));
     const closers = (tree: ReactTestRenderer) =>
       tree.root.findAll(
         (n) => typeof n.type === 'string' && typeof n.props['onPress'] === 'function' && textOf(n) === t('sos.close'),

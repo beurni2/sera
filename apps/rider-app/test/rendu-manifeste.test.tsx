@@ -125,7 +125,7 @@ describe('MANIFESTE-1 — the one current stop on the course screen', () => {
     expect(s.shows('Garde confirmée : vous'), JSON.stringify(s.texts())).toBe(true);
     expect(s.canPress('Confirmer le départ'), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows('Étape en cours :'), 'no second stage line under the strip').toBe(false);
-    expect(s.shows('ramassage chez le vendeur')).toBe(false);
+    expect(s.shows('ramassage chez le fournisseur')).toBe(false);
 
     state.etape = 'retour';
     await s.poll();
@@ -170,7 +170,9 @@ describe('MANIFESTE-1 — the one current stop on the course screen', () => {
     expect(s.shows('Passer hors ligne ?'), `the end is asked once: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Passer hors ligne');
     await s.settle();
+    // His course is on screen: finishing it is the way, never « appelez Séra » instead.
     expect(s.shows("Vous portez encore un colis. Finissez la course d'abord."), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Gardez le colis et appelez Séra.')).toBe(false);
     expect(s.canPress('Confirmer le départ'), 'the course must still be on screen').toBe(true);
     expect(s.canPress('Passer hors ligne'), 'the act stays reachable').toBe(true);
   });

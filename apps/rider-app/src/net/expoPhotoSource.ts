@@ -73,8 +73,9 @@ function imageManipulator(): ManipulatorModule {
  * to exist as a string in memory on a 1 GB phone. Only the RESIZED derivative
  * is encoded, and that is what becomes bytes.
  *
- * ⚠ CANCELLED AND REFUSED-PERMISSION BOTH RETURN null, which the port reads as
- * « cancelled » — the rider's own decision, reported at nobody.
+ * A CANCELLED SHOT RETURNS null, which the port reads as « cancelled » — the
+ * rider's own decision, reported at nobody. A REFUSED PERMISSION returns
+ * `'refusee'`: the camera never opens, and the screen says where to allow it.
  */
 /** A file the native module already lost (the system cleared its cache) is
  *  gone already, and the native delete throws on it: it never costs the rider
@@ -88,9 +89,9 @@ function effacer(uri: string): void {
 }
 
 export const expoPhotoSource: PhotoSource = {
-  async capture(): Promise<Uint8Array | null> {
+  async capture(): Promise<Uint8Array | null | 'refusee'> {
     const permission = await imagePicker().requestCameraPermissionsAsync();
-    if (!permission.granted) return null;
+    if (!permission.granted) return 'refusee';
 
     const result = await imagePicker().launchCameraAsync({
       mediaTypes: ['images'],

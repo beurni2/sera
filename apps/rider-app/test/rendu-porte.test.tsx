@@ -4,6 +4,9 @@ import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
 import { accepte, affectation, moi, scelle, trajet } from './doubles/reponses-sera';
 
+/** Pack R37's way on. It presents her code again, so it says so: a read it is not. */
+const RENVOYER = 'Renvoyer son code';
+
 /**
  * ═══ RENDU-PORTE — the §6.3 door stage on the WIRED road, DRIVEN ═══
  *
@@ -274,18 +277,18 @@ describe('⚠ PORTE-CUSTODY — the door course walks: accord → wait for the p
     expect(s.shows('Remise autorisée'), 'never a positive authorization Séra did not give').toBe(false);
     // The tree survived, and the way on is one control, still usable — her
     // code is not typed again, it went from memory.
-    expect(s.canPress("Actualiser l'autorisation"), 'the wait must keep a way on').toBe(true);
+    expect(s.canPress(RENVOYER), 'the wait must keep a way on').toBe(true);
     expect(s.tree.root.findAllByType('TextInput' as never), 'no field on the wait').toHaveLength(0);
     expect(s.canPress('Un souci ?'), 'her trouble stays reachable').toBe(true);
     expect(s.shows('Livré. Merci.'), 'nothing may deliver while the provider is silent').toBe(false);
 
     // Still unpaid: the same wait, a second fresh act.
-    await s.press("Actualiser l'autorisation");
+    await s.press(RENVOYER);
     expect(s.shows("Séra n'a pas encore autorisé la remise."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
 
     // The provider confirms the door leg (never the rider — SE-I11)…
     world.paid = true;
-    await s.press("Actualiser l'autorisation");
+    await s.press(RENVOYER);
 
     // …and the same control now finishes the course.
     expect(s.shows('Livré. Merci.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
