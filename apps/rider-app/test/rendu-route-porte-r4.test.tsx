@@ -71,6 +71,8 @@ interface Monde {
   /** The next act on these paths meets the door's 503. */
   panne: Set<string>;
   recorded: Map<string, { status: number; json: Record<string, unknown> }>;
+  /** Her place reached Séra with no usable landmark (only the area). */
+  sansRepere: boolean;
 }
 const monde = (o: Partial<Monde> = {}): Monde => ({
   paymentMode: PREPAYE,
@@ -85,6 +87,7 @@ const monde = (o: Partial<Monde> = {}): Monde => ({
   refus: new Map(),
   panne: new Set(),
   recorded: new Map(),
+  sansRepere: false,
   ...o,
 });
 
@@ -107,6 +110,7 @@ function logistics(m: Monde): Route {
           codeVerification: PICKUP,
           codeScelle: SEAL,
           paymentMode: m.paymentMode,
+          ...(m.sansRepere ? { location: { zone: 'Gounghin, Ouagadougou' } } : {}),
         }),
       });
     }
@@ -271,7 +275,7 @@ describe('R31 « En route vers la cliente » — the road after a departure Sér
     expect(m.parti).toBe(true);
     expect(s.shows('En route vers la cliente'), ecran(s)).toBe(true);
     expect(etape(s)).toBe('Étape en cours : En route');
-    expect(s.shows('Garde : vous')).toBe(true);
+    expect(s.shows('Garde confirmée : vous')).toBe(true);
     expect(s.shows('Séra a noté votre départ.')).toBe(true);
     expect(s.shows("Lisez le repère et le GPS à l'arrêt, pas en roulant.")).toBe(true);
     expect(s.shows('La pharmacie du marché'), 'the place stays on the road').toBe(true);
@@ -279,6 +283,18 @@ describe('R31 « En route vers la cliente » — the road after a departure Sér
     expect(s.shows('Étape en cours :'), 'no second stage line under the strip').toBe(false);
     expect(s.canPress('Je suis arrivé'), 'the arrival is the next act').toBe(true);
     expect(s.canPress('Confirmer le départ'), 'the departure is behind him').toBe(false);
+  });
+
+  it('pack R4-08: her landmark never came: the road says it has not arrived (no « soon »), draws no route to a point it does not have, and the arrival stays the act', async () => {
+    const m = monde({ sansRepere: true });
+    const { s, w } = await pretAPartir(m);
+    await s.press('Confirmer le départ');
+    expect(appels(w, '/rider/transit/depart')).toHaveLength(1);
+    expect(s.shows('En route vers la cliente'), ecran(s)).toBe(true);
+    expect(s.shows("Le repère n'est pas encore arrivé."), ecran(s)).toBe(true);
+    expect(s.shows('bientôt'), 'no arrival the source did not promise').toBe(false);
+    expect(s.shows('Itinéraire'), 'no landmark card, so no route row either').toBe(false);
+    expect(s.canPress('Je suis arrivé'), 'the arrival is still the next act').toBe(true);
   });
 });
 
@@ -454,6 +470,8 @@ describe('R33 « Arrivée chez la cliente », then R35 or R36 by the course\'s o
     await s.press('Enregistrer son accord');
     expect(appels(w, '/rider/door/inspection'), 'her accord was CALLED').toHaveLength(1);
     expect(s.shows('Code de remise'), ecran(s)).toBe(true);
+    // Pack 09: her accord is said as recorded, and the payment as still open.
+    expect(s.shows('Accord enregistré. Le paiement reste à confirmer.'), ecran(s)).toBe(true);
   });
 
   it('the door pages are this screen\'s own: a relaunched phone turns R33 again, and nothing was sent for it', async () => {
@@ -549,6 +567,7 @@ describe('R39 « Code de la cliente », R41 « Code refusé », R42 « Code bloq
     expect(s.shows('Code de remise')).toBe(true);
     expect(s.shows('Demandez seulement le code de remise à la cliente.')).toBe(true);
     expect(s.shows('Le colis est remis seulement quand Séra confirme.')).toBe(true);
+    expect(s.shows('Le paiement reste à confirmer'), 'a prepaid door owes nothing').toBe(false);
     expect(s.canPress('Valider le code'), 'no send without a code').toBe(false);
     expect(s.canPress('Un souci ?')).toBe(true);
 
@@ -598,7 +617,7 @@ describe('R43 « Remise confirmée » — only Séra\'s recorded hand-over', () 
     expect(etape(s)).toBe('Étape en cours : Terminée');
     expect(s.shows('La pharmacie du marché'), 'the place has done its work').toBe(false);
     expect(__enLecture(), 'the note stopped with the hand-over').toBe(0);
-    expect(s.shows('Garde : vous'), 'the parcel is hers now').toBe(false);
+    expect(s.shows('Garde confirmée : vous'), 'the parcel is hers now').toBe(false);
     const { Celebration } = await import('../src/ui/faso-kit');
     expect(s.tree.root.findAllByType(Celebration), 'no full-screen scrim').toHaveLength(0);
     expect(s.canPress('Revenir en service'), ecran(s)).toBe(true);
@@ -607,7 +626,7 @@ describe('R43 « Remise confirmée » — only Séra\'s recorded hand-over', () 
     expect(appels(w, '/rider/moi').length, 'the way out reads the session first').toBeGreaterThan(lectures);
     expect(s.shows('Remise confirmée'), 'the panel was left').toBe(false);
     expect(s.tree.root.findAllByType('TextInput' as never), 'never her code field again').toHaveLength(0);
-    expect(s.shows('Garde : vous'), 'never the parcel his again').toBe(false);
+    expect(s.shows('Garde confirmée : vous'), 'never the parcel his again').toBe(false);
     expect(s.shows('En ligne'), `back on duty: ${ecran(s)}`).toBe(true);
   });
 });

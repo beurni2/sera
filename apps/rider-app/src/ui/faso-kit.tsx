@@ -62,16 +62,19 @@ export function AccountButton({ label, a11yLabel, onPress }: { label: string; a1
  * out, or a live build with no second destination yet) the left region is
  * empty and SOS keeps its place. Switching a tab never submits anything. */
 export function CourierDock({
-  items, caption, sos,
+  items, caption, sos, masque,
 }: {
   items?: readonly TabItem[] | undefined;
   /** What the left region says while there are no tabs (pack R01–R08: « Accès
    *  coursier » before the rider may reach any destination). Never pressable. */
   caption?: string | undefined;
   sos: React.ReactNode;
+  /** A page laid over everything (the SOS page): a screen reader must not
+   *  wander back into the dock under it. */
+  masque?: boolean | undefined;
 }) {
   return (
-    <View style={styles.dock}>
+    <View style={styles.dock} importantForAccessibility={masque === true ? 'no-hide-descendants' : 'auto'}>
       {(items ?? []).length === 0 && caption !== undefined ? (
         <Text style={styles.dockCaption} numberOfLines={2}>{caption}</Text>
       ) : (
@@ -247,7 +250,7 @@ export function LandmarkCard({
    *  phone's GPS on it. LAST in the card, on SE0.3's own line: the words
    *  lead, the pin supports. The aide under the row says plainly what the
    *  tap does and what stays the guide. Absent pin, absent row. */
-  itineraire?: { label: string; aide: string; onPress: () => void } | undefined;
+  itineraire?: { label: string; nom: string; aide: string; onPress: () => void } | undefined;
 }) {
   return (
     <View style={styles.landmark}>
@@ -274,6 +277,7 @@ export function LandmarkCard({
               style={({ pressed }) => [styles.voiceRow, pressed && styles.pressed]}
               onPress={itineraire.onPress}
               accessibilityRole="button"
+              accessibilityLabel={itineraire.nom}
             >
               <View style={styles.voiceGlyph}>
                 <IconMoto size={ty('row').fontSize} color={C.onAccent} />
@@ -489,8 +493,9 @@ export function ListRow({
 /** The screen poster title (planche: « Mes courses » — Bricolage 800, 24px,
  * -.02em). The AppHeader carries the app identity; the body leads with the screen
  * name, as the planche does (two-title structure). */
-export function ScreenTitle({ children }: { children: React.ReactNode }) {
-  return <Text style={styles.screenTitle}>{children}</Text>;
+export function ScreenTitle({ children, ref }: { children: React.ReactNode; ref?: React.Ref<React.ComponentRef<typeof Text>> | undefined }) {
+  // Pack 09: a screen reader reads the page's title first and can jump to it.
+  return <Text ref={ref} style={styles.screenTitle} accessibilityRole="header">{children}</Text>;
 }
 
 /**

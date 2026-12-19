@@ -76,7 +76,12 @@ export const KeyboardAvoidingView = host('KeyboardAvoidingView');
  */
 type KeyboardEventName = string;
 const keyboardListeners = new Map<KeyboardEventName, Set<() => void>>();
+/** Every `Keyboard.dismiss()` the app asked for — a count, not a keyboard. */
+const keyboardDismissals: number[] = [];
 export const Keyboard = {
+  dismiss: (): void => {
+    keyboardDismissals.push(keyboardDismissals.length + 1);
+  },
   addListener: (event: KeyboardEventName, cb: () => void): { remove: () => void } => {
     const set = keyboardListeners.get(event) ?? new Set<() => void>();
     set.add(cb);
@@ -99,10 +104,48 @@ export const Keyboard = {
  * would be green over a keyboard that was never raised (§9.7 exactly). Import
  * this module dynamically AFTER the mount, and assert the count.
  */
+/** TEST HOOK — how many times the app asked the keyboard down. Import it
+ *  AFTER the mount, for the reason `__emitKeyboard` gives. */
+export const __keyboardDismissals = (): number => keyboardDismissals.length;
 export const __emitKeyboard = (event: KeyboardEventName): number => {
   const subscribed = [...(keyboardListeners.get(event) ?? [])];
   for (const cb of subscribed) cb();
   return subscribed.length;
+};
+
+/**
+ * Android's hardware Back, the EVENT boundary and the real library's order:
+ * listeners are asked newest first, the first to answer `true` stops the walk,
+ * and when none does the OS takes it (the app leaves the screen). There is no
+ * screen to leave here, so `__pressBack` only says what the app answered.
+ */
+type BackListener = () => boolean | null | undefined;
+const backListeners: BackListener[] = [];
+export const BackHandler = {
+  addEventListener: (event: 'hardwareBackPress', cb: BackListener): { remove: () => void } => {
+    if (event !== 'hardwareBackPress') throw new Error(`BackHandler double: unknown event « ${event} »`);
+    backListeners.push(cb);
+    return {
+      remove: () => {
+        const i = backListeners.lastIndexOf(cb);
+        if (i >= 0) backListeners.splice(i, 1);
+      },
+    };
+  },
+  exitApp: (): void => {},
+};
+/**
+ * TEST HOOK — press Back. RETURNS how many listeners it reached and whether
+ * the app kept it (`false` = the OS would leave the app). Import it AFTER the
+ * mount, for the reason `__emitKeyboard` gives, and assert `reached`.
+ */
+export const __pressBack = (): { reached: number; handled: boolean } => {
+  let reached = 0;
+  for (const cb of [...backListeners].reverse()) {
+    reached += 1;
+    if (cb() === true) return { reached, handled: true };
+  }
+  return { reached, handled: false };
 };
 
 /**
@@ -212,11 +255,21 @@ export const Linking = {
 };
 
 /** The real one asks the OS. Here it answers « motion is fine » and never
- *  changes — the reduced-motion BRANCHES are covered by their own unit tests. */
+ *  changes — the reduced-motion BRANCHES are covered by their own unit tests.
+ *  `sendAccessibilityEvent` only RECORDS which element the app asked a screen
+ *  reader to move to (the host-ref token `mountRider` hands out): whether
+ *  TalkBack really goes there, and what it says, is his phone's answer. */
+const evenementsAccessibilite: Array<{ cible: unknown; type: string }> = [];
 export const AccessibilityInfo = {
   isReduceMotionEnabled: async (): Promise<boolean> => false,
   addEventListener: (): { remove: () => void } => ({ remove: () => {} }),
+  sendAccessibilityEvent: (cible: unknown, type: string): void => {
+    evenementsAccessibilite.push({ cible, type });
+  },
 };
+/** TEST HOOK — the accessibility events asked so far, oldest first. Import it
+ *  AFTER the mount, for the reason `__emitKeyboard` gives. */
+export const __evenementsAccessibilite = (): ReadonlyArray<{ cible: unknown; type: string }> => evenementsAccessibilite;
 
 export const Platform = { OS: 'android' as const, select: <T,>(o: { android?: T; default?: T }): T | undefined => o.android ?? o.default };
 export const Dimensions = { get: () => ({ width: 360, height: 640, scale: 2, fontScale: 1 }) };

@@ -464,6 +464,19 @@ describe('R16 — « Aller au ramassage »: the pickup first, then the delivery 
     expect(s.shows('La pharmacie du marché'), ecran(s)).toBe(true);
     expect(s.shows('Après le carrefour'), ecran(s)).toBe(true);
     expect(s.canPress('Itinéraire — ouvrir le GPS'), ecran(s)).toBe(true);
+    // Pack 09's unique spoken names: the route and the voice note.
+    const nommes = (nom: string) =>
+      s.tree.root.findAll((n) => typeof n.type === 'string' && typeof n.props['onPress'] === 'function' && n.props['accessibilityLabel'] === nom);
+    expect(nommes("Ouvrir l'itinéraire"), 'the route control has no spoken name').toHaveLength(1);
+    // The voice row's own words are its name (no label over them, pack 09).
+    const voix = s.tree.root.findAll(
+      (n) =>
+        typeof n.type === 'string' &&
+        typeof n.props['onPress'] === 'function' &&
+        n.props['accessibilityLabel'] === undefined &&
+        n.findAll((t) => (t.type as unknown) === 'Text' && t.props['children'] === 'Écouter le repère').length > 0,
+    );
+    expect(voix, 'the voice note is not named by its own words').toHaveLength(1);
     expect(s.shows('Le GPS mène au point exact de la cliente.'), 'the GPS is said to lead to her, not to the stall').toBe(true);
     expect(s.canPress('Écouter le repère'), ecran(s)).toBe(true);
     expect(s.shows("Regardez les indications à l'arrêt, jamais en roulant."), ecran(s)).toBe(true);

@@ -532,6 +532,163 @@ describe('R73 — « SOS non enregistré » by name, and « Réessayer l’envoi
   }, 20_000);
 });
 
+describe('pack 02 — Android Back on the SOS page closes it, and never sends or takes back an alert', () => {
+  it('opened then Back: the page closes, nothing is sent, the course is his; a hold cut by Back sends nothing', async () => {
+    const board = freshBoard();
+    const { s, w } = await onCourse(board);
+    await s.press('SOS');
+    expect(s.shows(NO_SEND)).toBe(true);
+    let back = await s.back();
+    expect(back.reached, 'nobody listens for Back').toBeGreaterThan(0);
+    expect(back.handled, 'Back left the app from the SOS page').toBe(true);
+    expect(s.shows(NO_SEND), 'Back did not close the page').toBe(false);
+    expect(s.shows('Code de ramassage'), 'the course is gone').toBe(true);
+    expect(sosCalls(w)).toHaveLength(0);
+
+    // Finger down, Back before the threshold: the hold is cut, nothing fires.
+    await s.press('SOS');
+    const c = holdControls(s);
+    expect(c).toHaveLength(1);
+    await act(async () => {
+      (c[0]!.props['onPressIn'] as () => void)();
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(300);
+    });
+    back = await s.back();
+    expect(back.handled).toBe(true);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2_000);
+    });
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(sosCalls(w), 'a hold cut by Back still sent an alert').toHaveLength(0);
+    expect(board.incidents.size).toBe(0);
+
+    // Nothing on top any more: Back is the phone's own.
+    back = await s.back();
+    expect(back.handled, 'Back was kept with nothing to close').toBe(false);
+    s.unmount();
+  }, 20_000);
+
+  it('Back after the alert left: the page closes, the alert stays open at Séra, nothing is sent again', async () => {
+    const board = freshBoard();
+    const { s, w } = await onCourse(board);
+    await s.press('SOS');
+    await hold(s);
+    expect(s.texts(), JSON.stringify(s.texts())).toContain(T_RECEIVED);
+    const back = await s.back();
+    expect(back.handled).toBe(true);
+    expect(s.shows(RECEIVED), 'Back did not close the page').toBe(false);
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(sosCalls(w)).toHaveLength(1);
+    expect([...board.incidents.values()], 'Back closed the alert').toEqual(['open']);
+    s.unmount();
+  }, 20_000);
+});
+
+describe('pack 09 — a screen reader on the SOS page', () => {
+  it('the dock names « Ouvrir SOS »; open, the page is all a screen reader reaches, its title is a heading and the hold says how to hold', async () => {
+    const board = freshBoard();
+    const { s } = await onCourse(board);
+    const named = (name: string) =>
+      s.tree.root.findAll((n) => typeof n.type === 'string' && n.props['accessibilityLabel'] === name && typeof n.props['onPress'] === 'function');
+    expect(named('Ouvrir SOS'), 'the SOS control has no name of its own').toHaveLength(1);
+    const hidden = () =>
+      s.tree.root.findAll((n) => typeof n.type === 'string' && n.props['importantForAccessibility'] === 'no-hide-descendants');
+    expect(hidden(), 'something is hidden from a screen reader with no page open').toHaveLength(0);
+
+    await s.press('SOS');
+    const behind = hidden();
+    // The page under it and the dock (its « Ouvrir SOS » too) are out of reach.
+    expect(behind.length, 'the course and the dock are still reachable under the page').toBe(2);
+    for (const n of behind) expect(textOf(n).includes(NO_SEND), 'the page itself was hidden').toBe(false);
+    expect(behind.some((n) => n.findAll((m) => m.props['accessibilityLabel'] === 'Ouvrir SOS').length > 0)).toBe(true);
+    const headings = s.tree.root.findAll((n) => typeof n.type === 'string' && n.props['accessibilityRole'] === 'header');
+    expect(headings.map(textOf), 'the page title is not a heading').toContain('SOS');
+    const c = holdControls(s);
+    expect(c[0]!.props['accessibilityHint']).toBe('Touchez deux fois et gardez le doigt posé.');
+
+    await s.press('Fermer');
+    expect(hidden(), 'the course stayed hidden after the page closed').toHaveLength(0);
+    s.unmount();
+  }, 20_000);
+
+  it('a screen reader is taken to the page\'s title once, and given back to « Ouvrir SOS » when Fermer or Back closes it; the keyboard goes down', async () => {
+    const board = freshBoard();
+    const { s } = await onCourse(board);
+    const rn = await import('./doubles/react-native');
+    type Cible = { hote: unknown; props: Record<string, unknown> };
+    const focus = () => rn.__evenementsAccessibilite().filter((e) => e.type === 'focus').map((e) => e.cible as Cible);
+    expect(focus(), 'focus was moved with no page open').toHaveLength(0);
+    const claviers = rn.__keyboardDismissals();
+
+    await s.press('SOS');
+    expect(rn.__keyboardDismissals(), 'the keyboard stayed over the page').toBe(claviers + 1);
+    expect(focus()).toHaveLength(1);
+    expect(focus()[0]!.hote).toBe('Text');
+    expect(focus()[0]!.props['accessibilityRole'], 'not taken to the title').toBe('header');
+    expect(focus()[0]!.props['children']).toBe('SOS');
+    await s.settle();
+    expect(focus(), 'a re-render moved the reader again').toHaveLength(1);
+
+    await s.press('Fermer');
+    expect(focus()).toHaveLength(2);
+    expect(focus()[1]!.props['accessibilityLabel'], 'not given back to the control that opened it').toBe('Ouvrir SOS');
+
+    await s.press('SOS');
+    expect((await s.back()).handled).toBe(true);
+    expect(focus()).toHaveLength(4);
+    expect(focus()[3]!.props['accessibilityLabel']).toBe('Ouvrir SOS');
+    s.unmount();
+  }, 20_000);
+});
+
+describe('pack 02 — Back on the demo build\'s stand-in SOS pages', () => {
+  it('a page with no « Fermer » keeps Back and closes nothing; the closed alert\'s page closes like its « Fermer »', async () => {
+    for (const k of ['EXPO_PUBLIC_SERA_LOGISTICS_BASE', 'EXPO_PUBLIC_SERA_CUSTODY_BASE', 'EXPO_PUBLIC_SERA_MEDIA_BASE']) delete process.env[k];
+    const s = await mountRider();
+    await s.press('SOS');
+    await hold(s);
+    expect(s.canPress('(aperçu) réponse du dispatch'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.canPress('Fermer'), 'this page has a « Fermer » after all').toBe(false);
+    expect((await s.back()).handled).toBe(true);
+    expect(s.canPress('(aperçu) réponse du dispatch'), 'Back closed a page with no way to close it').toBe(true);
+    await s.press('(aperçu) réponse du dispatch');
+    expect(s.canPress('Je suis en sécurité — clore'), JSON.stringify(s.texts())).toBe(true);
+    expect((await s.back()).handled).toBe(true);
+    expect(s.canPress('Je suis en sécurité — clore'), 'Back closed the answered page').toBe(true);
+    await s.press('Je suis en sécurité — clore');
+    expect(s.shows('Clos.'), JSON.stringify(s.texts())).toBe(true);
+    expect((await s.back()).handled).toBe(true);
+    expect(s.shows('Clos.'), 'Back did not close the closed alert\'s page').toBe(false);
+    expect(s.canPress('SOS')).toBe(true);
+    s.unmount();
+  }, 20_000);
+});
+
+describe('the Back double states its bound', () => {
+  it('newest listener first, the first « true » keeps it, none means the phone leaves; a removed listener is not asked', async () => {
+    const { BackHandler, __pressBack } = await import('./doubles/react-native');
+    const asked: string[] = [];
+    const a = BackHandler.addEventListener('hardwareBackPress', () => {
+      asked.push('a');
+      return true;
+    });
+    const b = BackHandler.addEventListener('hardwareBackPress', () => {
+      asked.push('b');
+      return false;
+    });
+    expect(__pressBack()).toEqual({ reached: 2, handled: true });
+    expect(asked).toEqual(['b', 'a']);
+    a.remove();
+    asked.length = 0;
+    expect(__pressBack()).toEqual({ reached: 1, handled: false });
+    expect(asked).toEqual(['b']);
+    b.remove();
+    expect(__pressBack()).toEqual({ reached: 0, handled: false });
+  });
+});
+
 describe('X03 — the demo world keeps its own offline line', () => {
   it('the demo banner is unchanged; only a live build says nothing waits', async () => {
     for (const k of ['EXPO_PUBLIC_SERA_LOGISTICS_BASE', 'EXPO_PUBLIC_SERA_CUSTODY_BASE', 'EXPO_PUBLIC_SERA_MEDIA_BASE']) delete process.env[k];

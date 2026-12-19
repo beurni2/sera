@@ -232,7 +232,7 @@ describe('⚠ the escalated sheet has its way out too', () => {
     const page = (k: string) => ({ title: label(k), notice: [label(`${k}.notice`)] });
     const strings = {
       brand: label('brand'), lead: label('lead'), aide: label('aide'), footer: label('footer'),
-      confirm: page('confirm'), hold: label('hold'), queued: page('queued'), raised: page('raised'),
+      confirm: page('confirm'), hold: label('hold'), holdAide: label('holdAide'), queued: page('queued'), raised: page('raised'),
       escalated: page('escalated'), acknowledged: page('acknowledged'), over: page('over'),
       previewAck: label('previewAck'), previewAckEscalated: label('previewAckEscalated'), safe: label('safe'),
       close: t('sos.close'), retry: label('retry'),

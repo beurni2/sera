@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
+  BackHandler,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -690,6 +691,11 @@ export default function App() {
   const [raisonOuverte, setRaisonOuverte] = useState(false);
   const [reessaiEnCours, setReessaiEnCours] = useState(false);
   const [refusValideOuvert, setRefusValideOuvert] = useState(false);
+  /** Pack 02: the door pages on screen that draw their own « Retour », newest
+   *  last — Android Back is that « Retour » (`PageAvecRetour`). */
+  const pagesRetour = useRef<Array<{ retour: () => void }>>([]);
+  /** The dock's « Ouvrir SOS »: a screen reader goes back to it when the page closes. */
+  const sosBouton = useRef<React.ComponentRef<typeof Pressable>>(null);
   /** REPROGRAMMATION-2 — the buyer reappeared after the window expired,
    *  before the founder fixed a passage: the rider goes back to the door
    *  road. A screen choice, never a custody claim (custody accepts the
@@ -1026,6 +1032,7 @@ export default function App() {
         ? undefined
         : {
             label: t('assignment.itineraire'),
+            nom: t('assignment.itineraire_ouvrir'),
             aide: t('assignment.itineraire_aide'),
             onPress: () => {
               void Linking.openURL(
@@ -2110,6 +2117,10 @@ export default function App() {
   /** Her door payment landed inside the window (custody refused its expiry
    *  `door_already_paid`): the window steps aside, and her code is the road. */
   const payeeDansFenetre = paidInsideWindow(expirePhase);
+  /** Séra said her door payment is confirmed (`door_already_paid`, to a
+   *  reason or to the window's end): the only positive payment fact this
+   *  phone ever gets. */
+  const paiementConfirme = payeeDansFenetre || paidInsideWindow(refusalPhase);
   /** Pack R49 — the wait Séra opened holds the screen (he is not back at
    *  her door inside it); R50 when Séra said its end has not come. */
   const fenetreEcran = windowIsOpen(refusalPhase) && !reessaiEnCours && passageCourant < 2 && !payeeDansFenetre;
@@ -2696,6 +2707,7 @@ export default function App() {
             label={t('nav.retour')}
             onPress={() => (etatPorte === 'probleme' ? setRefusProbleme(false) : setRefusArticle(null))}
           />
+          <PageAvecRetour pile={pagesRetour} retour={() => (etatPorte === 'probleme' ? setRefusProbleme(false) : setRefusArticle(null))} />
         </>
       );
     }
@@ -3444,6 +3456,8 @@ export default function App() {
   // SOS — one gesture from any screen; opening only reveals the sheet, firing
   // requires a deliberate HOLD (neither accidental nor missable).
   const openSos = useCallback(() => {
+    // The page covers everything: a keyboard left up would cover its hold.
+    Keyboard.dismiss();
     setSosDelivered(null);
     setSosGarde('attente');
     sosShown.current = null;
@@ -4057,6 +4071,55 @@ export default function App() {
     setOnglet('service');
     setCompte(null);
   }, [accesComplet]);
+  /**
+   * Pack 02 « Back, interruption and restoration »: Android Back closes the
+   * topmost sheet, the photo viewer or a confirmation not yet sent, exactly as
+   * that page's own button does. It never sends an act and never undoes one:
+   * closing the SOS page keeps the alert, and while « Passer hors ligne » is
+   * being sent the confirmation is no longer his to dismiss. Anywhere else the
+   * phone does what it always does.
+   */
+  const retourAndroid = useRef<() => boolean>(() => false);
+  retourAndroid.current = () => {
+    if (sos !== 'closed') {
+      // The page's own close, where it draws one. The demo's stand-in pages
+      // (awaiting the stand-in, or answered by it) draw none: Back is kept and
+      // closes nothing.
+      if (sos === 'over') sosClose();
+      else if (sos === 'confirm' || sos === 'queued' || (WIRED && (sos === 'raised' || sos === 'escalated'))) cancelSos();
+      return true;
+    }
+    if (compteOuvert === 'confidentialite') {
+      setCompte('compte');
+      return true;
+    }
+    if (compteOuvert === 'compte') {
+      setCompte(null);
+      return true;
+    }
+    // Mes courses hides Service: nothing of Service is on top.
+    if (vueCourses) return false;
+    // While « Passer hors ligne » is being sent the question is no longer his
+    // to dismiss, and the phone does not leave in the middle of it either.
+    if (ecranService === 'fin') {
+      if (!serviceBusy) setFinDemandee(false);
+      return true;
+    }
+    const page = pagesRetour.current[pagesRetour.current.length - 1];
+    if (page !== undefined) {
+      page.retour();
+      return true;
+    }
+    if (etatRamassage === 'photos') {
+      setPhotosOuvertes(null);
+      return true;
+    }
+    return false;
+  };
+  useEffect(() => {
+    const abonnement = BackHandler.addEventListener('hardwareBackPress', () => retourAndroid.current());
+    return () => abonnement.remove();
+  }, []);
   /** The page title a course shows on Service, said again on Mes courses. */
   const titreCourse =
     etatPorte === 'colis_article' && articlesIndecis[0] !== undefined
@@ -4149,6 +4212,8 @@ export default function App() {
       <KeyboardAvoidingView
         style={styles.screen}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        // Under the SOS page a screen reader reaches only the page.
+        importantForAccessibility={sos !== 'closed' ? 'no-hide-descendants' : 'auto'}
       >
       {/* Full-bleed scroll: the SCREEN is the scroll surface. The chrome (header +
           banners) scrolls WITH the content — NO nested scroll containers, no fixed-
@@ -4875,7 +4940,7 @@ export default function App() {
                     /* Honest: the server has sent no usable landmark yet.
                        Never an invented address, never a raw id instead. */
                     <FasoCard>
-                      <ProofLine label={t('assignment.no_landmark')} />
+                      <FasoBody>{t('assignment.no_landmark')}</FasoBody>
                     </FasoCard>
                   )}
                   {/* ⚠ THE VOICE BELONGS TO THE WHOLE COURSE, NOT ONLY TO THE
@@ -5179,6 +5244,7 @@ export default function App() {
                               }}
                             />
                             <FasoGhostButton label={t('nav.retour')} onPress={() => setRefusValideOuvert(false)} />
+                            <PageAvecRetour pile={pagesRetour} retour={() => setRefusValideOuvert(false)} />
                           </>
                         ) : colis !== null && colisPorteDue && colisEchelleAuRepos && evidenceIsHeld(evidencePhase) ? (
                           /* COLIS-FOURNISSEUR-1 — the package's door: each
@@ -5468,6 +5534,7 @@ export default function App() {
                                 lines={[fenetreJusqua === null ? t('retry.heure_absente') : `${t('retry.until')} ${fenetreJusqua}`]}
                               />
                               <FasoPrimaryButton label={t('retry.retour_delai')} onPress={retourAuDelai} />
+                              <PageAvecRetour pile={pagesRetour} retour={retourAuDelai} />
                             </>
                           ) : (
                           <>
@@ -5531,6 +5598,7 @@ export default function App() {
                                   }}
                                 />
                                 <FasoSecondaryButton label={t('nav.retour')} onPress={() => setRaisonOuverte(false)} />
+                                <PageAvecRetour pile={pagesRetour} retour={() => setRaisonOuverte(false)} />
                               </>
                             );
                           })()
@@ -5745,6 +5813,12 @@ export default function App() {
                                 the screen's title says which of the three
                                 this is, the field stays (a locked code is
                                 re-typed once Séra unlocks it). */}
+                            {/* Pack 09: her accord is recorded, and only the
+                                payment provider can settle the rest — the
+                                rider's read carries no payment fact. */}
+                            {liveAssignment.paymentMode === MODE_PORTE && accordTenu && !paiementConfirme ? (
+                              <FasoNotice tone="info" lines={[t('remise.accord_paiement')]} />
+                            ) : null}
                             <FasoActCode
                               champ
                               note={t('remise.soumise')}
@@ -6439,7 +6513,7 @@ export default function App() {
       {/* R11 « Course validée » peak — a top-level full-screen overlay (outside the
           ScrollView) so the scrim covers the whole screen, never the scroll content.
           Rendered UNDER the SOS so the safety gesture stays reachable in the moment. */}
-      {celebrate && screen === 'delivered' && (
+      {celebrate && screen === 'delivered' && sos === 'closed' && (
         <FasoCelebration label={t('delivered.next')} sublabel={t('delivered.proof_complete')} onDone={() => setCelebrate(false)} />
       )}
 
@@ -6466,7 +6540,8 @@ export default function App() {
               ? t('compte.titre')
               : undefined
         }
-        sos={<SosButton label={t('sos.label')} onOpen={openSos} />}
+        sos={<SosButton label={t('sos.label')} nom={t('sos.ouvrir')} onOpen={openSos} ref={sosBouton} />}
+        masque={sos !== 'closed'}
       />
       <SosSheet
         state={sos}
@@ -6478,6 +6553,7 @@ export default function App() {
           // Pack R69: opening this page sends nothing, and it says so.
           confirm: { title: t('sos.title'), notice: [t('sos.ouvrir_sans_envoi')] },
           hold: t('sos.hold'),
+          holdAide: t('sos.hold_aide'),
           queued: WIRED ? sosEnAttente : { title: t('sos.queued'), notice: [t('sos.queued_hint')] },
           // The demo world keeps its stand-in words; a wired page says only
           // what Séra has (`sosEnvoi`). « Escalated » is unreachable on a wired
@@ -6506,9 +6582,28 @@ export default function App() {
         {...(WIRED ? {} : { onSandboxAck: sosSandboxAck })}
         onSafe={sosSafe}
         onClose={sosClose}
+        invocateur={sosBouton}
       />
     </SafeAreaView>
   );
+}
+
+/**
+ * Pack 02: a door page drawn with its own « Retour » lends it to Android Back
+ * for as long as it is on screen. It draws nothing; the page's button and Back
+ * do the same thing, and neither sends an act.
+ */
+function PageAvecRetour({ pile, retour }: { pile: { current: Array<{ retour: () => void }> }; retour: () => void }) {
+  const entree = useRef({ retour });
+  entree.current.retour = retour;
+  useEffect(() => {
+    const e = entree.current;
+    pile.current = [...pile.current, e];
+    return () => {
+      pile.current = pile.current.filter((x) => x !== e);
+    };
+  }, [pile]);
+  return null;
 }
 
 function ProofLine({ label }: { label: string }) {
