@@ -138,6 +138,14 @@ export interface Screen {
    * the mount.
    */
   poll(times?: number): Promise<void>;
+  /**
+   * Press Android's Back. Returns how many listeners it reached and whether
+   * the app kept it (`handled: false` = the phone would leave the app). It
+   * reaches the SAME double the mounted app subscribed to (loaded after the
+   * mount, past `vi.resetModules()`); a walk asserts `reached` before it
+   * believes anything else.
+   */
+  back(): Promise<{ reached: number; handled: boolean }>;
   unmount(): void;
 }
 
@@ -187,9 +195,16 @@ export async function mountRider(): Promise<Screen> {
     };
   }
   const { default: App } = (await import('../App')) as { default: React.FC };
+  const { __pressBack } = await import('./doubles/react-native');
   let tree!: ReactTestRenderer;
   await act(async () => {
-    tree = create(React.createElement(App));
+    // A host ref is an IDENTITY token (the element's name and the props the app
+    // gave it) so a walk can say WHICH element the app pointed a screen reader
+    // at — never a size, a place or a native method. The scroll view keeps no
+    // token: the app calls native scrolling on it, which is not here.
+    tree = create(React.createElement(App), {
+      createNodeMock: (el: React.ReactElement) => (el.type === 'ScrollView' ? null : { hote: el.type, props: el.props }),
+    });
   });
 
   const settle = async (): Promise<void> => {
@@ -338,6 +353,14 @@ export async function mountRider(): Promise<Screen> {
         });
         await settle();
       }
+    },
+    back: async () => {
+      let answer = { reached: 0, handled: false };
+      await act(async () => {
+        answer = __pressBack();
+      });
+      await settle();
+      return answer;
     },
     unmount: () => {
       act(() => {

@@ -404,6 +404,54 @@ describe('R09–R12 · going on line', () => {
   });
 });
 
+describe('pack 02 — Android Back on « Passer hors ligne ? »', () => {
+  it('Back dismisses the question like « Rester en ligne » and sends nothing; once the end is on its way, Back no longer takes it back', async () => {
+    const m = monde({ shift: 'on_shift' });
+    const { s, w } = await connecte(m);
+    let back = await s.back();
+    expect(back.reached, 'nobody listens for Back').toBeGreaterThan(0);
+    expect(back.handled, 'Back was kept with nothing on top').toBe(false);
+
+    await s.press('Passer hors ligne');
+    expect(s.shows('Passer hors ligne ?'), ecran(s)).toBe(true);
+    back = await s.back();
+    expect(back.handled).toBe(true);
+    expect(s.shows('Passer hors ligne ?'), 'Back did not dismiss the question').toBe(false);
+    expect(s.shows("En attente d'une course"), ecran(s)).toBe(true);
+    expect(appels(w, '/rider/shift/end'), 'Back ended his day').toBe(0);
+
+    const v = verrou();
+    tenue = { path: '/rider/shift/end', mode: 'retard', release: v.release };
+    await s.press('Passer hors ligne');
+    await s.press('Passer hors ligne');
+    expect(tenue, 'the end did not leave').toBeNull();
+    back = await s.back();
+    // Kept, and nothing done: the question is no longer his to dismiss, and
+    // the phone does not leave in the middle of the write either.
+    expect(back.handled, 'Back let the phone leave in the middle of the end').toBe(true);
+    expect(s.shows('Passer hors ligne ?'), 'Back hid an end on its way').toBe(true);
+    v.open();
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(appels(w, '/rider/shift/end')).toBe(1);
+  });
+
+  it('on « Mes courses » Back is the phone\'s, even with the question left open under Service; back on Service, Back dismisses it', async () => {
+    const m = monde({ shift: 'on_shift' });
+    const { s, w } = await connecte(m);
+    await s.press('Passer hors ligne');
+    expect(s.shows('Passer hors ligne ?'), ecran(s)).toBe(true);
+    await s.press('Mes courses');
+    expect(s.shows('Passer hors ligne ?'), ecran(s)).toBe(false);
+    const back = await s.back();
+    expect(back.handled, 'Back reached a question that is not on screen').toBe(false);
+    await s.press('Service');
+    expect(s.shows('Passer hors ligne ?'), 'the question was closed behind his back').toBe(true);
+    expect((await s.back()).handled).toBe(true);
+    expect(s.shows('Passer hors ligne ?'), ecran(s)).toBe(false);
+    expect(appels(w, '/rider/shift/end')).toBe(0);
+  });
+});
+
 describe('R60–R62 · ending the day', () => {
   it('R60: the end is asked once with the custody read and its effect; « Rester en ligne » sends nothing; confirmed, Séra ends it and R62 says so', async () => {
     const m = monde({ shift: 'on_shift' });

@@ -509,7 +509,7 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     expect(s.shows("Plus aucun article de cette course n'est avec vous.")).toBe(true);
     expect(s.texts().filter((x) => x === 'Remis' || x === 'Rendu au vendeur' || x === 'En retour'), 'the pagne hers, the sandals back home').toEqual(['Remis', 'Rendu au vendeur']);
     expect(s.shows('Livré. Merci.'), 'a return is never called a delivery').toBe(false);
-    expect(s.shows('Garde : vous'), 'nothing of this course is his now').toBe(false);
+    expect(s.shows('Garde confirmée : vous'), 'nothing of this course is his now').toBe(false);
 
     // Logistics closed the course once both articles ended.
     state.closed = true;
@@ -895,7 +895,7 @@ describe('Séra R4 phase 6 — « Articles du colis », « Article n sur m », �
     const { s, w } = await toTheDoor(state, world);
     expect(s.shows('Articles du colis'), ecran(s)).toBe(true);
     expect(etape(s)).toBe('Étape en cours : Remise');
-    expect(s.shows('Garde : vous')).toBe(true);
+    expect(s.shows('Garde confirmée : vous')).toBe(true);
     expect(s.shows('Un colis de 2 articles')).toBe(true);
     expect(s.shows('Le pagne wax') && s.shows('Les sandales')).toBe(true);
     expect(s.texts().filter((x) => x === 'À vérifier'), 'each article its own row').toHaveLength(2);
@@ -913,7 +913,7 @@ describe('Séra R4 phase 6 — « Articles du colis », « Article n sur m », �
     expect(s.canPress('La cliente le garde') && s.canPress('La cliente le refuse')).toBe(true);
     expect(s.canPress('Un souci ?')).toBe(true);
     expect(etape(s)).toBe('Étape en cours : Remise');
-    expect(s.shows('Garde : vous') && s.shows('Un colis de 2 articles'), 'the parcel is still his').toBe(true);
+    expect(s.shows('Garde confirmée : vous') && s.shows('Un colis de 2 articles'), 'the parcel is still his').toBe(true);
   });
 
   it('R44: the second article says the first one’s outcome read only, and an accord is never « remis »', async () => {
@@ -980,7 +980,7 @@ describe('Séra R4 phase 6 — « Articles du colis », « Article n sur m », �
     expect(state.etats[A], 'the session has not caught up yet').toBe('en_cours');
     expect(s.texts().filter((x) => x === 'Remis' || x === 'En retour' || x === 'Accord enregistré'), 'each article its own row').toEqual(['Remis', 'En retour']);
     expect(etape(s), 'part of the package still rides home').toBe('Étape en cours : Remise');
-    expect(s.shows('Garde : vous'), 'the sandals are still his').toBe(true);
+    expect(s.shows('Garde confirmée : vous'), 'the sandals are still his').toBe(true);
     expect(champs(s)).toBe(0);
     expect(s.shows('1 article encore avec vous.'), 'the holder card counts the sandals only').toBe(true);
     await s.press('Continuer la course');
@@ -1045,7 +1045,7 @@ describe('Séra R4 phase 7 — « Refus d\'un article », « Problème avec le p
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(s.texts(), ecran(s)).toContain("Refus d'un article");
     expect(etape(s)).toBe('Étape en cours : Remise');
-    expect(s.texts(), 'the parcel is still his').toContain('Garde : vous');
+    expect(s.texts(), 'the parcel is still his').toContain('Garde confirmée : vous');
     expect(s.texts()).toContain('Le pagne wax');
     expect(s.shows(RETSEAL), 'the return seal to write on the bag').toBe(true);
     expect(s.shows('Un souci ?'), 'one problem at a time').toBe(false);
@@ -1061,9 +1061,10 @@ describe('Séra R4 phase 7 — « Refus d\'un article », « Problème avec le p
     expect(s.shows('Le scellé Séra est-il intact ?')).toBe(true);
     expect(s.canPress('Enregistrer le constat'), 'nothing picked yet').toBe(false);
     await s.press('Non, abîmé');
-    await s.press('Retour');
+    // Pack 02: Android Back is the page's own « Retour », one page at a time.
+    expect((await s.back()).handled).toBe(true);
     expect(s.texts(), `back to why she gives it back: ${ecran(s)}`).toContain("Refus d'un article");
-    await s.press('Retour');
+    expect((await s.back()).handled).toBe(true);
     expect(s.canPress('La cliente le garde'), ecran(s)).toBe(true);
     expect(actes(w.calls, '/rider/door/inspection'), '« Retour » sends nothing').toEqual([]);
 

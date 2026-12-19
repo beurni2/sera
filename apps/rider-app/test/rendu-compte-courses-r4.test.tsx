@@ -438,6 +438,40 @@ describe('R65 « Mon compte » and R66 « Confidentialité » — his own sessio
   });
 });
 
+describe('pack 02 — Android Back closes the account sheet a page at a time, and is the phone\'s own elsewhere', () => {
+  it('R66 then Back: his account; Back again: where he was; nothing is read or sent; on Mes courses and on Service Back leaves the app', async () => {
+    const m = monde();
+    const { s, w } = await connecte(m);
+    const avant = lectures(w);
+    await s.press('Mes courses');
+    await s.press('Moi');
+    await s.press('Confidentialité');
+    expect(s.texts(), ecran(s)).toContain('Version de la notice : 1');
+
+    let back = await s.back();
+    expect(back.reached, 'nobody listens for Back').toBeGreaterThan(0);
+    expect(back.handled).toBe(true);
+    expect(s.texts(), 'the privacy page stayed on top').not.toContain('Version de la notice : 1');
+    expect(s.canPress('Actualiser mon accès'), 'Back went past his account').toBe(true);
+
+    back = await s.back();
+    expect(back.handled).toBe(true);
+    expect(s.canPress('Actualiser mon accès'), 'Back did not close the account').toBe(false);
+    expect(onglet(s), 'Back did not bring him back where he was').toBe('Mes courses');
+
+    // No sheet on top: a tab is not a sheet, and Back is the phone's own.
+    back = await s.back();
+    expect(back.handled, 'Back was kept on Mes courses').toBe(false);
+    expect(onglet(s)).toBe('Mes courses');
+    await s.press('Service');
+    back = await s.back();
+    expect(back.handled, 'Back was kept on Service').toBe(false);
+    expect(s.texts(), ecran(s)).toContain("En attente d'une course");
+    expect(actes(w), 'Back sent an act').toEqual([]);
+    expect(lectures(w), 'Back read the session').toBe(avant);
+  });
+});
+
 describe('Before access is complete — no destination, no account', () => {
   it('R06 and R07: no « Moi », no tab, the dock says « Accès coursier »; the notice still asks « D’accord ? » before « Accepter les conditions »', async () => {
     const m = monde({ certifie: false, notice: false });

@@ -1074,7 +1074,7 @@ describe('Séra R4 · the road home, page by page (pack R54–R59)', () => {
     expect(s.shows('Les frais de course restent pris.')).toBe(true);
     expect(s.shows('Le colis retourne au vendeur.')).toBe(true);
     expect(s.shows(RETSEAL)).toBe(true);
-    expect(s.shows('Garde : vous'), 'the holder card leads the page').toBe(true);
+    expect(s.shows('Garde confirmée : vous'), 'the holder card leads the page').toBe(true);
     expect(s.shows('Code de remise'), 'never her code on the road home').toBe(false);
     expect(s.canPress('Enregistrer le retour')).toBe(true);
 
@@ -1140,7 +1140,7 @@ describe('Séra R4 · the road home, page by page (pack R54–R59)', () => {
     expect(s.shows('Colis rendu au vendeur.')).toBe(true);
     expect(s.shows('Le retour est noté. Vous revenez en service.')).toBe(true);
     expect(s.texts()).not.toContain('Retour chez le vendeur');
-    expect(s.shows('Garde : vous'), 'nothing of this course is his now').toBe(false);
+    expect(s.shows('Garde confirmée : vous'), 'nothing of this course is his now').toBe(false);
     expect(s.canPress('Revenir en service')).toBe(true);
   }, 20_000);
 

@@ -1,4 +1,4 @@
-import { Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useEffect, useRef } from 'react';
 import { alpha, C, GEO, L, motionOf, rad, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
@@ -29,13 +29,16 @@ export const SOS_HOLD_MS = 650;
 /** The SOS target — in the dock's own region on every screen, one gesture,
  * unmissable yet not accidental (opening only reveals the page; firing is a
  * deliberate hold). */
-export function SosButton({ label, onOpen }: { label: string; onOpen: () => void }) {
+export function SosButton({
+  label, nom, onOpen, ref,
+}: { label: string; nom: string; onOpen: () => void; ref?: React.Ref<React.ComponentRef<typeof Pressable>> | undefined }) {
   return (
     <Pressable
+      ref={ref}
       style={({ pressed }) => [styles.button, pressed && styles.pressed]}
       onPress={onOpen}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={nom}
     >
       <IconSos size={ty('caps').fontSize} color={C.dangerFg} />
       <Text style={styles.buttonText}>{label}</Text>
@@ -51,13 +54,13 @@ export interface SosPage {
 
 export interface SosStrings {
   brand: string; lead: string; aide: string; footer: string;
-  confirm: SosPage; hold: string;
+  confirm: SosPage; hold: string; holdAide: string;
   queued: SosPage; raised: SosPage; escalated: SosPage; acknowledged: SosPage; over: SosPage;
   previewAck: string; previewAckEscalated: string; safe: string; close: string; retry: string;
 }
 
 export function SosSheet({
-  state, strings, onHoldStart, onHoldEnd, onCancel, onRetry, onSandboxAck, onSafe, onClose,
+  state, strings, onHoldStart, onHoldEnd, onCancel, onRetry, onSandboxAck, onSafe, onClose, invocateur,
 }: {
   state: SosState;
   strings: SosStrings;
@@ -75,10 +78,24 @@ export function SosSheet({
    */
   onSandboxAck?: (() => void) | undefined;
   onSafe: () => void; onClose: () => void;
+  /** The control that opened the page: a screen reader is put back on it when
+   *  the page closes (pack 02/09). */
+  invocateur?: { readonly current: React.ComponentRef<typeof Pressable> | null } | undefined;
 }) {
   const reduced = useReducedMotion();
   const slide = useRef(new Animated.Value(state === 'closed' ? 1 : 0)).current;
   const opened = state !== 'closed';
+  /** Pack 09: a sheet takes a screen reader inside, on its title, and gives it
+   *  back to the control that opened it — once each way, never on a refresh. */
+  const titre = useRef<React.ComponentRef<typeof Text>>(null);
+  const etaitOuverte = useRef(opened);
+  useEffect(() => {
+    const avant = etaitOuverte.current;
+    etaitOuverte.current = opened;
+    if (opened && !avant && titre.current !== null) AccessibilityInfo.sendAccessibilityEvent(titre.current, 'focus');
+    const retour = invocateur?.current ?? null;
+    if (!opened && avant && retour !== null) AccessibilityInfo.sendAccessibilityEvent(retour, 'focus');
+  }, [opened, invocateur]);
   useEffect(() => {
     if (!opened) return;
     if (reduced) { slide.setValue(0); return; }
@@ -100,7 +117,7 @@ export function SosSheet({
           together under the wordmark; the footer stays where the dock was. */}
       <ScrollView style={styles.scroll} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
       <View style={styles.body}>
-        <ScreenTitle>{page.title}</ScreenTitle>
+        <ScreenTitle ref={titre}>{page.title}</ScreenTitle>
         <Text style={styles.lead}>{strings.lead}</Text>
         {page.notice.length > 0 && <Notice tone={tone} lines={page.notice} live={state !== 'confirm'} />}
         <Text style={styles.lead}>{strings.aide}</Text>
@@ -108,7 +125,7 @@ export function SosSheet({
       <View style={styles.actions}>
         {state === 'confirm' && (
           <>
-            <HoldButton label={strings.hold} onHoldStart={onHoldStart} onHoldEnd={onHoldEnd} reduced={reduced} />
+            <HoldButton label={strings.hold} aide={strings.holdAide} onHoldStart={onHoldStart} onHoldEnd={onHoldEnd} reduced={reduced} />
             <SecondaryButton label={strings.close} onPress={onCancel} />
           </>
         )}
@@ -147,8 +164,8 @@ export function SosSheet({
  * reduced motion the bar stays empty — the hold itself is unchanged.
  */
 function HoldButton({
-  label, onHoldStart, onHoldEnd, reduced,
-}: { label: string; onHoldStart: () => void; onHoldEnd: () => void; reduced: boolean }) {
+  label, aide, onHoldStart, onHoldEnd, reduced,
+}: { label: string; aide: string; onHoldStart: () => void; onHoldEnd: () => void; reduced: boolean }) {
   const fill = useRef(new Animated.Value(0)).current;
   const tenir = () => {
     fill.stopAnimation();
@@ -168,6 +185,8 @@ function HoldButton({
       onPressOut={lacher}
       accessibilityRole="button"
       accessibilityLabel={label}
+      // A screen reader's own gesture for a hold; the hold itself is unchanged.
+      accessibilityHint={aide}
     >
       {/* Grows from the left edge by scale, never by width: no layout moves. */}
       <Animated.View style={[styles.holdFill, { transform: [{ scaleX: fill }] }]} pointerEvents="none" />

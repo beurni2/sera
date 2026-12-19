@@ -60,7 +60,8 @@ describe('R14 — SOS is reachable in one gesture from every screen', () => {
 
   it('opening the SOS only reveals the sheet; FIRING requires a deliberate hold (not accidental, not missable)', () => {
     // the button opens (reveals) — it does not fire
-    expect(app).toMatch(/<SosButton label=\{t\('sos\.label'\)\} onOpen=\{openSos\}/);
+    // (pack 09: its spoken name « Ouvrir SOS » rides beside the visible label)
+    expect(app).toMatch(/<SosButton label=\{t\('sos\.label'\)\} nom=\{t\('sos\.ouvrir'\)\} onOpen=\{openSos\}/);
     // The INVARIANT is « opening reveals, it never raises » — not the exact
     // shape of the callback. It now also clears the previous alert's delivery
     // fact, so a fresh raise cannot inherit « Séra a reçu l'alerte » from the

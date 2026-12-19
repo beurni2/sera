@@ -120,9 +120,9 @@ describe('MANIFESTE-1 — the one current stop on the course screen', () => {
     state.etape = 'livraison';
     await s.poll();
     // Séra R4 (pack R30-R43): on the road and at the door the four-stage strip
-    // and « Garde : vous » say where he is; the manifest's chip gives way there,
+    // and « Garde confirmée : vous » say where he is; the manifest's chip gives way there,
     // as on the stall.
-    expect(s.shows('Garde : vous'), JSON.stringify(s.texts())).toBe(true);
+    expect(s.shows('Garde confirmée : vous'), JSON.stringify(s.texts())).toBe(true);
     expect(s.canPress('Confirmer le départ'), JSON.stringify(s.texts())).toBe(true);
     expect(s.shows('Étape en cours :'), 'no second stage line under the strip').toBe(false);
     expect(s.shows('ramassage chez le vendeur')).toBe(false);

@@ -996,7 +996,7 @@ describe('Séra R4 phase 7 — « Quel est le blocage ? », « On attend un peu 
     expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
     expect(s.texts(), ecran(s)).toContain('Quel est le blocage ?');
     expect(etape(s)).toBe('Étape en cours : Remise');
-    expect(s.texts(), 'the parcel is still his').toContain('Garde : vous');
+    expect(s.texts(), 'the parcel is still his').toContain('Garde confirmée : vous');
     expect(s.shows('Un souci ?'), 'the list is its own page').toBe(false);
     expect(s.canPress('Enregistrer la situation'), 'nothing picked yet').toBe(false);
     await s.press('Lieu introuvable');
@@ -1017,7 +1017,7 @@ describe('Séra R4 phase 7 — « Quel est le blocage ? », « On attend un peu 
     // Pack R49 — the wait: Séra's hour, never a countdown of the phone's.
     expect(s.texts(), ecran(s)).toContain('On attend un peu');
     expect(etape(s)).toBe('Étape en cours : Remise');
-    expect(s.texts()).toContain('Garde : vous');
+    expect(s.texts()).toContain('Garde confirmée : vous');
     expect(s.shows('Délai fourni par Séra')).toBe(true);
     expect(s.shows('Nouvel essai avant : 09:15'), ecran(s)).toBe(true);
     expect(s.shows('Seul Séra peut dire que le délai est fini.')).toBe(true);
@@ -1038,7 +1038,7 @@ describe('Séra R4 phase 7 — « Quel est le blocage ? », « On attend un peu 
     expect(actesSur(w, '/rider/door/expire')).toHaveLength(1);
     expect(s.texts(), ecran(s)).toContain('Délai non terminé');
     expect(etape(s)).toBe('Étape en cours : Remise');
-    expect(s.texts()).toContain('Garde : vous');
+    expect(s.texts()).toContain('Garde confirmée : vous');
     expect(s.shows('Le délai court encore.')).toBe(true);
     expect(s.shows("Revenez au délai, et vérifiez encore à l'heure écrite."), 'the way on is named').toBe(true);
     expect(s.shows('vérifiez à nouveau ici'), 'never « ici » on a page with no check').toBe(false);
@@ -1061,7 +1061,7 @@ describe('Séra R4 phase 7 — « Quel est le blocage ? », « On attend un peu 
     expect(s.texts(), ecran(s)).toContain('Livraison interrompue');
     expect(s.shows('On repasse un autre jour.')).toBe(true);
     expect(etape(s)).toBe('Étape en cours : Remise');
-    expect(s.texts()).toContain('Garde : vous');
+    expect(s.texts()).toContain('Garde confirmée : vous');
     expect(s.canPress('Voir la prochaine action')).toBe(true);
     expect(s.canPress('La cliente est là')).toBe(true);
   });
@@ -1107,7 +1107,7 @@ describe('Séra R4 phase 7 — « Quel est le blocage ? », « On attend un peu 
     await s.press('Voir la prochaine action');
     expect(s.texts(), ecran(s)).toContain('Nouveau passage');
     expect(etape(s)).toBe('Étape en cours : Remise');
-    expect(s.texts()).toContain('Garde : vous');
+    expect(s.texts()).toContain('Garde confirmée : vous');
     expect(s.shows('2e passage')).toBe(true);
     expect(s.shows('Prochain passage :'), ecran(s)).toBe(true);
     expect(s.shows('Code de remise'), 'the visit is read before her door').toBe(false);
@@ -1133,13 +1133,14 @@ describe('Séra R4 phase 7 — « Quel est le blocage ? », « On attend un peu 
     await s.press('Vérifier la fin du délai');
     expect(s.texts(), ecran(s)).toContain("Paiement confirmé pendant l'attente");
     expect(etape(s)).toBe('Étape en cours : Remise');
-    expect(s.texts()).toContain('Garde : vous');
+    expect(s.texts()).toContain('Garde confirmée : vous');
     expect(s.shows(PAYE)).toBe(true);
     expect(s.shows('Code de remise')).toBe(false);
     const avant = w.calls.length;
     await s.press('Reprendre la remise');
     expect(w.calls.length, 'resuming sends nothing').toBe(avant);
     expect(s.shows('Code de remise'), ecran(s)).toBe(true);
+    expect(s.shows("Accord enregistré. Le paiement reste à confirmer."), 'Séra just said she paid').toBe(false);
     await s.type(DROP);
     await s.press('Valider le code');
     expect(m.livree).toBe(true);
@@ -1154,7 +1155,7 @@ describe('Séra R4 phase 7 — « Quel est le blocage ? », « On attend un peu 
     await s.press('La cliente refuse le colis');
     expect(s.texts(), ecran(s)).toContain('Problème avec le produit');
     expect(etape(s)).toBe('Étape en cours : Remise');
-    expect(s.texts()).toContain('Garde : vous');
+    expect(s.texts()).toContain('Garde confirmée : vous');
     expect(s.shows('Le scellé Séra est-il intact ?')).toBe(true);
     expect(s.shows('Un souci ?'), 'one problem at a time').toBe(false);
     expect(s.canPress('Enregistrer le constat'), 'nothing picked yet').toBe(false);
@@ -1247,5 +1248,72 @@ describe('Séra R4 phase 7 — « Quel est le blocage ? », « On attend un peu 
     // A new visit opens on her door's first page again (pack R33).
     expect(s.canPress("Continuer l'inspection"), ecran(s)).toBe(true);
     expect(actesSur(w, '/rider/door/refusal'), 'picking was never recording').toHaveLength(0);
+  });
+});
+
+describe('pack 09 — « Le paiement reste à confirmer » only while Séra has not said she paid', () => {
+  it('her accord recorded: the code page says the payment is still open; a reason Séra answers « déjà payé » takes the line away', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: DOOR };
+    const m = freshMonde(DOOR);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('Enregistrer son accord');
+    expect(s.shows('Code de remise'), ecran(s)).toBe(true);
+    expect(s.shows('Accord enregistré. Le paiement reste à confirmer.'), ecran(s)).toBe(true);
+    elleAPaye(m);
+    await s.press('Un souci ?');
+    await s.press('Argent pas prêt');
+    await s.press('Enregistrer la situation');
+    expect(actesSur(w, '/rider/door/refusal')).toHaveLength(1);
+    expect(s.shows('Elle a déjà payé'), ecran(s)).toBe(true);
+    expect(s.shows('Code de remise'), ecran(s)).toBe(true);
+    expect(s.shows('Le paiement reste à confirmer'), 'Séra just said she paid').toBe(false);
+  });
+});
+
+describe('pack 02 — Android Back on a door page with its own « Retour »', () => {
+  it('R46: Back is its « Retour » — the list closes, nothing is recorded, a reopened list starts empty; on her door Back is the phone\'s', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: PREPAID };
+    const m = freshMonde(PREPAID);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('Un souci ?');
+    await s.press('Lieu introuvable');
+    const retour = await s.back();
+    expect(retour.handled, 'Back left the app from the list').toBe(true);
+    expect(s.texts(), ecran(s)).not.toContain('Quel est le blocage ?');
+    expect(s.shows('Code de remise'), ecran(s)).toBe(true);
+    expect(actesSur(w, '/rider/door/refusal'), 'Back recorded the reason picked').toHaveLength(0);
+    await s.press('Un souci ?');
+    expect(s.canPress('Enregistrer la situation'), 'a reopened list starts with nothing picked').toBe(false);
+    await s.press('Retour');
+    const porte = await s.back();
+    expect(porte.handled, 'a closed list still holds Back').toBe(false);
+    expect(s.shows('Code de remise'), ecran(s)).toBe(true);
+  });
+
+  it('R48: Back is its « Retour » — the seal question closes, her accord page is back, nothing is recorded', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: DOOR };
+    const m = freshMonde(DOOR);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('La cliente refuse le colis');
+    await s.press('Non, abîmé');
+    expect((await s.back()).handled).toBe(true);
+    expect(s.texts(), ecran(s)).not.toContain('Problème avec le produit');
+    expect(s.canPress('Enregistrer son accord'), ecran(s)).toBe(true);
+    expect(actesSur(w, '/rider/door/inspection'), 'Back recorded her refusal').toHaveLength(0);
+  });
+
+  it('R50: Back is « Retour au délai » — the wait is back with Séra\'s hour, and nothing is sent', async () => {
+    const state: CourseState = { status: 'active_unacknowledged', paymentMode: PREPAID };
+    const m = freshMonde(PREPAID);
+    const { s, w } = await aLaPorte([logistics(state), custody(m)]);
+    await s.press('Un souci ?');
+    await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
+    await s.press('Vérifier la fin du délai');
+    expect(s.texts(), ecran(s)).toContain('Délai non terminé');
+    expect((await s.back()).handled).toBe(true);
+    expect(s.texts(), ecran(s)).toContain('On attend un peu');
+    expect(s.shows('Nouvel essai avant : 09:15'), ecran(s)).toBe(true);
+    expect(actesSur(w, '/rider/door/expire'), 'Back sent nothing').toHaveLength(1);
   });
 });

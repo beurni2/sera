@@ -265,8 +265,8 @@ describe('at the door, an order Shop+ cancelled after the seal', () => {
     expect(etape(s), 'the stage is still her door').toBe('Étape en cours : Remise');
     expect(s.shows(ANNULEE)).toBe(true);
     expect(s.shows('Ne demandez aucun paiement pour cette commande. Séra vous dira où porter le colis.')).toBe(true);
-    expect(s.texts().indexOf('Garde : vous'), 'the parcel is his, said first').toBeGreaterThanOrEqual(0);
-    expect(s.texts().indexOf('Garde : vous')).toBeLessThan(s.texts().indexOf(ANNULEE));
+    expect(s.texts().indexOf('Garde confirmée : vous'), 'the parcel is his, said first').toBeGreaterThanOrEqual(0);
+    expect(s.texts().indexOf('Garde confirmée : vous')).toBeLessThan(s.texts().indexOf(ANNULEE));
     expect(s.shows('Code de remise'), 'her code is not asked again').toBe(false);
     expect(s.tree.root.findAllByType('TextInput' as never), 'no field left to type a code in').toHaveLength(0);
     expect(s.shows('Retour chez le vendeur'), 'no return road before Séra decides one').toBe(false);

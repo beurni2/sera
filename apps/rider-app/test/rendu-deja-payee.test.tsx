@@ -211,6 +211,7 @@ describe('« Préparer le retour » answered « she already paid »', () => {
     await s.press('Reprendre la remise');
     expect(s.shows(CODE_ECRAN), ecran(s)).toBe(true);
     expect(s.shows(DEJA_PAYE_AIDE), ecran(s)).toBe(true);
+    expect(s.shows('Le paiement reste à confirmer'), 'Séra just said she paid').toBe(false);
 
     await s.type(DROP);
     await s.press(REMETTRE);

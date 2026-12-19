@@ -66,6 +66,12 @@
     "screenClass": "label"
   },
   {
+    "key": "assignment.itineraire_ouvrir",
+    "fr": "Ouvrir l'itinéraire",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
     "key": "assignment.itineraire_aide",
     "fr": "Le GPS mène au point exact de la cliente. Le repère reste votre guide.",
     "register": "neutral",
@@ -1086,6 +1092,12 @@
     "screenClass": "label"
   },
   {
+    "key": "sos.ouvrir",
+    "fr": "Ouvrir SOS",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
     "key": "sos.title",
     "fr": "SOS",
     "register": "neutral",
@@ -1096,6 +1108,12 @@
     "fr": "Maintenir pour envoyer",
     "register": "neutral",
     "screenClass": "general"
+  },
+  {
+    "key": "sos.hold_aide",
+    "fr": "Touchez deux fois et gardez le doigt posé.",
+    "register": "neutral",
+    "screenClass": "instruction"
   },
   {
     "key": "sos.queued",
@@ -1495,7 +1513,7 @@
   },
   {
     "key": "assignment.no_landmark",
-    "fr": "Le repère arrive bientôt.",
+    "fr": "Le repère n'est pas encore arrivé.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -2929,7 +2947,7 @@
   },
   {
     "key": "ramassage.garde_fournisseur",
-    "fr": "Garde : fournisseur",
+    "fr": "Garde confirmée : fournisseur",
     "register": "neutral",
     "screenClass": "label"
   },
@@ -2959,7 +2977,7 @@
   },
   {
     "key": "ramassage.garde_vous",
-    "fr": "Garde : vous",
+    "fr": "Garde confirmée : vous",
     "register": "neutral",
     "screenClass": "label"
   },
@@ -3232,6 +3250,12 @@
     "fr": "Enregistrez l'accord de la cliente avant le paiement.",
     "register": "money",
     "screenClass": "instruction"
+  },
+  {
+    "key": "remise.accord_paiement",
+    "fr": "Accord enregistré. Le paiement reste à confirmer.",
+    "register": "money",
+    "screenClass": "status"
   },
   {
     "key": "remise.enregistrer_accord",

@@ -235,7 +235,7 @@ function ramassageVisible(s: Screen): void {
     expect(s.texts().includes(e), `the stage « ${e} » is drawn: ${ecran(s)}`).toBe(true);
     expect(s.canPress(e), `the stage « ${e} » is a fact, never a button`).toBe(false);
   }
-  expect(s.shows('Garde : fournisseur'), ecran(s)).toBe(true);
+  expect(s.shows('Garde confirmée : fournisseur'), ecran(s)).toBe(true);
   expect(s.shows('Le colis reste chez le fournisseur.'), ecran(s)).toBe(true);
   expect(s.canPress('SOS'), ecran(s)).toBe(true);
   expect(s.canPress('Confirmer le départ'), 'no road before Séra places the parcel with him').toBe(false);
@@ -384,6 +384,24 @@ describe('R21 — the supplier’s photos, on their own screen, with what they c
     expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
     expect(choix(s).slice(0, 2), 'his first answer is kept').toEqual(['Oui:true', 'Non:false']);
     expect(appels(w, '/rider/verification')).toEqual([]);
+    s.unmount();
+  });
+
+  it('pack 02 — Android Back closes the photos like « Retour à la vérification »: his answers kept, nothing sent; on the questions Back is the phone\'s own', async () => {
+    const { s, w } = await auControle({ photos: [PHOTO] });
+    await s.press('Oui', 0);
+    await s.press('Voir les photos');
+    expect(s.shows('Photos de préparation'), ecran(s)).toBe(true);
+    let back = await s.back();
+    expect(back.reached, 'nobody listens for Back').toBeGreaterThan(0);
+    expect(back.handled).toBe(true);
+    expect(s.shows('Photos de préparation'), 'Back did not close the photos').toBe(false);
+    expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
+    expect(choix(s).slice(0, 2), 'Back lost his first answer').toEqual(['Oui:true', 'Non:false']);
+    back = await s.back();
+    expect(back.handled, 'Back was kept on the questions').toBe(false);
+    expect(choix(s).slice(0, 2)).toEqual(['Oui:true', 'Non:false']);
+    expect(appels(w, '/rider/verification'), 'Back sent his answers').toEqual([]);
     s.unmount();
   });
 });
@@ -590,9 +608,9 @@ describe('R30 — « Prêt à partir »: Séra placed the parcel with him, one a
       expect(s.texts().includes(e), `the stage « ${e} » is drawn: ${ecran(s)}`).toBe(true);
       expect(s.canPress(e)).toBe(false);
     }
-    expect(s.shows('Garde : vous'), ecran(s)).toBe(true);
+    expect(s.shows('Garde confirmée : vous'), ecran(s)).toBe(true);
     expect(s.shows('Séra a confirmé la prise en charge.'), ecran(s)).toBe(true);
-    expect(s.shows('Garde : fournisseur'), ecran(s)).toBe(false);
+    expect(s.shows('Garde confirmée : fournisseur'), ecran(s)).toBe(false);
     expect(s.shows('Appuyez quand vous partez. Séra note votre départ.'), ecran(s)).toBe(true);
     expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
     await s.press('Confirmer le départ');
