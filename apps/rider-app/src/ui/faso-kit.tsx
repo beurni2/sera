@@ -1,6 +1,7 @@
-import { Platform, Pressable, StatusBar, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+import { AccessibilityInfo, Platform, Pressable, StatusBar, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { C, DARK, GEO, L, rad, ty } from './faso';
+import { C, DARK, GEO, L, rad, TAILLE, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
 import { FpBar, FpPop } from './signature';
 import { IconRepere, IconEcouter, IconPause, IconScelle, IconCoche, IconMoto, IconChevron, type IconProps } from './icons';
@@ -44,9 +45,12 @@ export function FasoHeader({
 
 /** The account target (pack 02: 48 dp at the header's right once access is
  * complete). It opens the account sheet and sends nothing. */
-export function AccountButton({ label, a11yLabel, onPress }: { label: string; a11yLabel: string; onPress: () => void }) {
+export function AccountButton({
+  label, a11yLabel, onPress, ref,
+}: { label: string; a11yLabel: string; onPress: () => void; ref?: React.Ref<React.ComponentRef<typeof Pressable>> | undefined }) {
   return (
     <Pressable
+      ref={ref}
       style={({ pressed }) => [styles.account, pressed && styles.pressed]}
       onPress={onPress}
       accessibilityRole="button"
@@ -124,7 +128,7 @@ export function CourierDock({
 
 /* ── screen surfaces (planche cards + titles + buttons + pending) ─────────────── */
 
-/** The screen poster title — Bricolage 800, 23px, -.02em (planche R5/R6 l.228/260). */
+/** The screen poster title — Bricolage 800 at the pack's title size (pack 08: 24–28 sp). */
 export function PosterTitle({ children }: { children: React.ReactNode }) {
   return <Text style={styles.posterTitle}>{children}</Text>;
 }
@@ -142,9 +146,29 @@ export function Card({
 
 /** Secondary — the quiet outline arm (planche « Terminer mon service » / « Retour à
  * la file » : 48–50 h, 1.5 hairline border, transparent, sub text). */
-export function SecondaryButton({ label, onPress }: { label: string; onPress: () => void }) {
+/** Pack 09: « Announce material pending/result changes once ». Most waits
+ *  show only on the button he pressed (« Un instant… »), so the button says
+ *  it once when the wait starts; a page that opens already waiting is not
+ *  news, and where a pending line is on screen that line says it (it is a
+ *  live region), so the button stays quiet. Pending lines are counted in a
+ *  layout effect, which runs before any button's effect in the same commit. */
+let lignesAttente = 0;
+function useAttenteDite(label: string): boolean {
+  const attente = label === t('acts.sending');
+  const avant = useRef(attente);
+  useEffect(() => {
+    if (attente && !avant.current && lignesAttente === 0) AccessibilityInfo.announceForAccessibility(label);
+    avant.current = attente;
+  }, [attente, label]);
+  return attente;
+}
+
+export function SecondaryButton({
+  label, onPress, ref,
+}: { label: string; onPress: () => void; ref?: React.Ref<React.ComponentRef<typeof Pressable>> | undefined }) {
+  const attente = useAttenteDite(label);
   return (
-    <Pressable style={({ pressed }) => [styles.secondary, pressed && styles.pressed]} onPress={onPress} accessibilityRole="button">
+    <Pressable ref={ref} style={({ pressed }) => [styles.secondary, pressed && styles.pressed]} onPress={onPress} accessibilityRole="button" accessibilityState={{ busy: attente }}>
       <Text style={styles.secondaryText}>{label}</Text>
     </Pressable>
   );
@@ -173,12 +197,25 @@ const NOTICE: Record<NoticeTone, { bg: string; fg: string }> = {
   warn: { bg: C.warnBg, fg: C.warnFg },
   bad: { bg: C.dangerBg, fg: C.dangerFg },
 };
-export function Notice({ tone, lines, live }: { tone: NoticeTone; lines: readonly string[]; live?: boolean | undefined }) {
+export function Notice({
+  tone, lines, live, ref,
+}: {
+  tone: NoticeTone; lines: readonly string[]; live?: boolean | undefined;
+  /** Given when a page moves the screen reader to this notice (a refusal
+   *  under a field): the notice is then one stop, read whole. */
+  ref?: React.Ref<React.ComponentRef<typeof View>> | undefined;
+}) {
   const c = NOTICE[tone];
+  // `live` for a notice that answers what he just did, so a screen reader
+  // says it without a search; a standing state (« En ligne », « Rien à
+  // payer ») is read in order and never said again when its page comes back.
   return (
-    // `live` for a notice that answers what he just did, so a screen reader
-    // says it without a search; a standing state is read in order.
-    <View style={[styles.notice, { backgroundColor: c.bg }]} accessibilityLiveRegion={live === true ? 'polite' : 'none'}>
+    <View
+      ref={ref}
+      accessible={ref !== undefined}
+      style={[styles.notice, { backgroundColor: c.bg }]}
+      accessibilityLiveRegion={live === true ? 'polite' : 'none'}
+    >
       {lines.map((line) => <Text key={line} style={[styles.noticeText, { color: c.fg }]}>{line}</Text>)}
     </View>
   );
@@ -196,8 +233,11 @@ export function FactCard({ title, lines }: { title: string; lines: readonly stri
 }
 
 /** The four normal stages of a course (pack 02 § Stage and exception model):
- * Ramassage · En route · Remise · Terminée. Never pressable; a screen reader
- * hears the current stage as one sentence, not the bars. The caller passes a
+ * Ramassage · En route · Remise · Terminée. Only the current one is lit (the
+ * pack's drawings). Never pressable. A screen reader hears the current stage
+ * in the title's own name (`ScreenTitle etape`), right after the title: the
+ * strip is drawn above the title and Android reads siblings top to bottom,
+ * so the strip itself stays silent (pack 09: title first). The caller passes a
  * stage only from acts Séra confirmed — a return is not a fifth stage, and
  * gets no strip. */
 export type EtapeCourse = 'ramassage' | 'en_route' | 'remise' | 'terminee';
@@ -208,17 +248,20 @@ const ETAPE_KEY: Record<EtapeCourse, string> = {
   remise: 'etape.remise',
   terminee: 'etape.terminee',
 };
+const etapeDite = (current: EtapeCourse): string => `${t('manifeste.etape_prefixe')} ${t(ETAPE_KEY[current])}`;
 export function StageStrip({ current }: { current: EtapeCourse }) {
   const ici = ETAPES.indexOf(current);
   return (
     <View
       style={styles.stages}
       accessible
-      accessibilityLabel={`${t('manifeste.etape_prefixe')} ${t(ETAPE_KEY[current])}`}
+      accessibilityLabel={etapeDite(current)}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
     >
       {ETAPES.map((e, i) => (
         <View key={e} style={styles.stage}>
-          <View style={[styles.stageBar, i <= ici && styles.stageBarOn]} />
+          <View style={[styles.stageBar, i === ici && styles.stageBarOn]} />
           <Text style={[styles.stageLabel, i === ici && styles.stageLabelOn]}>{t(ETAPE_KEY[e])}</Text>
         </View>
       ))}
@@ -230,8 +273,15 @@ export function StageStrip({ current }: { current: EtapeCourse }) {
  * sweep, honest sub lines). Offline law: queued = pending, confers NOTHING — the
  * copy here may only promise what the code can keep (the safety-copy doctrine). */
 export function PendingNotice({ title, lines }: { title?: string | undefined; lines: readonly string[] }) {
+  useLayoutEffect(() => {
+    lignesAttente += 1;
+    return () => {
+      lignesAttente -= 1;
+    };
+  }, []);
   return (
-    <View style={styles.pending}>
+    // Pack 09: what is being sent is said once when it starts, never searched for.
+    <View style={styles.pending} accessibilityLiveRegion="polite">
       {title !== undefined && <Text style={styles.pendingTitle}>{title}</Text>}
       <FpBar />
       {lines.map((line) => <Text key={line} style={styles.pendingText}>{line}</Text>)}
@@ -254,7 +304,7 @@ export function VoicePlayRow({ label, time, playing, onPress }: { label: string;
           ? <IconPause size={ty('row').fontSize} color={C.onAccent} />
           : <IconEcouter size={ty('row').fontSize} color={C.onAccent} />}
       </View>
-      <Text style={styles.voiceLabel} numberOfLines={1}>{label}</Text>
+      <Text style={styles.voiceLabel} numberOfLines={2}>{label}</Text>
       <Text style={styles.voiceTime}>{time}</Text>
     </Pressable>
   );
@@ -306,7 +356,7 @@ export function LandmarkCard({
               <View style={styles.voiceGlyph}>
                 <IconMoto size={ty('row').fontSize} color={C.onAccent} />
               </View>
-              <Text style={styles.voiceLabel} numberOfLines={1}>{itineraire.label}</Text>
+              <Text style={styles.voiceLabel} numberOfLines={2}>{itineraire.label}</Text>
               <IconChevron size={ty('row').fontSize} color={C.ink} />
             </Pressable>
             <Text style={styles.itineraireAide}>{itineraire.aide}</Text>
@@ -345,8 +395,9 @@ export function RelaisRow({
   );
 }
 
-/** R5 check row (planche l.235–241): the label + a « conforme » toggle that fills
- * GREEN when set (okBg/okFg — conformity, never a shame red). The gate itself lives
+/** R5 check row (planche l.235–241): the label + a « conforme » toggle that
+ * fills cobalt when set — a selection he made, not something Séra recorded, so
+ * never the green of a confirmed fact (pack 08), and never a shame red. The gate itself lives
  * in custody-flow (bounded objective conformity — never quality/authenticity). The
  * app models a single checkbox; the planche's per-row bad-button is a demo affordance
  * the app does not have (the mismatch arm is the screen's one DangerButton). */
@@ -434,6 +485,18 @@ export function SealMark({ code, label }: { code: string; label: string }) {
   );
 }
 
+/** A code he shows or reads out (pack R18 « Code de ramassage »): a plain soft
+ * card, its name in bold and the code in cobalt. Not the seal mark: a code is
+ * not a seal, and nothing here is confirmed by drawing it. */
+export function CodeCarte({ code, label }: { code: string; label: string }) {
+  return (
+    <View style={styles.codeCarte}>
+      <Text style={styles.codeCarteNom}>{label}</Text>
+      <Text style={styles.codeCarteCode}>{code}</Text>
+    </View>
+  );
+}
+
 /** R9 « à la porte » — the inspection chrono (HANDOFF §4 R9 `inspecting` :
  * « carte chrono · Inspection en cours · mm:ss 18/800 live »). The buyer inspects;
  * the rider waits, with dignity. DISPLAY ONLY: the caller supplies the live
@@ -517,9 +580,19 @@ export function ListRow({
 /** The screen poster title (planche: « Mes courses » — Bricolage 800, 24px,
  * -.02em). The AppHeader carries the app identity; the body leads with the screen
  * name, as the planche does (two-title structure). */
-export function ScreenTitle({ children, ref }: { children: React.ReactNode; ref?: React.Ref<React.ComponentRef<typeof Text>> | undefined }) {
-  // Pack 09: a screen reader reads the page's title first and can jump to it.
-  return <Text ref={ref} style={styles.screenTitle} accessibilityRole="header">{children}</Text>;
+export function ScreenTitle({
+  children, ref, etape,
+}: {
+  children: React.ReactNode; ref?: React.Ref<React.ComponentRef<typeof Text>> | undefined;
+  /** The stage drawn above this title (`StageStrip`), said right after it. */
+  etape?: EtapeCourse | undefined;
+}) {
+  // Pack 09: a screen reader reads the page's title first and can jump to it,
+  // then the stage (« Read task title, stage, holder… in useful order »).
+  const nom = etape === undefined || typeof children !== 'string'
+    ? undefined
+    : `${children}${/[.!?…]$/.test(children) ? '' : '.'} ${etapeDite(etape)}`;
+  return <Text ref={ref} style={styles.screenTitle} accessibilityRole="header" accessibilityLabel={nom}>{children}</Text>;
 }
 
 /**
@@ -634,10 +707,11 @@ export function Body({ children, style }: { children: React.ReactNode; style?: S
 /** Primary CTA — amber ground, dark on-primary ink, Bricolage 800 (HANDOFF: CTA
  * primaire = or, texte sombre). One per screen; the shadow is the README's CTA glow. */
 export function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
+  const attente = useAttenteDite(label);
   return (
     <Pressable
       style={({ pressed }) => [styles.primary, disabled === true && styles.primaryDisabled, pressed && styles.pressed]}
-      onPress={onPress} disabled={disabled} accessibilityRole="button"
+      onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled: disabled === true, busy: attente }}
     >
       <Text style={[styles.primaryText, disabled === true && { color: C.disabledCtaFg }]}>{label}</Text>
     </Pressable>
@@ -647,13 +721,14 @@ export function PrimaryButton({ label, onPress, disabled }: { label: string; onP
  *  `disabled` (RETOUR-VIVANT-1) locks it while its act is in flight, the
  *  primary's own convention: the same disabled text token, nothing else. */
 export function GhostButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean | undefined }) {
+  const attente = useAttenteDite(label);
   return (
     <Pressable
       style={({ pressed }) => [styles.ghost, pressed && disabled !== true && styles.pressed]}
       onPress={onPress}
       disabled={disabled === true}
       accessibilityRole="button"
-      accessibilityState={{ disabled: disabled === true }}
+      accessibilityState={{ disabled: disabled === true, busy: attente }}
     >
       <Text style={[styles.ghostText, disabled === true && { color: C.disabledCtaFg }]}>{label}</Text>
     </Pressable>
@@ -703,18 +778,18 @@ const styles = StyleSheet.create({
   headerSub: { fontFamily: textFace(400), fontSize: 14, fontWeight: '400', color: C.sub },
   backChip: { alignSelf: 'flex-start', paddingHorizontal: L.outerInsetDp, minHeight: L.interactiveMinDp, justifyContent: 'center' },
   backChipText: { ...ty('caps'), color: C.accentDeepAlt },
-  account: { minWidth: L.interactiveMinDp, minHeight: L.interactiveMinDp, paddingHorizontal: 12, borderRadius: rad('tile'), backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
-  accountText: { fontFamily: textFace(700), fontSize: 14, fontWeight: '700', color: C.accentDeepAlt },
+  account: { minWidth: L.interactiveMinDp, minHeight: L.interactiveMinDp, paddingHorizontal: 12, borderRadius: rad('button'), backgroundColor: C.accentSoft, alignItems: 'center', justifyContent: 'center' },
+  accountText: { fontFamily: textFace(700), fontSize: TAILLE.boutonCalme, fontWeight: '700', color: C.accentDeepAlt },
 
-  posterTitle: { fontFamily: displayFace(800), fontSize: 23, fontWeight: '800', letterSpacing: 23 * -0.02, color: C.ink },
+  posterTitle: { fontFamily: displayFace(800), fontSize: TAILLE.titre, fontWeight: '800', letterSpacing: TAILLE.titre * -0.02, color: C.ink },
   surface: { backgroundColor: C.card, borderRadius: rad('card'), borderWidth: CARD_HAIR, borderColor: C.hairline, padding: 17, gap: 10 },
   surfaceAccent: { backgroundColor: C.tintCard, borderWidth: 1.5, borderColor: C.accent, shadowColor: C.accent, shadowOpacity: 0.3, shadowRadius: 18, shadowOffset: { width: 0, height: 12 }, elevation: 5 },
   surfaceInk: { backgroundColor: DARK.band, borderWidth: 0 },
 
-  secondary: { minHeight: 50, borderRadius: rad('buttonSecondary'), borderWidth: 1.5, borderColor: C.hairlineInput, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center', paddingHorizontal: GEO.paddingPx },
-  secondaryText: { fontFamily: textFace(700), fontSize: 13.5, fontWeight: '700', color: C.sub },
-  danger: { minHeight: 54, borderRadius: rad('button'), borderWidth: 2, borderColor: C.dangerBorder, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center', paddingHorizontal: GEO.paddingPx },
-  dangerText: { fontFamily: displayFace(800), fontSize: 14.5, fontWeight: '800', color: C.dangerFg },
+  secondary: { minHeight: L.interactiveMinDp, borderRadius: rad('buttonSecondary'), borderWidth: 1.5, borderColor: C.hairlineInput, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center', paddingHorizontal: GEO.paddingPx },
+  secondaryText: { fontFamily: textFace(700), fontSize: TAILLE.boutonCalme, fontWeight: '700', color: C.sub },
+  danger: { minHeight: L.primaryMinDp, borderRadius: rad('button'), borderWidth: 2, borderColor: C.dangerBorder, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center', paddingHorizontal: GEO.paddingPx },
+  dangerText: { fontFamily: displayFace(800), fontSize: TAILLE.bouton, fontWeight: '800', color: C.dangerFg },
 
   pending: { backgroundColor: C.card, borderRadius: rad('card'), borderWidth: CARD_HAIR, borderColor: C.hairline, padding: 16, gap: 11 },
   pendingTitle: { ...ty('caps'), color: C.ink },
@@ -726,29 +801,32 @@ const styles = StyleSheet.create({
   // ── R4 le repère + la voix ──
   landmark: { backgroundColor: C.card, borderRadius: rad('card'), borderWidth: 1.5, borderColor: C.accent, overflow: 'hidden', shadowColor: C.accent, shadowOpacity: 0.3, shadowRadius: 18, shadowOffset: { width: 0, height: 12 }, elevation: 5 },
   landmarkHead: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingVertical: 11, borderBottomWidth: CARD_HAIR, borderBottomColor: C.hairline },
-  landmarkZone: { fontFamily: textFace(700), fontSize: 11, fontWeight: '700', letterSpacing: 11 * 0.14, color: C.ink, flex: 1 },
-  specimenBadge: { backgroundColor: C.paper, borderRadius: 7, paddingVertical: 4, paddingHorizontal: 8 },
-  specimenText: { fontFamily: textFace(700), fontSize: 9.5, fontWeight: '700', letterSpacing: 9.5 * 0.06, color: C.sub },
+  landmarkZone: { fontFamily: textFace(700), fontSize: TAILLE.appui, fontWeight: '700', color: C.ink, flex: 1 },
+  specimenBadge: { backgroundColor: C.paper, borderRadius: rad('button'), paddingVertical: 4, paddingHorizontal: 8 },
+  specimenText: { fontFamily: textFace(700), fontSize: TAILLE.appui, fontWeight: '700', color: C.sub },
   landmarkBody: { padding: 16, gap: 4 },
-  landmarkLabel: { fontFamily: textFace(700), fontSize: 10, fontWeight: '700', letterSpacing: 10 * 0.14, color: C.sub, marginTop: 7 },
+  landmarkLabel: { fontFamily: textFace(700), fontSize: TAILLE.appui, fontWeight: '700', color: C.sub, marginTop: 7 },
   landmarkRepere: { fontFamily: displayFace(800), fontSize: 22, fontWeight: '800', lineHeight: 22 * 1.15, color: C.ink },
-  landmarkIndications: { ...ty('body', 'max'), color: C.body, fontSize: 15 },
-  voiceRow: { flexDirection: 'row', alignItems: 'center', gap: 11, marginTop: 13, padding: 9, borderRadius: rad('button'), borderWidth: CARD_HAIR, borderColor: C.hairlineInput, backgroundColor: C.tintCard },
-  voiceGlyph: { width: 38, height: 38, borderRadius: 11, backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
-  voiceLabel: { fontFamily: textFace(700), fontSize: 10.5, fontWeight: '700', letterSpacing: 10.5 * 0.1, textTransform: 'uppercase', color: C.ink, flex: 1 },
-  voiceTime: { fontFamily: textFace(700), fontSize: 12, fontWeight: '700', color: C.ink, fontVariant: ['tabular-nums'] },
-  itineraireAide: { ...ty('body', 'max'), color: C.sub, fontSize: 12.5, marginTop: 6 },
+  landmarkIndications: { ...ty('body', 'max'), color: C.body },
+  voiceRow: { flexDirection: 'row', alignItems: 'center', gap: 11, marginTop: 13, padding: 9, minHeight: L.interactiveMinDp, borderRadius: rad('button'), borderWidth: CARD_HAIR, borderColor: C.hairlineInput, backgroundColor: C.tintCard },
+  voiceGlyph: { width: 38, height: 38, borderRadius: rad('button'), backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
+  voiceLabel: { fontFamily: textFace(700), fontSize: TAILLE.bouton, fontWeight: '700', color: C.ink, flex: 1 },
+  voiceTime: { fontFamily: textFace(700), fontSize: TAILLE.appui, fontWeight: '700', color: C.ink, fontVariant: ['tabular-nums'] },
+  itineraireAide: { ...ty('body', 'min'), color: C.sub, marginTop: 6 },
 
   // ── R5 check row · R7 seal card ──
-  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: 44, paddingVertical: 9 },
+  checkRow: { flexDirection: 'row', alignItems: 'center', gap: 9, minHeight: L.interactiveMinDp, paddingVertical: 9 },
   checkLabel: { ...ty('row'), color: C.ink, flex: 1 },
-  checkLabelOn: { color: C.okFg },
-  checkBtn: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  checkLabelOn: { color: C.accent },
+  checkBtn: { width: 40, height: 40, borderRadius: rad('button'), alignItems: 'center', justifyContent: 'center' },
   checkBtnOff: { borderWidth: 1, borderColor: C.hairlineInput, backgroundColor: C.card },
-  checkBtnOn: { borderWidth: 2, borderColor: C.okFg, backgroundColor: C.okBg },
+  checkBtnOn: { borderWidth: 2, borderColor: C.accent, backgroundColor: C.accentSoft },
   sealCard: { flexDirection: 'row', alignItems: 'center', gap: 11, backgroundColor: C.card, borderRadius: rad('card'), borderWidth: 1.5, borderColor: C.accent, paddingVertical: 14, paddingHorizontal: 16 },
   sealCode: { fontFamily: displayFace(800), fontSize: 21, fontWeight: '800', letterSpacing: 21 * 0.1, color: C.ink, fontVariant: ['tabular-nums'], flex: 1 },
   sealLabel: { ...ty('caps'), color: C.sub, textTransform: 'none' },
+  codeCarte: { backgroundColor: C.tintCard, borderRadius: rad('card'), paddingVertical: 14, paddingHorizontal: L.outerInsetDp, gap: 8 },
+  codeCarteNom: { ...ty('row'), color: C.ink },
+  codeCarteCode: { fontFamily: displayFace(800), fontSize: 21, fontWeight: '800', letterSpacing: 21 * 0.1, color: C.accent, fontVariant: ['tabular-nums'] },
   // R9 inspection chrono — a gold-tinted card; the mm:ss reads as the clock (18/800
   // tabular, so the width never jitters as it ticks). Display only; no franc, no seal.
   chronoCard: { backgroundColor: C.tintCard, borderRadius: rad('card'), borderWidth: 1.5, borderColor: C.accent, paddingVertical: 14, paddingHorizontal: 16, gap: 8 },
@@ -764,7 +842,7 @@ const styles = StyleSheet.create({
   relaisDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.accentSoft },
   relaisPrivacy: { ...ty('caps'), color: DARK.bandText, flex: 1 },
   relaisHangUp: { backgroundColor: C.card, borderRadius: rad('pill'), paddingVertical: 8, paddingHorizontal: 14 },
-  relaisHangUpText: { ...ty('pill'), color: C.ink, textTransform: 'uppercase' },
+  relaisHangUpText: { ...ty('pill'), color: C.ink },
   proofSeal: { width: 78, height: 78, borderRadius: rad('pill'), backgroundColor: C.okBg, alignItems: 'center', justifyContent: 'center', shadowColor: C.okBg, shadowOpacity: 0.5, shadowRadius: 20, shadowOffset: { width: 0, height: 14 }, elevation: 6 },
   celScrim: { ...StyleSheet.absoluteFill, backgroundColor: DARK.celebrationScrim, alignItems: 'center', justifyContent: 'center', gap: 20, paddingHorizontal: 32 },
   celRule: { width: 132, height: 0, borderTopWidth: 3, borderStyle: 'dashed', borderColor: C.okBg },
@@ -775,17 +853,17 @@ const styles = StyleSheet.create({
   // would read as near-black on near-black here, so this takes the band's text.
   celNote: { ...ty('body', 'max'), color: DARK.bandText, textAlign: 'center' },
   celSealWrap: { alignItems: 'center' },
-  celTitle: { fontFamily: displayFace(800), fontSize: 30, fontWeight: '800', letterSpacing: 30 * 0.02, color: DARK.bandText, textAlign: 'center' },
-  celSub: { fontFamily: textFace(700), fontSize: 11, fontWeight: '700', letterSpacing: 11 * 0.12, textTransform: 'uppercase', color: C.okBg, textAlign: 'center' },
+  celTitle: { fontFamily: displayFace(800), fontSize: TAILLE.titreMax, fontWeight: '800', letterSpacing: TAILLE.titreMax * 0.02, color: DARK.bandText, textAlign: 'center' },
+  celSub: { fontFamily: textFace(700), fontSize: TAILLE.appui, fontWeight: '700', color: C.okBg, textAlign: 'center' },
 
   chip: { alignSelf: 'flex-start', paddingVertical: 4, paddingHorizontal: 9, borderRadius: rad('pill') },
-  chipText: { ...ty('pill'), textTransform: 'uppercase' },
+  chipText: { ...ty('pill') },
 
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderRadius: rad('card'), borderWidth: CARD_HAIR, borderColor: C.hairline, padding: 14, minHeight: 64 },
   rowMutedCard: { backgroundColor: C.dim, borderColor: C.hairlineStrong },
 
   // ── R2 course card (planche R2 lines 107–138): editorial card, no glyph tile ──
-  screenTitle: { fontFamily: displayFace(800), fontSize: 24, fontWeight: '800', letterSpacing: 24 * -0.02, color: C.ink },
+  screenTitle: { fontFamily: displayFace(800), fontSize: TAILLE.titre, fontWeight: '800', letterSpacing: TAILLE.titre * -0.02, color: C.ink },
   courseCard: { borderRadius: rad('tile'), backgroundColor: C.card, paddingVertical: 15, paddingHorizontal: 16 },
   courseProposed: {
     borderWidth: 1.5, borderColor: C.accent, paddingLeft: 20,
@@ -797,21 +875,21 @@ const styles = StyleSheet.create({
   courseDone: { borderWidth: CARD_HAIR, borderColor: C.hairline, backgroundColor: C.tintCard, opacity: 0.7 },
   courseBar: { position: 'absolute', left: 0, top: 14, bottom: 14, width: 4, borderTopRightRadius: 4, borderBottomRightRadius: 4, backgroundColor: C.accent },
   courseTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  courseCode: { fontFamily: textFace(700), fontSize: 11, fontWeight: '700', color: C.sub, fontVariant: ['tabular-nums'] },
-  courseDeadline: { marginLeft: 'auto', fontFamily: textFace(700), fontSize: 12, fontWeight: '700', color: C.accentDeepAlt, fontVariant: ['tabular-nums'] },
-  courseTitle: { marginTop: 8, fontFamily: textFace(700), fontSize: 15.5, fontWeight: '700', color: C.ink },
-  courseTitleDone: { fontFamily: textFace(600), fontSize: 14, fontWeight: '600', color: C.sub },
-  courseSub: { marginTop: 2, fontFamily: textFace(400), fontSize: 12, fontWeight: '400', color: C.sub },
+  courseCode: { fontFamily: textFace(700), fontSize: TAILLE.appui, fontWeight: '700', color: C.sub, fontVariant: ['tabular-nums'] },
+  courseDeadline: { marginLeft: 'auto', fontFamily: textFace(700), fontSize: TAILLE.appui, fontWeight: '700', color: C.accentDeepAlt, fontVariant: ['tabular-nums'] },
+  courseTitle: { marginTop: 8, fontFamily: textFace(700), fontSize: TAILLE.corps, fontWeight: '700', color: C.ink },
+  courseTitleDone: { fontFamily: textFace(600), fontSize: TAILLE.appui, fontWeight: '600', color: C.sub },
+  courseSub: { marginTop: 2, fontFamily: textFace(400), fontSize: TAILLE.appui, fontWeight: '400', color: C.sub },
   pill: { alignSelf: 'flex-start', paddingVertical: 4, paddingHorizontal: 8, borderRadius: rad('pill') },
-  pillText: { fontFamily: textFace(700), fontSize: 9.5, fontWeight: '700', letterSpacing: 9.5 * 0.08, textTransform: 'uppercase' },
+  pillText: { fontFamily: textFace(700), fontSize: TAILLE.appui, fontWeight: '700' },
   lineagePill: { alignSelf: 'flex-start', paddingVertical: 3, paddingHorizontal: 7, borderRadius: rad('pill'), borderWidth: CARD_HAIR, borderColor: C.accentDeep },
-  lineagePillText: { fontFamily: textFace(700), fontSize: 9, fontWeight: '700', letterSpacing: 9 * 0.08, textTransform: 'uppercase', color: C.accentDeepAlt },
+  lineagePillText: { fontFamily: textFace(700), fontSize: TAILLE.appui, fontWeight: '700', color: C.accentDeepAlt },
   // ── long-status adaptation: full-width, sentence-case, WRAPPING (never clips) ──
   statusLine: { marginTop: 8, gap: 6 }, // column: alignSelf 'stretch' children fill the card width
   pillFull: { alignSelf: 'stretch', paddingVertical: 6, paddingHorizontal: 10, borderRadius: rad('tile') },
-  pillTextFull: { fontFamily: textFace(700), fontSize: 12, fontWeight: '700', lineHeight: 12 * 1.4 },
+  pillTextFull: { fontFamily: textFace(700), fontSize: TAILLE.appui, fontWeight: '700', lineHeight: TAILLE.appui * 1.4 },
   lineagePillFull: { alignSelf: 'stretch', paddingVertical: 6, paddingHorizontal: 10, borderRadius: rad('tile'), borderWidth: CARD_HAIR, borderColor: C.accentDeep },
-  lineagePillTextFull: { fontFamily: textFace(700), fontSize: 12, fontWeight: '700', color: C.accentDeepAlt, lineHeight: 12 * 1.4 },
+  lineagePillTextFull: { fontFamily: textFace(700), fontSize: TAILLE.appui, fontWeight: '700', color: C.accentDeepAlt, lineHeight: TAILLE.appui * 1.4 },
 
   glyphTile: { width: 44, height: 44, borderRadius: rad('tile'), backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center' },
   glyphTileMuted: { backgroundColor: C.hairlineStrong },
@@ -852,20 +930,20 @@ const styles = StyleSheet.create({
   body: { ...ty('body', 'max'), color: C.body },
 
   primary: {
-    minHeight: 54, borderRadius: rad('button'), backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: GEO.paddingPx,
+    minHeight: L.primaryMinDp, borderRadius: rad('button'), backgroundColor: C.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: GEO.paddingPx,
     shadowColor: C.accent, shadowOpacity: 0.4, shadowRadius: 15, shadowOffset: { width: 0, height: 8 }, elevation: 4,
   },
   primaryDisabled: { backgroundColor: C.disabledCta, shadowOpacity: 0, elevation: 0 },
-  primaryText: { fontFamily: displayFace(800), fontSize: 15, fontWeight: '800', color: C.onAccent },
-  ghost: { minHeight: 48, borderRadius: rad('buttonSecondary'), borderWidth: 1.5, borderColor: C.hairlineStrong, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: GEO.paddingPx },
+  primaryText: { fontFamily: displayFace(800), fontSize: TAILLE.bouton, fontWeight: '800', color: C.onAccent },
+  ghost: { minHeight: L.interactiveMinDp, borderRadius: rad('buttonSecondary'), borderWidth: 1.5, borderColor: C.hairlineStrong, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center', paddingHorizontal: GEO.paddingPx },
   ghostText: { ...ty('row'), color: C.sub },
 
   cells: { flexDirection: 'row', gap: 8, justifyContent: 'center' },
-  cell: { width: 44, height: 54, borderRadius: 13, borderWidth: 1.5, borderColor: C.hairlineInput, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
+  cell: { width: 44, height: 54, borderRadius: rad('button'), borderWidth: 1.5, borderColor: C.hairlineInput, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   cellActive: { borderWidth: 2, borderColor: C.accent },
   cellText: { fontFamily: displayFace(800), fontSize: 24, fontWeight: '800', color: C.ink, fontVariant: ['tabular-nums'] },
   keypad: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', maxWidth: 3 * 54 + 2 * 8 + 40, alignSelf: 'center' },
-  key: { width: 54, height: 54, borderRadius: 14, borderWidth: CARD_HAIR, borderColor: C.hairline, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
+  key: { width: 54, height: 54, borderRadius: rad('button'), borderWidth: CARD_HAIR, borderColor: C.hairline, backgroundColor: C.card, alignItems: 'center', justifyContent: 'center' },
   keyBlank: { width: 54, height: 54 },
   keyPressed: { transform: [{ scale: 0.92 }], backgroundColor: C.dim },
   keyText: { fontFamily: displayFace(700), fontSize: 22, fontWeight: '700', color: C.ink },

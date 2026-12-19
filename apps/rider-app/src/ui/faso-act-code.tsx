@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { C, GEO, rad, ty } from './faso';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { C, GEO, L, rad, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
 import { Body, Card, Notice, PrimaryButton, ScreenTitle } from './faso-kit';
 
@@ -120,6 +120,17 @@ export function FasoActCode({
   const [typed, setTyped] = useState('');
   const photoReady = photo === undefined || photo.optional === true || photo.taken;
   const ready = typed.trim() !== '' && !working && canSend !== false && photoReady && photo?.busy !== true;
+  // Pack 08/09: a code Séra did not take (or did not answer) takes the reader
+  // to the answer under the field, once per answer. The answer already there
+  // when this page comes back (after « Moi », after SOS) is not news.
+  const reponse = useRef<React.ComponentRef<typeof View>>(null);
+  const echecLu = working || outcome === undefined || outcome.tone === 'ok' ? null : `${outcome.title}\n${outcome.hint ?? ''}`;
+  const echecVu = useRef(echecLu);
+  useEffect(() => {
+    if (echecLu === echecVu.current) return;
+    echecVu.current = echecLu;
+    if (echecLu !== null && reponse.current !== null) AccessibilityInfo.sendAccessibilityEvent(reponse.current, 'focus');
+  }, [echecLu]);
 
   return (
     <View style={styles.wrap}>
@@ -181,8 +192,12 @@ export function FasoActCode({
 
       {outcome !== undefined && !working ? (
         <View
+          ref={reponse}
+          accessible
           style={[styles.outcome, outcome.tone === 'ok' ? styles.outcomeOk : styles.outcomePlain]}
-          accessibilityLiveRegion="polite"
+          // A refusal is said by moving the reader to it; a live region too
+          // would say it twice (pack 09: once).
+          accessibilityLiveRegion={outcome.tone === 'ok' ? 'polite' : 'none'}
         >
           <Text style={styles.outcomeTitle}>{outcome.title}</Text>
           {outcome.hint !== undefined ? <Text style={styles.outcomeHint}>{outcome.hint}</Text> : null}
@@ -228,10 +243,10 @@ const styles = StyleSheet.create({
     fontFamily: textFace(700),
     color: C.ink,
     // Secondary to the send, but still a real target for a thumb in the sun.
-    minHeight: 44,
-    lineHeight: 44,
+    minHeight: L.interactiveMinDp,
+    lineHeight: L.interactiveMinDp,
     textAlign: 'center',
-    borderRadius: rad('card'),
+    borderRadius: rad('button'),
     backgroundColor: C.paper,
     overflow: 'hidden',
   },
@@ -251,9 +266,9 @@ const styles = StyleSheet.create({
     gap: 10,
     // ≥48 dp on both answers (pack R20) — a mis-tap here costs a supplier a
     // fault record, so neither is a small one.
-    minHeight: 48,
+    minHeight: L.interactiveMinDp,
     paddingHorizontal: 14,
-    borderRadius: rad('card'),
+    borderRadius: rad('button'),
     borderWidth: 1,
     borderColor: C.hairlineInput,
     backgroundColor: C.card,
@@ -261,10 +276,6 @@ const styles = StyleSheet.create({
   checkChoiceText: { ...ty('body'), fontFamily: textFace(700), color: C.sub },
   checkMark: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: C.sub },
   checkMarkOn: { borderWidth: 6, borderColor: C.ink },
-  checkYes: { backgroundColor: C.okBg, borderColor: C.okFg },
-  checkNo: { backgroundColor: C.warnBg, borderColor: C.warnFg },
-  checkYesText: { color: C.okFg },
-  checkNoText: { color: C.warnFg },
   choixListe: { gap: 8 },
   choixLigne: { flex: 0 },
   choixOn: { backgroundColor: C.accentSoft, borderColor: C.accent },
@@ -358,8 +369,9 @@ export function FasoCheckAnswer({
   readonly labels: { readonly yes: string; readonly no: string };
 }) {
   // Séra R4 (pack R20): the question above, its two answers below as one
-  // radio group; the chosen one carries a filled mark AND its colour, so it
-  // reads without colour too. Neither is chosen until he chooses.
+  // radio group; the chosen one carries a filled mark AND the cobalt of a
+  // selection, so it reads without colour too. Neither is chosen until he
+  // chooses, and a chosen « Oui » is not green: nothing is recorded yet.
   return (
     <View style={styles.checkRow}>
       <Text style={styles.checkLabel}>{label}</Text>
@@ -373,10 +385,10 @@ export function FasoCheckAnswer({
               accessibilityState={{ checked: choisi, disabled: locked }}
               disabled={locked}
               onPress={() => onAnswer(value)}
-              style={[styles.checkChoice, choisi && (value ? styles.checkYes : styles.checkNo)]}
+              style={[styles.checkChoice, choisi && styles.choixOn]}
             >
               <View style={[styles.checkMark, choisi && styles.checkMarkOn]} />
-              <Text style={[styles.checkChoiceText, choisi && (value ? styles.checkYesText : styles.checkNoText)]}>
+              <Text style={[styles.checkChoiceText, choisi && styles.choixOnText]}>
                 {value ? labels.yes : labels.no}
               </Text>
             </Pressable>

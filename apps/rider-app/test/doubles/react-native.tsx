@@ -282,8 +282,10 @@ export const Linking = {
  *  turns reduced motion on with `__mouvementReduit`, the way the OS tells an
  *  app (`reduceMotionChanged`). Whether anything moves is not a walk's to say.
  *  `sendAccessibilityEvent` only RECORDS which element the app asked a screen
- *  reader to move to (the host-ref token `mountRider` hands out): whether
- *  TalkBack really goes there, and what it says, is his phone's answer. */
+ *  reader to move to (the host-ref token `mountRider` hands out), and
+ *  `announceForAccessibility` only RECORDS the words the app asked it to say
+ *  (type « annonce »): whether TalkBack really goes there or says them, and
+ *  when, is his phone's answer. */
 const evenementsAccessibilite: Array<{ cible: unknown; type: string }> = [];
 const ecouteursMouvement = new Set<(reduit: boolean) => void>();
 let mouvementReduit = false;
@@ -296,6 +298,9 @@ export const AccessibilityInfo = {
   },
   sendAccessibilityEvent: (cible: unknown, type: string): void => {
     evenementsAccessibilite.push({ cible, type });
+  },
+  announceForAccessibility: (texte: string): void => {
+    evenementsAccessibilite.push({ cible: texte, type: 'annonce' });
   },
 };
 /** TEST HOOK — the phone's reduced-motion setting changes; RETURNS how many

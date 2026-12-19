@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import {
+  AccessibilityInfo,
   AppState,
   BackHandler,
   Image,
@@ -295,7 +296,7 @@ import {
 } from './src/net/act-memory';
 import { FasoActCode, FasoCheckAnswer, FasoChoix } from './src/ui/faso-act-code';
 import { FpIn, FpPulseDot, QuoteRule as FasoQuoteRule, CornerTicks as FasoCornerTicks } from './src/ui/signature';
-import { C as FASO, L as LAYOUT } from './src/ui/faso';
+import { C as FASO, L as LAYOUT, TAILLE } from './src/ui/faso';
 import {
   FasoHeader,
   CourseCard as FasoCourseCard,
@@ -305,6 +306,7 @@ import {
   LandmarkCard as FasoLandmarkCard,
   CheckRow as FasoCheckRow,
   SealMark as FasoSealMark,
+  CodeCarte as FasoCodeCarte,
   ProofSeal as FasoProofSeal,
   Celebration as FasoCelebration,
   CourierDock as FasoCourierDock,
@@ -4294,6 +4296,45 @@ export default function App() {
     setCompte(null);
   }, [accesComplet]);
   /**
+   * Pack 09: a page laid over Service takes the screen reader to its title,
+   * and closing it gives the reader back to the control that opened it.
+   * R60 asks something that cannot be taken back, so it starts on the safe
+   * answer (« Rester en ligne »). Each moves the reader once, on the change.
+   * Séra's « en ligne », the answer to « Passer en ligne », is said once when
+   * it lands; the R12 line itself is a standing state, never a live region.
+   */
+  const titreCompte = useRef<React.ComponentRef<typeof Text>>(null);
+  const titreConfidentialite = useRef<React.ComponentRef<typeof Text>>(null);
+  const boutonConfidentialite = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const boutonMoi = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const boutonRester = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const boutonFin = useRef<React.ComponentRef<typeof Pressable>>(null);
+  const compteAvant = useRef<typeof compteOuvert>(null);
+  useEffect(() => {
+    const avant = compteAvant.current;
+    compteAvant.current = compteOuvert;
+    if (avant === compteOuvert) return;
+    const cible = compteOuvert === 'compte'
+      ? (avant === 'confidentialite' ? boutonConfidentialite.current : titreCompte.current)
+      : compteOuvert === 'confidentialite' ? titreConfidentialite.current : boutonMoi.current;
+    if (cible !== null) AccessibilityInfo.sendAccessibilityEvent(cible, 'focus');
+  }, [compteOuvert]);
+  const finAvant = useRef(false);
+  useEffect(() => {
+    const fin = ecranService === 'fin';
+    const avant = finAvant.current;
+    finAvant.current = fin;
+    if (fin === avant) return;
+    const cible = fin ? boutonRester.current : boutonFin.current;
+    if (cible !== null) AccessibilityInfo.sendAccessibilityEvent(cible, 'focus');
+  }, [ecranService]);
+  const ecranAvant = useRef(ecranService);
+  useEffect(() => {
+    const avant = ecranAvant.current;
+    ecranAvant.current = ecranService;
+    if (avant === 'hors' && ecranService === 'attente') AccessibilityInfo.announceForAccessibility(t('service.en_ligne_ok'));
+  }, [ecranService]);
+  /**
    * Pack 02 « Back, interruption and restoration »: Android Back closes the
    * topmost sheet, the photo viewer or a confirmation not yet sent, exactly as
    * that page's own button does. It never sends an act and never undoes one:
@@ -4479,6 +4520,7 @@ export default function App() {
             <View style={styles.headerRight}>
               {headerChip === null ? null : <FasoStatusChip tone={wiredOnShift === true ? 'ok' : 'muted'} label={headerChip} />}
               <FasoAccountButton
+                ref={boutonMoi}
                 label={t('compte.moi')}
                 a11yLabel={t('compte.ouvrir')}
                 onPress={() => {
@@ -4585,7 +4627,7 @@ export default function App() {
                he is, his access, his certification, and the notice one tap
                away. No sign-out: the app has none to offer. */
             <FpIn style={styles.stackGap}>
-              <FasoScreenTitle>{t('compte.titre')}</FasoScreenTitle>
+              <FasoScreenTitle ref={titreCompte}>{t('compte.titre')}</FasoScreenTitle>
               {compteAvis !== null ? <FasoNotice tone="warn" live lines={[t(compteAvis)]} /> : null}
               {liveSession !== null && liveSession.displayName !== '' ? (
                 <FasoFactCard title={t('compte.identite')} lines={[liveSession.displayName]} />
@@ -4597,14 +4639,14 @@ export default function App() {
                 disabled={relecture}
                 onPress={actualiserAcces}
               />
-              <FasoSecondaryButton label={t('compte.confidentialite')} onPress={() => setCompte('confidentialite')} />
+              <FasoSecondaryButton ref={boutonConfidentialite} label={t('compte.confidentialite')} onPress={() => setCompte('confidentialite')} />
               <FasoSecondaryButton label={t('sos.close')} onPress={() => setCompte(null)} />
             </FpIn>
           ) : WIRED && compteOuvert === 'confidentialite' ? (
             /* R66 « Confidentialité » — the notice he accepted, in full, with
                its version; nothing to accept again here. */
             <FpIn style={styles.stackGap}>
-              <FasoScreenTitle>{t('compte.confidentialite')}</FasoScreenTitle>
+              <FasoScreenTitle ref={titreConfidentialite}>{t('compte.confidentialite')}</FasoScreenTitle>
               <FasoCard>
                 {liveSession !== null && numeroNotice(liveSession.noticeVersion) !== null ? (
                   <FasoBody style={styles.noticeVersion}>{`${t('privacy.version')} ${numeroNotice(liveSession.noticeVersion)}`}</FasoBody>
@@ -4655,9 +4697,11 @@ export default function App() {
              * instead of offering a button that would record nothing.
              */
             <FpIn style={styles.stackGap}>
+              {/* Pack 09: title first, then the stage. The strip is drawn
+                  above the title and stays silent; the title says the stage. */}
               {etapeStrip !== null ? <FasoStageStrip current={etapeStrip} /> : null}
               {surRouteRetour ? <FasoOverline>{t('retour.surtitre')}</FasoOverline> : null}
-              <FasoScreenTitle>{titreCourse}</FasoScreenTitle>
+              <FasoScreenTitle etape={etapeStrip ?? undefined}>{titreCourse}</FasoScreenTitle>
               {/**
                 * ═══ COURSIER-EN-SERVICE (founder report 2026-08-08) ═══
                 *
@@ -4753,7 +4797,7 @@ export default function App() {
                     disabled={serviceBusy}
                     onPress={() => acteService('end')}
                   />
-                  {serviceBusy ? null : <FasoSecondaryButton label={t('service.rester')} onPress={() => setFinDemandee(false)} />}
+                  {serviceBusy ? null : <FasoSecondaryButton ref={boutonRester} label={t('service.rester')} onPress={() => setFinDemandee(false)} />}
                 </>
               ) : ecranService === 'hors' ? (
                 /* R09 (R10 while Séra is asked, R62 once it confirmed the end). */
@@ -4937,7 +4981,7 @@ export default function App() {
                       ) : null}
                       {liveAssignment.codeRamassage !== null && liveAssignment.ramassageConfirmeAt === null ? (
                         <>
-                          <FasoSealMark code={liveAssignment.codeRamassage} label={t('ramassage.titre')} />
+                          <FasoCodeCarte code={liveAssignment.codeRamassage} label={t('ramassage.titre')} />
                           <FasoBody>{t('ramassage.dire')}</FasoBody>
                         </>
                       ) : null}
@@ -5226,7 +5270,7 @@ export default function App() {
                       <FasoCard>
                         <FasoBody>{t('manifeste.fin_autorisee')}</FasoBody>
                       </FasoCard>
-                      <FasoSecondaryButton label={t('shift.end_action')} onPress={() => setFinDemandee(true)} />
+                      <FasoSecondaryButton ref={boutonFin} label={t('shift.end_action')} onPress={() => setFinDemandee(true)} />
                     </>
                   ) : null}
                   {/* REPROGRAMMATION-1 — the 2e passage the founder fixed: said
@@ -5589,7 +5633,7 @@ export default function App() {
                                 <FasoPendingNotice title={t('retour.code_attente')} lines={[t('retour.two_keys')]} />
                               ) : (
                                 <>
-                                  <FasoSealMark code={liveAssignment.codeRetour} label={t('retour.code_titre')} />
+                                  <FasoCodeCarte code={liveAssignment.codeRetour} label={t('retour.code_titre')} />
                                   <FasoBody>{t('retour.dire')}</FasoBody>
                                   <FasoCard>
                                     <FasoStatusChip tone="warn" label={t('retour.attente_vendeur')} />
@@ -6232,7 +6276,7 @@ export default function App() {
                        once the desk authorized it (SE3.2) — the registry
                        refuses a custody-holding end anyway; this keeps the
                        trap off the screen. It opens the confirmation (R60). */
-                    <FasoSecondaryButton label={t('shift.end_action')} onPress={() => setFinDemandee(true)} />
+                    <FasoSecondaryButton ref={boutonFin} label={t('shift.end_action')} onPress={() => setFinDemandee(true)} />
                   ) : null}
                 </>
               )}
@@ -7006,12 +7050,11 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
     alignItems: 'center',
   },
+  // Pack 08: supporting text 14 sp at least, no capitals.
   previewBannerText: {
     color: FASO.warnFg,
-    fontSize: T.labelXS.size,
-    lineHeight: T.labelXS.size * T.labelXS.lh,
-    fontWeight: '800',
-    letterSpacing: T.labelXS.ls,
-    textTransform: 'uppercase',
+    fontSize: TAILLE.appui,
+    lineHeight: TAILLE.appui * 1.4,
+    fontWeight: '700',
   },
 });

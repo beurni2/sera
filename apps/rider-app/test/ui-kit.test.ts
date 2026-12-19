@@ -1,3 +1,4 @@
+import { TAILLE, ty } from '../src/ui/faso';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -78,10 +79,19 @@ describe('WO-6.1 Grand Teint visual layer (rider-app)', () => {
      * /legacy `landmark.*` tokens (which no live module reads any more) would be
      * a package tautology dressed as a product gate.
      */
+    // Since the R4 sizes (pack 08) a step names its size through the bridge:
+    // a number, a pack size (TAILLE) or a type role (ty) — all resolved here.
     const sizeOf = (key: string): number => {
-      const m = new RegExp(`${key}: \\{[^}]*fontSize: (\\d+(?:\\.\\d+)?)`).exec(kit);
-      expect(m, `${key} has no fontSize in faso-kit — the ladder cannot be read`).not.toBeNull();
-      return Number(m?.[1]);
+      const style = new RegExp(`\\n  ${key}: \\{([^}]*)\\}`).exec(kit)?.[1] ?? '';
+      const nombre = /fontSize: (\d+(?:\.\d+)?)/.exec(style);
+      const taille = /fontSize: TAILLE\.(\w+)/.exec(style);
+      const role = /\.\.\.ty\('(\w+)'(?:, '(min|max)')?\)/.exec(style);
+      const n = nombre !== null ? Number(nombre[1])
+        : taille !== null ? TAILLE[taille[1] as keyof typeof TAILLE]
+        : role !== null ? ty(role[1] as Parameters<typeof ty>[0], (role[2] ?? 'max') as 'min' | 'max').fontSize
+        : null;
+      expect(n, `${key} has no size in faso-kit — the ladder cannot be read`).not.toBeNull();
+      return n ?? 0;
     };
     const [repere, indications, zone] = [sizeOf('landmarkRepere'), sizeOf('landmarkIndications'), sizeOf('landmarkZone')];
     expect(repere, `repère ${repere} must head the block over indications ${indications}`).toBeGreaterThan(indications);
@@ -111,13 +121,14 @@ describe('WO-6.1 Grand Teint visual layer (rider-app)', () => {
     expect(verify).toMatch(/<FasoDangerButton label=\{t\('verify\.refuse_action'\)\}/);
   });
 
-  it('the checklist renders as CheckRow — label + conformity toggle, ≥44px targets', () => {
-    // WO-FP-SERA: the Faso check row — a green « conforme » toggle (okBg/okFg), the
-    // whole row a ≥44px target. The gate lives in custody-flow, never in the skin.
+  it('the checklist renders as CheckRow — label + conformity toggle, ≥48 dp targets', () => {
+    // WO-FP-SERA: the Faso check row — a « conforme » toggle, the whole row a
+    // 48 dp target (pack 08). Ticked is a selection he made, so cobalt, never
+    // the green Séra keeps for what it recorded. The gate lives in custody-flow.
     const kit = read('src/ui/faso-kit.tsx');
     expect(kit).toMatch(/export function CheckRow/);
-    expect(kit).toMatch(/checkRow: \{[^}]*minHeight: 44/s);
-    expect(kit).toMatch(/checkBtnOn: \{[^}]*backgroundColor: C\.okBg/s);
+    expect(kit).toMatch(/checkRow: \{[^}]*minHeight: L\.interactiveMinDp/s);
+    expect(kit).toMatch(/checkBtnOn: \{[^}]*backgroundColor: C\.accentSoft/s);
     const app = read('App.tsx');
     expect(app).toMatch(/<FasoCheckRow key=\{id\} label=\{t\(`check\.\$\{id\}`\)\}/);
   });

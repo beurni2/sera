@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, StyleSheet, Text, TextInput, View } from 'react-native';
 import { C, GEO, L, rad, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
 import { Body, Notice, PrimaryButton, ScreenTitle } from './faso-kit';
@@ -55,6 +55,12 @@ export function FasoSignIn({
   const [typed, setTyped] = useState('');
   // Derived, never stored: null until what was typed reads as a code.
   const confirmed = normalizeRiderCode(typed);
+  // Pack 08/09: after a refusal the reader goes to it, once per answer.
+  const erreur = useRef<React.ComponentRef<typeof View>>(null);
+  const refusLu = working || refusal === undefined ? null : `${refusal.title}\n${refusal.hint}`;
+  useEffect(() => {
+    if (refusLu !== null && erreur.current !== null) AccessibilityInfo.sendAccessibilityEvent(erreur.current, 'focus');
+  }, [refusLu]);
 
   return (
     <View style={styles.wrap}>
@@ -114,7 +120,8 @@ export function FasoSignIn({
           against the slip character by character. It never edits the field —
           that is what broke it (see the block above). */}
       {confirmed !== null && !working ? (
-        <Text style={styles.confirmed} accessibilityLabel={confirmed}>{confirmed}</Text>
+        // For his eyes only: a screen reader must not say his access code aloud.
+        <Text style={styles.confirmed} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{confirmed}</Text>
       ) : null}
 
       {/* The refusal sits directly under the field, where the eye already is —
@@ -123,7 +130,8 @@ export function FasoSignIn({
       {working ? (
         <Notice tone="info" live lines={[strings.working]} />
       ) : refusal !== undefined ? (
-        <Notice tone="warn" live lines={[refusal.title, refusal.hint]} />
+        // Said by moving the reader to it, so not a live region (once, pack 09).
+        <Notice ref={erreur} tone="warn" lines={[refusal.title, refusal.hint]} />
       ) : (
         <Notice tone="info" lines={[strings.confidentiel]} />
       )}
@@ -170,7 +178,8 @@ const styles = StyleSheet.create({
   confirmed: {
     ...ty('body'),
     fontFamily: textFace(700),
-    color: C.okFg,
+    // What he typed, read back: nothing Séra confirmed yet, so not green.
+    color: C.ink,
     textAlign: 'center',
     letterSpacing: 1,
   },

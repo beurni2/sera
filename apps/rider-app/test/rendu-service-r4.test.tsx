@@ -452,6 +452,115 @@ describe('pack 02 — Android Back on « Passer hors ligne ? »', () => {
   });
 });
 
+describe('pack 09 — « Passer hors ligne ? » starts on the safe answer', () => {
+  it('opening the question takes a screen reader to « Rester en ligne », once; staying gives it back to « Passer hors ligne »; while the end is sent, the pending line says it and the button stays quiet', async () => {
+    const m = monde({ shift: 'on_shift' });
+    const { s, w } = await connecte(m);
+    const rn = await import('./doubles/react-native');
+    type Cible = { hote: unknown; props: Record<string, unknown> };
+    const focus = () => rn.__evenementsAccessibilite().filter((e) => e.type === 'focus').map((e) => e.cible as Cible);
+    // The words inside the element the reader was sent to.
+    const mots = (x: unknown): string =>
+      typeof x === 'string' ? x
+        : Array.isArray(x) ? x.map(mots).join('')
+        : x !== null && typeof x === 'object' && 'props' in x ? mots((x as { props: { children?: unknown } }).props.children)
+        : '';
+    const nomDe = (c: Cible): string => mots(c.props['children']);
+    const annonces = () => rn.__evenementsAccessibilite().filter((e) => e.type === 'annonce').map((e) => e.cible);
+    expect(s.texts(), ecran(s)).toContain('En ligne · confirmé par Séra');
+    const avant = focus().length;
+
+    await s.press('Passer hors ligne');
+    expect(s.shows('Passer hors ligne ?'), ecran(s)).toBe(true);
+    expect(focus().length - avant, 'the reader was not moved, or moved twice').toBe(1);
+    const premier = focus()[avant]!;
+    expect(premier.props['accessibilityRole']).toBe('button');
+    expect(nomDe(premier), 'not taken to the safe answer').toContain('Rester en ligne');
+    await s.settle();
+    expect(focus().length - avant, 'a re-render moved the reader again').toBe(1);
+
+    await s.press('Rester en ligne');
+    expect(focus().length - avant).toBe(2);
+    expect(nomDe(focus()[avant + 1]!), 'not given back to the control that asked').toContain('Passer hors ligne');
+    expect(appels(w, '/rider/shift/end')).toBe(0);
+    expect(annonces(), 'staying is not a new answer from Séra').not.toContain('En ligne · confirmé par Séra');
+
+    const v = verrou();
+    tenue = { path: '/rider/shift/end', mode: 'retard', release: v.release };
+    await s.press('Passer hors ligne');
+    await s.press('Passer hors ligne');
+    const ATTENTE = "En attente de Séra. Vous restez en ligne jusqu'à sa réponse.";
+    expect(s.texts(), ecran(s)).toContain(ATTENTE);
+    const annonce = s.tree.root.findAll((n) => typeof n.type === 'string' && n.props['accessibilityLiveRegion'] === 'polite'
+      && n.findAll((x) => x.props['children'] === ATTENTE).length > 0);
+    expect(annonce.length, 'the pending line is not announced').toBeGreaterThan(0);
+    expect(annonces(), 'the button said the wait too: twice').not.toContain('Un instant…');
+    v.open();
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(appels(w, '/rider/shift/end')).toBe(1);
+  });
+});
+
+describe('pack 09 — waits and Séra\'s answers are said once', () => {
+  const lu = async () => {
+    const rn = await import('./doubles/react-native');
+    const debut = rn.__evenementsAccessibilite().length;
+    return () => rn.__evenementsAccessibilite().slice(debut).filter((e) => e.type === 'annonce').map((e) => e.cible);
+  };
+  const enDirect = (s: Screen, texte: string): string | undefined =>
+    s.tree.root.findAll((n) => typeof n.type === 'string' && n.findAll((x) => x.props['children'] === texte).length > 0)
+      .map((n) => n.props['accessibilityLiveRegion'] as string | undefined)
+      .find((r) => r === 'polite');
+
+  it('« Passer en ligne »: the pending line says the wait (the button stays quiet); Séra\'s yes is said once when it lands, and not again when his account page closes; the « en ligne » line itself is a standing state', async () => {
+    const m = monde();
+    const { s } = await connecte(m);
+    const annonces = await lu();
+    const lent = verrou();
+    tenue = { path: '/rider/shift/start', mode: 'retard', release: lent.release };
+    await s.press('Passer en ligne');
+    const ATTENTE = "En attente de Séra. Vous restez hors ligne jusqu'à sa réponse.";
+    expect(s.texts(), ecran(s)).toContain(ATTENTE);
+    expect(enDirect(s, ATTENTE), 'the pending line is not announced').toBe('polite');
+    expect(annonces(), 'the wait was said twice').toEqual([]);
+
+    lent.open();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    const OK = 'En ligne · confirmé par Séra';
+    expect(s.texts(), ecran(s)).toContain(OK);
+    expect(annonces(), 'Séra\'s yes was not said, or said more than once').toEqual([OK]);
+    expect(enDirect(s, OK), 'a standing state is a live region: said again each time its page comes back').toBeUndefined();
+
+    await s.press('Moi');
+    await s.press('Fermer');
+    for (let i = 0; i < 2; i += 1) await s.settle();
+    expect(s.texts(), ecran(s)).toContain(OK);
+    expect(annonces(), 'said again when the page came back').toEqual([OK]);
+  });
+
+  it('a wait shown only on the button he pressed (« Actualiser » → « Un instant… ») is said once', async () => {
+    const m = monde({ shift: 'on_shift' });
+    const { s } = await connecte(m);
+    const annonces = await lu();
+    const lent = verrou();
+    tenue = { path: '/rider/moi', mode: 'retard', release: lent.release };
+    await s.press('Actualiser');
+    expect(s.texts(), ecran(s)).toContain('Un instant…');
+    expect(annonces(), 'the wait on the button is silent').toEqual(['Un instant…']);
+    await s.settle();
+    expect(annonces(), 'said again on a re-render').toEqual(['Un instant…']);
+    // His account page opens on the same wait (its own « Un instant… »): not news.
+    await s.press('Moi');
+    expect(s.texts(), ecran(s)).toContain('Un instant…');
+    expect(annonces(), 'a page that opens already waiting said it again').toEqual(['Un instant…']);
+    await s.press('Fermer');
+    lent.open();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.texts()).not.toContain('Un instant…');
+    expect(annonces()).toEqual(['Un instant…']);
+  });
+});
+
 describe('R60–R62 · ending the day', () => {
   it('R60: the end is asked once with the custody read and its effect; « Rester en ligne » sends nothing; confirmed, Séra ends it and R62 says so', async () => {
     const m = monde({ shift: 'on_shift' });

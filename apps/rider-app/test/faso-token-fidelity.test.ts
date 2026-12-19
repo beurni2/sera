@@ -154,3 +154,140 @@ describe('pack layout — one column of the pack width, one screen-edge inset', 
     }
   });
 });
+
+describe('pack 08 — the sizes, shapes and motion of the R4 pack', () => {
+  /**
+   * Appearance, so pinned here and never in a walk. Pack 08 § Type and
+   * geometry: « Titles 24–28 sp, body 16 sp, supporting content 14 sp minimum;
+   * avoid all-caps operational instructions. Buttons 14–16 sp bold » and
+   * « Button radius 8 dp, cards 12 dp »; § State styling and motion:
+   * « Proposed UI transitions are 120–180 ms opacity/position at most ».
+   */
+  const lire = (rel: string) => stripComments(readFileSync(join(appDir, rel), 'utf8'));
+  const SURFACE = ['src/ui/faso-kit.tsx', 'src/ui/faso-sos.tsx', 'src/ui/faso-signin.tsx', 'src/ui/faso-act-code.tsx', 'src/ui/signature.tsx'];
+
+  it('the bridge gives body 16, support 14 and no capitals to the operational roles', async () => {
+    const { ty, TAILLE } = await import('../src/ui/faso');
+    const { seraR4Typography: T4 } = await import('@platform/ui-tokens/sera-r4');
+    expect(TAILLE).toEqual({ titre: T4.titleSp[0], titreMax: T4.titleSp[1], corps: T4.bodySp, appui: T4.supportMinSp, bouton: T4.buttonSp[1], boutonCalme: T4.buttonSp[0] });
+    expect(ty('body', 'max').fontSize).toBe(16);
+    expect(ty('body').fontSize).toBe(16);
+    expect(ty('body', 'min').fontSize).toBe(14);
+    expect(ty('row').fontSize).toBe(16);
+    for (const role of ['caps', 'pill'] as const) {
+      const s = ty(role);
+      expect(s.fontSize, role).toBe(14);
+      expect(s.textTransform, `${role} still writes in capitals`).toBeUndefined();
+      expect(s.letterSpacing, `${role} still tracks like a capital`).toBeUndefined();
+    }
+  });
+
+  it('buttons take radius 8 and cards 12; the pill keeps its round end', async () => {
+    const { rad } = await import('../src/ui/faso');
+    for (const k of ['button', 'buttonSecondary'] as const) expect(rad(k), k).toBe(8);
+    expect(rad('button', 'min')).toBe(8);
+    for (const k of ['card', 'tile', 'art', 'sheet'] as const) expect(rad(k), k).toBe(12);
+    expect(rad('pill')).toBeGreaterThan(40);
+  });
+
+  it('a page or a sheet moves in 120–180 ms; the waiting bar is not a transition', async () => {
+    const { motionOf } = await import('../src/ui/faso');
+    for (const m of ['fpIn', 'fpUp', 'fpPop', 'fpShake'] as const) {
+      expect(motionOf(m).durationMs, m).toBeLessThanOrEqual(180);
+      expect(motionOf(m).durationMs, m).toBeGreaterThanOrEqual(120);
+      expect(motionOf(m, 'min').durationMs, m).toBeLessThanOrEqual(180);
+    }
+    expect(motionOf('fpBar').durationMs).toBe(1300);
+  });
+
+  it('no text on the rider surface is smaller than 14 sp or written in capitals', () => {
+    for (const rel of SURFACE) {
+      const src = lire(rel);
+      const petites = [...src.matchAll(/fontSize:\s*([0-9.]+)/g)].map((m) => Number(m[1])).filter((n) => n < 14);
+      expect(petites, `${rel} draws text under 14 sp`).toEqual([]);
+      expect(/textTransform:\s*'uppercase'/.test(src), `${rel} still writes in capitals`).toBe(false);
+    }
+  });
+
+  it('the main and refusal buttons are 56 tall, the quiet ones 48, all with the pack radius', () => {
+    const kit = lire('src/ui/faso-kit.tsx');
+    const style = (nom: string) => new RegExp(`\\n  ${nom}: \\{([^}]*)\\}`).exec(kit)?.[1] ?? 'STYLE NOT FOUND';
+    for (const nom of ['primary', 'danger']) expect(style(nom), nom).toContain('minHeight: L.primaryMinDp');
+    for (const nom of ['secondary', 'ghost']) expect(style(nom), nom).toContain('minHeight: L.interactiveMinDp');
+    for (const nom of ['primaryText', 'dangerText']) expect(style(nom), nom).toContain('fontSize: TAILLE.bouton');
+    expect(style('secondaryText')).toContain('fontSize: TAILLE.boutonCalme');
+    // no hand-written radius on a control: every corner from the bridge or a circle
+    const rayons = [...kit.matchAll(/borderRadius:\s*([0-9.]+)/g)].map((m) => Number(m[1]));
+    expect(rayons.filter((n) => n > 4), 'a control keeps a radius of its own').toEqual([]);
+  });
+
+  it('the route and voice buttons read as buttons: button size, sentence case, room for two lines', () => {
+    const kit = lire('src/ui/faso-kit.tsx');
+    const voix = /\n  voiceLabel: \{([^}]*)\}/.exec(kit)?.[1] ?? 'STYLE NOT FOUND';
+    expect(voix).toContain('fontSize: TAILLE.bouton');
+    expect(voix.includes('letterSpacing'), 'the label still tracks like a capital').toBe(false);
+    expect(kit).not.toMatch(/style=\{styles\.voiceLabel\} numberOfLines=\{1\}/);
+    expect(/\n  voiceRow: \{[^}]*minHeight: L\.interactiveMinDp/.test(kit)).toBe(true);
+  });
+
+  it('the stage strip lights the current step only', () => {
+    const kit = lire('src/ui/faso-kit.tsx');
+    expect(kit).toContain('i === ici && styles.stageBarOn');
+    expect(kit).not.toContain('i <= ici');
+  });
+
+  it('the stage strip still draws above the course title (the title says the stage)', () => {
+    const app = lire('App.tsx');
+    const strip = app.indexOf('<FasoStageStrip current={etapeStrip} />');
+    const titre = app.indexOf('<FasoScreenTitle etape={etapeStrip ?? undefined}>{titreCourse}</FasoScreenTitle>');
+    expect(strip).toBeGreaterThan(-1);
+    expect(titre).toBeGreaterThan(strip);
+    expect(app).not.toContain('column-reverse');
+  });
+
+  it('the sandbox banner of a preview build is 14 sp at least, without capitals', () => {
+    const banniere = /\n  previewBannerText: \{([^}]*)\}/.exec(lire('App.tsx'))?.[1] ?? 'STYLE NOT FOUND';
+    expect(banniere).toContain('fontSize: TAILLE.appui');
+    expect(banniere.includes('uppercase')).toBe(false);
+  });
+});
+
+describe('pack 08 — green only for what Séra recorded', () => {
+  /** « cobalt only for actions and selection, green only for a recorded success ». */
+  const lire = (rel: string) => stripComments(readFileSync(join(appDir, rel), 'utf8'));
+
+  it('an answer he chose but has not sent is a cobalt selection, « Oui » and « Non » alike', () => {
+    const src = lire('src/ui/faso-act-code.tsx');
+    const reponse = src.slice(src.indexOf('export function FasoCheckAnswer('));
+    expect(reponse).toMatch(/choisi && styles\.choixOn\]/);
+    expect(reponse).toContain('choisi && styles.choixOnText');
+    expect(reponse, 'a green that only Séra may give').not.toMatch(/\bok(Bg|Fg)\b/);
+    expect(src).not.toMatch(/checkYes|checkNo\b/);
+  });
+
+  it('the typed access code is shown back in plain ink, never as « confirmed » green', () => {
+    const confirmed = /\n  confirmed: \{([^}]*)\}/.exec(lire('src/ui/faso-signin.tsx'))?.[1] ?? 'STYLE NOT FOUND';
+    expect(confirmed).toContain('color: C.ink');
+    expect(confirmed.includes('okFg')).toBe(false);
+  });
+
+  it('a ticked demo check is a selection too', () => {
+    const kit = lire('src/ui/faso-kit.tsx');
+    for (const nom of ['checkLabelOn', 'checkBtnOn']) {
+      const s = new RegExp(`\\n  ${nom}: \\{([^}]*)\\}`).exec(kit)?.[1] ?? 'STYLE NOT FOUND';
+      expect(s.includes('ok'), `${nom} is still green`).toBe(false);
+    }
+  });
+
+  it('the pickup and return codes are plain cards; only a seal is drawn as the seal mark', () => {
+    const app = lire('App.tsx');
+    for (const code of ['codeRamassage', 'codeRetour']) {
+      expect(app).not.toMatch(new RegExp(`<FasoSealMark code=\\{liveAssignment\\.${code}\\}`));
+      expect(app).toMatch(new RegExp(`<FasoCodeCarte code=\\{liveAssignment\\.${code}\\}`));
+    }
+    const kit = lire('src/ui/faso-kit.tsx');
+    const carte = kit.slice(kit.indexOf('export function CodeCarte('), kit.indexOf('export function InspectionChrono('));
+    expect(carte).not.toContain('IconScelle');
+    expect(/\n  codeCarteCode: \{[^}]*color: C\.accent/.test(kit)).toBe(true);
+  });
+});

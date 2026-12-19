@@ -230,11 +230,12 @@ describe('RAMASSAGE — the handover code reaches the rider, bounded, and the sc
     expect(vue({ ...rider.assignment, codeRamassage: undefined })?.assignment?.codeRamassage).toBeNull();
   });
 
-  it('the ACCEPTED course SHOWS it (call site): the seal mark + the say-it line', () => {
+  it('the ACCEPTED course SHOWS it (call site): the code card + the say-it line', () => {
     const app = readFileSync(join(import.meta.dirname, '..', 'App.tsx'), 'utf8');
-    // Séra R4 phase 4 (R18): shown at the stall until the supplier confirms.
+    // Séra R4 phase 4 (R18): shown at the stall until the supplier confirms,
+    // in a plain code card (pack R18), never the seal mark.
     expect(app).toMatch(/liveAssignment\.codeRamassage !== null && liveAssignment\.ramassageConfirmeAt === null \? \(/);
-    expect(app).toContain("<FasoSealMark code={liveAssignment.codeRamassage} label={t('ramassage.titre')} />");
+    expect(app).toContain("<FasoCodeCarte code={liveAssignment.codeRamassage} label={t('ramassage.titre')} />");
     expect(app).toContain("<FasoBody>{t('ramassage.dire')}</FasoBody>");
   });
 });
