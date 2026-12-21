@@ -694,8 +694,8 @@ if (app) {
       : t('console.sos_no_task');
     incidentSection.appendChild(task);
 
-    // SE-I08: coarse location IF present (rider on shift), else the honest
-    // off-shift fallback — never a fabricated fix.
+    // SE-I08: coarse location IF one came with the SOS; without one, the
+    // card says the rider app does not read it — never a fabricated fix.
     const loc = document.createElement('p');
     loc.className = 'sos-line';
     loc.textContent = inc.coarseLocation
