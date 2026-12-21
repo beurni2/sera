@@ -2894,7 +2894,9 @@ if (app) {
    * return often fires both. The five live desks read again, each at most once
    * a minute and never under his typing. His return is the only thing that
    * reads: nothing runs behind his back. The codes desk never reads by itself —
-   * its sign-up form keeps no draft — and its « Relire » stays the way.
+   * its sign-up form keeps no draft: its list changes only by acts made with
+   * his key, each of which reads it again, and a read that fails offers
+   * « Relire ».
    *
    * A desk with an act on the wire is not read under it — the same lock its
    * own « Relire » obeys: a list read before the act landed could come back
