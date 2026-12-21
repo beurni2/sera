@@ -7,16 +7,22 @@
 //   · every Worker code upload of a deploy workflow is stamped with its release;
 //   · the rollback decides before it switches, never forces the keys back unless the
 //     founder ticked it, never calls the old one-step rollback, and never prints an answer
-//     from Cloudflare as it came.
+//     from Cloudflare as it came;
+//   · the rollback reads every version Cloudflare can still deploy, so the release before the
+//     live one stays within reach however many versions each release leaves.
 //
 // The driven runs execute the rollback's own step script under bash, the way the runner
 // does, inside a temp local git bench (a small history of its own, so the run does not
 // depend on how deep this checkout's history is), with stand-in `pnpm`, `curl` and `sleep`
-// first on the PATH:
-// the stand-in pnpm answers the three reads from files, the stand-in curl answers from a
-// scenario file, both record every call, and any call they were not told to expect fails
-// the test. Neither opens a socket. The stand-in key must reach Cloudflare's calls only,
-// and never the log. Nothing here dispatches a workflow, runs wrangler, or calls Cloudflare.
+// first on the PATH. Releases are modelled as the deploy workflows make them: one code
+// upload, then one version per key put — seven a release in practice, and at worst one put
+// of every key the deploy writes. The stand-in pnpm answers wrangler's reads as the installed
+// wrangler does (its list cut where wrangler's own code cuts it), the stand-in curl answers
+// Cloudflare's API from a scenario file (the version list paged as the API pages it); both
+// record every call, and any call they were not told to expect fails the test. Each stand-in's
+// bound is written at its top. Neither opens a socket. The stand-in key must reach
+// Cloudflare's calls only, and never the log. Nothing here dispatches a workflow, runs
+// wrangler, or calls Cloudflare.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -192,32 +198,62 @@ test('the keys the rollback says each deploy writes are the keys that deploy wri
 // ═══ THE ROLLBACK, RUN ═══
 
 const CANARI = 'canary-author@example.invalid';
-// The bench's floor release is placed the way the real one is: by its id in the floors file's `known` list.
-const V42 = FLOORS().services['custody-service'].known.find((k) => k.sha === APPROUVES['custody-service'].sha).id;
+const DEPLOY = { 'custody-service': 'custody-deploy', 'logistics-service': 'logistics-deploy' };
+// The bench's floor release (42) is placed the way the real one is: by its id in the floors file's `known` list.
+const plancher = (service) => FLOORS().services[service].known.find((k) => k.sha === APPROUVES[service].sha);
+const V41 = 'd4d4d4d4-0000-4000-8000-000000000041';
+const V42 = plancher('custody-service').id;
 const V42_DERNIERE = 'a1a1a1a1-0000-4000-8000-000000000042';
 const V43 = 'b2b2b2b2-0000-4000-8000-000000000043';
 const V43_DERNIERE = 'c3c3c3c3-0000-4000-8000-000000000043';
-const V41 = 'd4d4d4d4-0000-4000-8000-000000000041';
 
-/** Cloudflare's versions of custody-service, as `wrangler versions list --json` gives them (every answer carries the canary). */
-function versions() {
-  const { s41, tete } = bancGit();
-  const v = (id, created_on, etag, message) => ({
-    id,
-    number: 1,
-    metadata: { created_on, author_email: CANARI, source: message === undefined ? 'secret' : 'wrangler' },
-    annotations: { 'workers/triggered_by': message === undefined ? 'secret' : 'upload', ...(message === undefined ? {} : { 'workers/message': message }) },
-    etag,
-  });
-  return [
-    v(V41, '2026-12-06T10:00:00.000Z', 'e41', `${s41} custody-deploy 41`),
-    v(V42, '2026-12-07T10:00:00.000Z', 'e42'),
-    v(V42_DERNIERE, '2026-12-07T10:01:00.000Z', 'e42'),
-    v(V43, '2026-12-08T10:00:00.000Z', 'e43', `${tete} custody-deploy 43`),
-    v(V43_DERNIERE, '2026-12-08T10:01:00.000Z', 'e43'),
-  ];
+/** The keys a deploy writes on every run, as the rollback names them (the test above holds them to the deploy files). */
+function ecrites(service) {
+  const { script } = etape(BASCULE);
+  return script.slice(script.indexOf(`  ${service})\n`)).match(/WRITES="([^"]*)"/)[1].split(' ');
 }
-/** The key names each version holds (a view lists them among its bindings; the list does not). */
+
+/** A release sets about six keys in practice: its code upload, then six key puts. */
+const PAR_RELEASE = 7;
+const quand = (numero, k) => new Date(Date.UTC(2026, 11, 1) + numero * 3_600_000 + k * 60_000).toISOString();
+/** Version k of release n: the five the tests name, the others made up (hex, as Cloudflare's are). */
+function idDe(service, numero, k, parRelease) {
+  const derniere = k === parRelease - 1;
+  if (numero === 41 && k === 0) return V41;
+  if (numero === 42 && k === 0) return plancher(service).id;
+  if (numero === 42 && derniere) return V42_DERNIERE;
+  if (numero === 43 && k === 0) return V43;
+  if (numero === 43 && derniere) return V43_DERNIERE;
+  return `${k.toString(16).padStart(8, '0')}-0000-4000-8000-${String(numero).padStart(12, '0')}`;
+}
+const derniere = (service, numero, parRelease = PAR_RELEASE) => idDe(service, numero, parRelease - 1, parRelease);
+
+/**
+ * Cloudflare's versions of a service as its deploy workflows make them (every one carries the canary): a release
+ * is its code upload — stamped « <sha> <workflow> <run> », or unstamped for the floor release, which the floors
+ * file knows by id — then one version per key put, each a copy of that code (the same etag), a minute apart.
+ * Releases 41 (below the floor), 42 (the floor, the one before the live one) and 43 (main's tip, live); `depuis`
+ * reaches further back. The etag is the view's, never the list's: the stand-ins give it only in a view.
+ */
+function versions({ service = 'custody-service', parRelease = PAR_RELEASE, depuis = 41 } = {}) {
+  const { shas } = bancGit();
+  const out = [];
+  for (let n = depuis; n <= 43; n += 1) {
+    for (let k = 0; k < parRelease; k += 1) {
+      const message = k === 0 && n !== 42 ? `${shas[n]} ${DEPLOY[service]} ${n}` : undefined;
+      out.push({
+        id: idDe(service, n, k, parRelease),
+        number: out.length + 1,
+        metadata: { created_on: quand(n, k), author_email: CANARI, source: k === 0 ? 'wrangler' : 'secret' },
+        annotations: { 'workers/triggered_by': k === 0 ? 'upload' : 'secret', ...(message === undefined ? {} : { 'workers/message': message }) },
+        etag: `e${n}`,
+      });
+    }
+  }
+  return out;
+}
+/** The key names each version holds (a view lists them among its bindings; the list does not). The run reads
+ *  them only from the version it goes back to and the live one, so the other versions hold none here. */
 const CLES = {
   [V41]: ['SERA_PRODUCE_SECRET'],
   [V42]: ['SERA_PRODUCE_SECRET', 'SHOP_PROGRESS_SECRET'],
@@ -232,19 +268,48 @@ function deploiements(split) {
   ];
 }
 
+/** The installed wrangler, the version the services pin: its own code says how it answers `versions list`. */
+const WRANGLER = join(RACINE, 'services', 'custody-service', 'node_modules', 'wrangler');
+let cli;
+const codeDeWrangler = () => (cli ??= readFileSync(join(WRANGLER, 'wrangler-dist', 'cli.js'), 'utf8'));
+/** How many versions wrangler's list keeps (its VERSION_LIST_LIMIT). */
+function limiteDeWrangler() {
+  const m = /\n\s*VERSION_LIST_LIMIT = (\d+);\n/.exec(codeDeWrangler());
+  assert.ok(m !== null, 'the installed wrangler names its list limit');
+  return Number(m[1]);
+}
+
 /**
- * THE STAND-INS. `pnpm`: answers `exec wrangler versions list --json`, `exec wrangler versions view <id> --json`
- * (with the version's key names among its bindings, never a value, as Cloudflare's view gives them)
- * and `exec wrangler deployments list --json` from the files it is given, refuses every other call, and records each.
- * `curl`: reads its own arguments as curl does (-o, -w, -X, --data-binary @file, the URL), answers from the scenario
- * (by method and path; the last answer again once a list is used up), writes the answer to -o, prints the code for
- * -w, and records the call. `sleep`: returns at once. None of them opens a socket.
+ * THE STAND-INS, AND THEIR BOUNDS. None of them opens a socket; each records every call, and a call it was not
+ * told to expect fails the test.
+ *
+ * `pnpm` stands in for `pnpm exec wrangler` (4.130.0, the pin) on its four reads, answered from the bench's files
+ * as that wrangler answers them: `versions list --json` keeps only the newest VERSION_LIST_LIMIT deployable
+ * versions, oldest first, with no etag — the limit READ from the installed wrangler's code, and that code's sort
+ * and cut certified by a test below, so the cut cannot drift from the tool; `versions view <id> --json` gives the
+ * version's script etag and its key names among its bindings, never a value; `deployments list --json` gives the
+ * case's deployments. It cannot prove wrangler's failures, the banner it may print around its JSON, or how
+ * Cloudflare answers wrangler.
+ *
+ * `curl` reads its own arguments as curl does (-o, -w, -X, -H, --data-binary @file, the address), answers from
+ * the scenario by method and path (the last answer again once a list is used up; `texte` is written as it is, for
+ * an unreadable answer), writes the answer to -o, prints the code for -w, and records whether the key went out,
+ * never the key. A `page` answer is Cloudflare's version list in the shape the SDK inside that wrangler reads
+ * (certified below): `{ success, errors, messages, result: { items }, result_info }`, paged by `page` and
+ * `per_page`, only when `deployable=true` is asked, newest first as the SDK documents — or oldest first
+ * (`ordre: 'ancien'`), or the whole list on every page (`pagination: 'ignoree'`), or pages of new versions that
+ * never end (`pagination: 'sansFin'`). It cannot prove Cloudflare's real page-size limit (any `per_page` is
+ * honoured), whether `deployable=true` honours `page` and `per_page` at all (not known here: both are modelled,
+ * and the rollback must reach the same list under each), the real order, the real timing, or a version
+ * Cloudflare holds but cannot deploy (none is modelled).
+ *
+ * `sleep` returns at once.
  */
-function banc(scenario) {
+function banc(scenario, { service = 'custody-service', liste } = {}) {
   const tmp = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'rollback-doublure-'));
   const bin = join(tmp, 'bin');
   mkdirSync(bin);
-  writeFileSync(join(tmp, 'versions.json'), JSON.stringify(versions()));
+  writeFileSync(join(tmp, 'versions.json'), JSON.stringify(liste ?? versions({ service })));
   writeFileSync(join(tmp, 'deployments.json'), JSON.stringify(deploiements(scenario.split === true)));
   writeFileSync(join(tmp, 'cles.json'), JSON.stringify(CLES));
   writeFileSync(join(tmp, 'scenario.json'), JSON.stringify(scenario));
@@ -254,12 +319,15 @@ function banc(scenario) {
     "const fs = require('fs');",
     'const a = process.argv.slice(2);',
     `const dir = ${JSON.stringify(tmp)};`,
+    `const LIMITE = ${limiteDeWrangler()};`,
     "fs.appendFileSync(dir + '/appels', JSON.stringify({ outil: 'pnpm', args: a }) + '\\n');",
     "const dit = (o) => { process.stdout.write(JSON.stringify(o, null, 2) + '\\n'); process.exit(0); };",
-    "if (a.join(' ') === 'exec wrangler versions list --json') dit(JSON.parse(fs.readFileSync(dir + '/versions.json', 'utf8')));",
+    "const versions = JSON.parse(fs.readFileSync(dir + '/versions.json', 'utf8'));",
+    'const listee = ({ etag, ...v }) => v;',
+    "if (a.join(' ') === 'exec wrangler versions list --json') dit([...versions].sort((x, y) => x.metadata.created_on.localeCompare(y.metadata.created_on)).slice(-LIMITE).map(listee));",
     "if (a.join(' ') === 'exec wrangler deployments list --json') dit(JSON.parse(fs.readFileSync(dir + '/deployments.json', 'utf8')));",
     "if (a.length === 6 && a.slice(0, 4).join(' ') === 'exec wrangler versions view' && a[5] === '--json') {",
-    "  const v = JSON.parse(fs.readFileSync(dir + '/versions.json', 'utf8')).find((x) => x.id === a[4]);",
+    '  const v = versions.find((x) => x.id === a[4]);',
     "  const cles = JSON.parse(fs.readFileSync(dir + '/cles.json', 'utf8'))[a[4]] ?? [];",
     "  const bindings = [{ type: 'plain_text', name: 'SERA_CANON', text: '3.37.0' }, { type: 'durable_object_namespace', name: 'CUSTODY', class_name: 'CustodyDO' }, ...cles.map((name) => ({ type: 'secret_text', name }))];",
     "  if (v !== undefined) dit({ id: v.id, metadata: v.metadata, annotations: v.annotations, resources: { script: { etag: v.etag, handlers: ['fetch'] }, bindings } });",
@@ -287,13 +355,28 @@ function banc(scenario) {
     "const n = dir + '/n.json';",
     "const etat = fs.existsSync(n) ? JSON.parse(fs.readFileSync(n, 'utf8')) : {};",
     'const k = etat[cle] ?? 0; etat[cle] = k + 1; fs.writeFileSync(n, JSON.stringify(etat));',
-    "const attendue = sc.routes[cle];",
-    "fs.appendFileSync(dir + '/appels', JSON.stringify({ outil: 'curl', methode, url, corps, avecCle, ...(attendue === undefined ? { inattendu: true } : {}) }) + '\\n');",
+    'const attendue = sc.routes[cle];',
     "const liste = attendue ?? [{ code: 404, corps: { canary: '" + CANARI + "' } }];",
-    'const r = liste[Math.min(k, liste.length - 1)];',
+    'const choisie = liste[Math.min(k, liste.length - 1)];',
+    // The version list is read only as Cloudflare pages it: deployable versions, a page and its size.
+    'const q = u.searchParams;',
+    "const horsContrat = choisie === 'page' && !(q.get('deployable') === 'true' && /^[1-9][0-9]*$/.test(q.get('page') ?? '') && /^[1-9][0-9]*$/.test(q.get('per_page') ?? ''));",
+    "fs.appendFileSync(dir + '/appels', JSON.stringify({ outil: 'curl', methode, url, corps, avecCle, ...(attendue === undefined || horsContrat ? { inattendu: true } : {}) }) + '\\n');",
+    'const page = () => {',
+    "  const no = Number(q.get('page'));",
+    "  const par = Number(q.get('per_page'));",
+    "  const toutes = JSON.parse(fs.readFileSync(dir + '/versions.json', 'utf8')).map(({ etag, ...v }) => v)",
+    "    .sort((x, y) => (sc.ordre === 'ancien' ? 1 : -1) * x.metadata.created_on.localeCompare(y.metadata.created_on));",
+    "  const items = sc.pagination === 'sansFin'",
+    "    ? Array.from({ length: par }, (_, i) => ({ id: no.toString(16).padStart(8, '0') + '-ffff-4000-8000-' + String(i).padStart(12, '0'), number: 0, metadata: { created_on: new Date(Date.UTC(2027, 0, 1) + no * 60000 + i).toISOString(), author_email: '" + CANARI + "', source: 'wrangler' }, annotations: { 'workers/triggered_by': 'upload' } }))",
+    "    : sc.pagination === 'ignoree' ? toutes : toutes.slice((no - 1) * par, no * par);",
+    "  return { code: 200, corps: { success: true, errors: [], messages: [], result: { items }, result_info: { page: no, per_page: par, count: items.length, total_count: sc.pagination === 'sansFin' ? null : toutes.length } } };",
+    '};',
+    "const r = choisie !== 'page' ? choisie : horsContrat ? { code: 400, corps: { success: false, errors: [{ code: 10001, message: 'no page asked — " + CANARI + "' }], result: null } } : page();",
+    'const texte = r.texte ?? JSON.stringify(r.corps);',
     "const sortie = apres('-o');",
-    'if (sortie !== undefined) fs.writeFileSync(sortie, JSON.stringify(r.corps));',
-    "else process.stdout.write(JSON.stringify(r.corps));",
+    'if (sortie !== undefined) fs.writeFileSync(sortie, texte);',
+    'else process.stdout.write(texte);',
     "if ((apres('-w') ?? '').includes('http_code')) process.stdout.write(String(r.code));",
     '',
   ].join('\n'));
@@ -307,18 +390,20 @@ const COMPTE = { code: 200, corps: { success: true, errors: [], result: [{ id: '
 const BASCULE_OK = { code: 200, corps: { success: true, errors: [], result: { id: 'dep-3', author_email: CANARI } } };
 const CLES_CHANGEES = { code: 400, corps: { success: false, errors: [{ code: 10220, message: `keys changed since that version — ${CANARI}` }], result: null } };
 const AUTRE_ERREUR = { code: 400, corps: { success: false, errors: [{ code: 10021, message: `something else — ${CANARI}` }], result: null } };
-const routes = (bascule, comptes = COMPTE) => ({
+const LISTE = (service = 'custody-service') => `GET ${API}/accounts/acc-1/workers/scripts/${service}/versions`;
+const routes = (bascule, comptes = COMPTE, service = 'custody-service') => ({
   [`GET ${API}/accounts`]: [comptes],
-  [`POST ${API}/accounts/acc-1/workers/scripts/custody-service/deployments`]: bascule,
+  [LISTE(service)]: ['page'],
+  [`POST ${API}/accounts/acc-1/workers/scripts/${service}/deployments`]: bascule,
   'GET /health': [{ code: 200, corps: { release: bancGit().tete, canon: '3.37.0', author_email: CANARI } }],
 });
 
 /**
  * The temp local git bench, made once. decide asks git whether a release reached main and sits at or
  * above the floor, and the board's checkout holds only its newest commit, so the bench has a history of
- * its own: release 41, then release 42 (the floor), then main's tip (release 43). The floors file is
- * this checkout's, with the custody floor's commit replaced by the bench's release 42; decide.mjs is
- * copied as it stands. The two service folders are the ones the step moves into.
+ * its own: releases 24 to 41, then release 42 (the floor), then main's tip (release 43). The floors file
+ * is this checkout's, with the floor's commit replaced by the bench's release 42; decide.mjs is copied as
+ * it stands. The two service folders are the ones the step moves into.
  */
 let depot;
 function bancGit() {
@@ -331,13 +416,12 @@ function bancGit() {
   }).trim();
   git('init', '--quiet', '--initial-branch=main');
   const publie = (n) => { git('commit', '--quiet', '--allow-empty', '-m', `release ${n}`); return git('rev-parse', 'HEAD'); };
-  const s41 = publie(41);
-  const s42 = publie(42);
-  const tete = publie(43);
+  const shas = {};
+  for (let n = 24; n <= 43; n += 1) shas[n] = publie(n);
   for (const f of ['services/custody-service', 'services/logistics-service', 'scripts/rollback', 'docs/runbooks']) mkdirSync(join(racine, f), { recursive: true });
   copyFileSync(join(RACINE, 'scripts/rollback/decide.mjs'), join(racine, 'scripts/rollback/decide.mjs'));
-  writeFileSync(join(racine, 'docs/runbooks/rollback-floors.json'), lire('docs', 'runbooks', 'rollback-floors.json').replaceAll(APPROUVES['custody-service'].sha, s42));
-  depot = { d, racine, s41, s42, tete };
+  writeFileSync(join(racine, 'docs/runbooks/rollback-floors.json'), lire('docs', 'runbooks', 'rollback-floors.json').replaceAll(APPROUVES['custody-service'].sha, shas[42]));
+  depot = { d, racine, shas, s41: shas[41], s42: shas[42], tete: shas[43] };
   return depot;
 }
 after(() => {
@@ -346,21 +430,23 @@ after(() => {
 const CLE = 'stand-in-token-not-a-secret';
 const CLOUDFLARE = 'https://api.cloudflare.com/';
 
-function courir({ rollback, version = '', keys = false, scenario }) {
-  const { tmp, bin } = banc(scenario);
+function courir({ rollback, version = '', keys = false, scenario, service = 'custody-service', liste }) {
+  const { tmp, bin } = banc(scenario, { service, liste });
   try {
     const corps = join(tmp, 'bascule.sh');
     writeFileSync(corps, etape(BASCULE).script);
     const r = spawnSync('bash', ['-e', corps], {
       cwd: bancGit().racine,
       encoding: 'utf8',
+      // A read that never stops must fail the test, not hang it.
+      timeout: 60_000,
       env: {
         PATH: `${bin}:${process.env.PATH ?? ''}`,
         HOME: tmp,
         TMPDIR: tmp,
         RUNNER_TEMP: tmp,
         CLOUDFLARE_API_TOKEN: CLE,
-        SERVICE: 'custody-service',
+        SERVICE: service,
         DO_ROLLBACK: rollback ? 'true' : 'false',
         VERSION: version,
         KEYS_GO_BACK: keys ? 'true' : 'false',
@@ -383,6 +469,62 @@ function courir({ rollback, version = '', keys = false, scenario }) {
   }
 }
 const propre = (r) => assert.ok(!r.sortie.includes('canary-author'), `a raw answer reached the log:\n${r.sortie}`);
+/** What a run asked of Cloudflare's API, in order: only reads, unless it switched. */
+const lectures = (r) => r.appels.filter((c) => c.outil === 'curl' && c.url.startsWith(CLOUDFLARE)).map((c) => `${c.methode} ${new URL(c.url).pathname}`);
+/** Its reads of the version list, in order: what each asked. */
+const pagesLues = (r) => r.appels.filter((c) => c.outil === 'curl' && /\/versions$/.test(new URL(c.url).pathname)).map((c) => Object.fromEntries(new URL(c.url).searchParams));
+/** The releases it listed, newest first: « name @ last version », then its marks. */
+const listees = (r) => r.sortie.split('\n').flatMap((l) => {
+  const m = /^(.+) · [0-9a-f]{7} · last version (\S+) · \S+((?: · LIVE)?(?: · below the floor)?)$/.exec(l);
+  return m === null ? [] : [`${m[1]} @ ${m[2]}${m[3]}`];
+});
+const entete = (service, vues, lues) => `---- the releases of ${service} this run can reach, newest first (from the newest ${vues} of all ${lues} versions Cloudflare can still deploy) ----`;
+
+test('the stand-ins answer as the installed wrangler and Cloudflare\'s paged version list do', () => {
+  const code = codeDeWrangler();
+  const pin = JSON.parse(lire('services', 'custody-service', 'package.json')).devDependencies.wrangler;
+  assert.equal(JSON.parse(readFileSync(join(WRANGLER, 'package.json'), 'utf8')).version, pin, 'the installed wrangler is the pinned one');
+  // wrangler's list: the deployable versions in one request, sorted oldest first, the newest VERSION_LIST_LIMIT kept.
+  assert.match(code, /const \{ items: \w+ \} = await fetchResult\(\s*\w+,\s*`\/accounts\/\$\{accountId\}\/workers\/scripts\/\$\{workerName\}\/versions\?deployable=true`\s*\)/, 'wrangler asks for the deployable versions and reads result.items');
+  assert.match(code, /\(await fetchDeployableVersions\d*\([^)]*\)\)\.sort\(\s*\((\w+), (\w+)\) => \1\.metadata\.created_on\.localeCompare\(\2\.metadata\.created_on\)\s*\)\.slice\(-VERSION_LIST_LIMIT\)/, 'wrangler sorts them oldest first and keeps the newest VERSION_LIST_LIMIT');
+  // Cloudflare's version list, as the SDK inside it reads it: paged by page and per_page, the versions under result.items.
+  assert.match(code, /getAPIList\(`\/accounts\/\$\{account_id\}\/workers\/scripts\/\$\{scriptName\}\/versions`, VersionListResponsesV4PagePagination,/, 'the SDK lists versions with its page pagination');
+  assert.match(code, /VersionListResponsesV4PagePagination = class extends V4PagePagination \{/);
+  const pagination = code.slice(code.indexOf('V4PagePagination = class extends AbstractPage'), code.indexOf('V4PagePaginationArray = class extends AbstractPage'));
+  assert.match(pagination, /getPaginatedItems\(\) \{\s*return this\.result\?\.items \?\? \[\];/, 'a page holds its versions under result.items');
+  assert.match(pagination, /const currentPage = query\?\.page \?\? 1;\s*return \{ params: \{ page: currentPage \+ 1 \} \};/, 'the next page is asked by page + 1');
+
+  const limite = limiteDeWrangler();
+  const liste = versions();
+  assert.ok(liste.length > limite, 'the bench holds more versions than wrangler lists');
+  const ancienne = [...liste].sort((a, b) => a.metadata.created_on.localeCompare(b.metadata.created_on));
+  const recente = [...ancienne].reverse();
+  const ids = (l) => l.map((v) => v.id);
+  for (const [scenario, attendu] of [[{}, (no, par) => recente.slice((no - 1) * par, no * par)], [{ ordre: 'ancien' }, (no, par) => ancienne.slice((no - 1) * par, no * par)], [{ pagination: 'ignoree' }, () => recente]]) {
+    const { tmp, bin } = banc({ ...scenario, routes: routes([BASCULE_OK]) }, { liste });
+    try {
+      const l = spawnSync(join(bin, 'pnpm'), ['exec', 'wrangler', 'versions', 'list', '--json'], { encoding: 'utf8' });
+      assert.equal(l.status, 0, l.stderr);
+      assert.deepEqual(ids(JSON.parse(l.stdout)), ids(ancienne.slice(-limite)), 'pnpm: wrangler\'s newest ten, oldest first');
+      assert.ok(JSON.parse(l.stdout).every((v) => !('etag' in v)), 'a list carries no etag');
+      const page = (no, par) => {
+        const f = join(tmp, `page-${no}`);
+        const c = spawnSync(join(bin, 'curl'), ['-sS', '-o', f, '-w', '%{http_code}', `https://api.cloudflare.com${LISTE().slice(4)}?deployable=true&page=${no}&per_page=${par}`], { encoding: 'utf8' });
+        return { code: c.stdout, corps: JSON.parse(readFileSync(f, 'utf8')) };
+      };
+      for (const no of [1, 2, 3, 4]) {
+        const p = page(no, 8);
+        assert.equal(p.code, '200');
+        assert.equal(p.corps.success, true);
+        assert.deepEqual(ids(p.corps.result.items), ids(attendu(no, 8)), `curl ${JSON.stringify(scenario)}: page ${no}`);
+        assert.deepEqual(p.corps.result_info, { page: no, per_page: 8, count: attendu(no, 8).length, total_count: liste.length });
+        assert.ok(p.corps.result.items.every((v) => !('etag' in v)), 'a list carries no etag');
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+});
 
 test('run: unticked, it lists the releases with the floor and the live one, and changes nothing', () => {
   const r = courir({ rollback: false, scenario: { routes: routes([BASCULE_OK]) } });
@@ -393,13 +535,22 @@ test('run: unticked, it lists the releases with the floor and the live one, and 
   propre(r);
 });
 
-/** What an unticked run asked of Cloudflare's API: only reads. */
-const lectures = (r) => r.appels.filter((c) => c.outil === 'curl' && c.url.startsWith(CLOUDFLARE)).map((c) => `${c.methode} ${new URL(c.url).pathname}`);
-
-test('run: unticked, one account — it finds the account the key reaches, says only « account found: yes », never its id', () => {
+test('run: three releases of seven versions — the list reaches the release before the live one at its last version, and says how many versions it read', () => {
   const r = courir({ rollback: false, scenario: { routes: routes([BASCULE_OK]) } });
   assert.equal(r.code, 0, r.sortie);
-  assert.deepEqual(lectures(r), [`GET ${API}/accounts`]);
+  assert.deepEqual(listees(r), [
+    `custody-deploy 43 @ ${V43_DERNIERE} · LIVE`,
+    `${APPROUVES['custody-service'].label} @ ${V42_DERNIERE}`,
+    `custody-deploy 41 @ ${derniere('custody-service', 41)} · below the floor`,
+  ], r.sortie);
+  assert.ok(r.sortie.split('\n').includes(entete('custody-service', 21, 21)), r.sortie);
+  propre(r);
+});
+
+test('run: unticked, one account — it finds the account the key reaches first, says only « account found: yes », never its id', () => {
+  const r = courir({ rollback: false, scenario: { routes: routes([BASCULE_OK]) } });
+  assert.equal(r.code, 0, r.sortie);
+  assert.deepEqual(lectures(r), [`GET ${API}/accounts`, LISTE()]);
   assert.ok(r.sortie.split('\n').includes('account found: yes'), r.sortie);
   assert.ok(!r.sortie.includes('acc-1'), `the account id reached the log:\n${r.sortie}`);
   assert.deepEqual(r.bascules, []);
@@ -472,9 +623,120 @@ test('run: the last version of release 42 — one switch, without force, all tra
     versions: [{ version_id: V42_DERNIERE, percentage: 100 }],
     annotations: { 'workers/message': 'rollback from GitHub run 777' },
   });
+  assert.deepEqual(lectures(r), [`GET ${API}/accounts`, LISTE(), `POST ${API}/accounts/acc-1/workers/scripts/custody-service/deployments`], 'the account is found once, first, and the same account takes the switch');
   assert.ok(r.appels.some((c) => c.outil === 'curl' && c.methode === 'GET' && c.url === 'https://custody.test/health'), 'reads /health after');
   assert.doesNotMatch(r.sortie, /went back with the version|is not on that version/, 'no key advice when no key went back');
   propre(r);
+});
+
+test('run: every version of the release before the live one but its last is refused, naming its last; nothing switched', () => {
+  const liste = versions();
+  const de42 = liste.filter((v) => v.etag === 'e42').map((v) => v.id);
+  assert.equal(de42.length, PAR_RELEASE);
+  assert.equal(de42.at(-1), V42_DERNIERE);
+  for (const id of de42.slice(0, -1)) {
+    const r = courir({ rollback: true, version: id, liste, scenario: { routes: routes([BASCULE_OK]) } });
+    assert.equal(r.code, 1, r.sortie);
+    assert.ok(r.sortie.includes(`::error title=Rollback refused::Use the last version of that release, so its keys come back as the release left them: ${V42_DERNIERE} Nothing was changed.`), `${id}:\n${r.sortie}`);
+    assert.deepEqual(r.bascules, []);
+    propre(r);
+  }
+});
+
+for (const service of ['custody-service', 'logistics-service']) {
+  const par = 1 + ecrites(service).length;
+  test(`run: ${service} at worst, ${par} versions a release (its upload, then a put of every key its deploy writes) — the release before the live one is listed, its last version taken, every earlier one refused`, () => {
+    const liste = versions({ service, parRelease: par });
+    const scenario = { routes: routes([BASCULE_OK], COMPTE, service) };
+    const l = courir({ rollback: false, service, liste, scenario });
+    assert.equal(l.code, 0, l.sortie);
+    assert.deepEqual(listees(l).slice(0, 2), [`${DEPLOY[service]} 43 @ ${V43_DERNIERE} · LIVE`, `${plancher(service).label} @ ${V42_DERNIERE}`], l.sortie);
+    propre(l);
+    const ok = courir({ rollback: true, version: V42_DERNIERE, service, liste, scenario });
+    assert.equal(ok.code, 0, ok.sortie);
+    assert.deepEqual(ok.bascules.map((b) => [new URL(b.url).pathname, b.corps.versions]), [[`${API}/accounts/acc-1/workers/scripts/${service}/deployments`, [{ version_id: V42_DERNIERE, percentage: 100 }]]]);
+    propre(ok);
+    const avant = liste.filter((v) => v.etag === 'e42' && v.id !== V42_DERNIERE);
+    assert.equal(avant.length, par - 1);
+    for (const v of avant) {
+      const r = courir({ rollback: true, version: v.id, service, liste, scenario });
+      assert.equal(r.code, 1, r.sortie);
+      assert.ok(r.sortie.includes(`left them: ${V42_DERNIERE} Nothing was changed.`), `${v.id}:\n${r.sortie}`);
+      assert.deepEqual(r.bascules, []);
+      propre(r);
+    }
+  });
+}
+
+/** Twenty releases of seven versions: more than one page, and more than the 30 newest the run looks at. */
+const LONGUE = () => versions({ depuis: 24 });
+const LISTEE_LONGUE = [
+  `custody-deploy 43 @ ${V43_DERNIERE} · LIVE`,
+  `${APPROUVES['custody-service'].label} @ ${V42_DERNIERE}`,
+  `custody-deploy 41 @ ${derniere('custody-service', 41)} · below the floor`,
+  `custody-deploy 40 @ ${derniere('custody-service', 40)} · below the floor`,
+];
+
+test('run: 140 versions in pages, newest first — every page is read until one comes back short, and the newest releases are listed', () => {
+  const liste = LONGUE();
+  assert.equal(liste.length, 140);
+  const r = courir({ rollback: false, liste, scenario: { routes: routes([BASCULE_OK]) } });
+  assert.equal(r.code, 0, r.sortie);
+  const pages = pagesLues(r);
+  const par = Number(pages[0]?.per_page);
+  assert.ok(Number.isSafeInteger(par) && par > 0 && par < liste.length, `a page smaller than the bench's ${liste.length} versions: ${JSON.stringify(pages[0])}`);
+  assert.deepEqual(pages, Array.from({ length: Math.floor(liste.length / par) + 1 }, (_, i) => ({ deployable: 'true', page: String(i + 1), per_page: String(par) })), r.sortie);
+  assert.equal(lectures(r)[0], `GET ${API}/accounts`, 'the account is found first');
+  assert.ok(r.sortie.split('\n').includes(entete('custody-service', 30, 140)), r.sortie);
+  assert.deepEqual(listees(r), LISTEE_LONGUE, r.sortie);
+  propre(r);
+});
+
+test('run: the same versions paged oldest first — the same releases (the order Cloudflare answers in is not trusted)', () => {
+  const r = courir({ rollback: false, liste: LONGUE(), scenario: { ordre: 'ancien', routes: routes([BASCULE_OK]) } });
+  assert.equal(r.code, 0, r.sortie);
+  assert.ok(r.sortie.split('\n').includes(entete('custody-service', 30, 140)), r.sortie);
+  assert.deepEqual(listees(r), LISTEE_LONGUE, r.sortie);
+  propre(r);
+});
+
+test('run: the same versions whole on every page (paging not honoured) — the second page brings nothing new, the reads stop, the same releases', () => {
+  const liste = LONGUE();
+  const r = courir({ rollback: false, liste, scenario: { pagination: 'ignoree', routes: routes([BASCULE_OK]) } });
+  assert.equal(r.code, 0, r.sortie);
+  const pages = pagesLues(r);
+  assert.ok(Number(pages[0]?.per_page) < liste.length, 'a page smaller than the whole list, so a second page is asked');
+  assert.deepEqual(pages.map((p) => p.page), ['1', '2'], r.sortie);
+  assert.ok(r.sortie.split('\n').includes(entete('custody-service', 30, 140)), r.sortie);
+  assert.deepEqual(listees(r), LISTEE_LONGUE, r.sortie);
+  propre(r);
+});
+
+test('run: pages of new versions that never end — the reads stop at their cap, red, nothing changed', () => {
+  const r = courir({ rollback: true, version: V42_DERNIERE, scenario: { pagination: 'sansFin', routes: routes([BASCULE_OK]) } });
+  assert.equal(r.code, 1, r.sortie);
+  assert.ok(pagesLues(r).length > 1, r.sortie);
+  assert.match(r.sortie, /::error::the versions of custody-service could not be read\b[^\n]*Nothing was changed\./, r.sortie);
+  assert.deepEqual(r.bascules, []);
+  propre(r);
+});
+
+test('run: a page of the version list answered badly — red in plain words, nothing changed, nothing of the answer in the log', () => {
+  const mauvaises = {
+    'an error code': [{ code: 500, corps: { success: false, errors: [{ code: 10013, message: CANARI }], result: null } }],
+    'a refusal under 200': [{ code: 200, corps: { success: false, errors: [{ code: 10000, message: CANARI }], result: null } }],
+    'an answer that is not JSON': [{ code: 200, texte: `<html>${CANARI}</html>` }],
+    'no list of versions': [{ code: 200, corps: { success: true, errors: [], result: { versions: [CANARI] } } }],
+    'a second page that fails': ['page', { code: 502, corps: { success: false, errors: [], result: null, note: CANARI } }],
+  };
+  for (const [quoi, reponses] of Object.entries(mauvaises)) {
+    const scenario = { routes: { ...routes([BASCULE_OK]), [LISTE()]: reponses } };
+    const r = courir({ rollback: true, version: V42_DERNIERE, liste: LONGUE(), scenario });
+    assert.equal(r.code, 1, `${quoi}:\n${r.sortie}`);
+    assert.ok(r.sortie.includes('::error::the versions of custody-service could not be read. Nothing was changed.'), `${quoi}:\n${r.sortie}`);
+    assert.deepEqual(r.bascules, [], quoi);
+    propre(r);
+  }
 });
 
 test('run: the keys changed since that version and the tick is off — nothing changed, said plainly, red', () => {

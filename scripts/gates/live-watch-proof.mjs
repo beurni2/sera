@@ -32,6 +32,18 @@ import { join, resolve } from 'node:path';
  *         publish is owed), when a newer run skipped its publish and the one
  *         before lags, when no run published at all, when a step names no
  *         commit of this repository, and when GitHub cannot be read.
+ * The lock file (pnpm-lock.yaml, pnpm's v9 form, shared by every app): it is
+ *         compared only in the part the service is built from. Green when
+ *         only another app's part changed (the rider app gains a package);
+ *         red when a package the service uses changes version, directly or
+ *         through another; when the root's own list changes (the services
+ *         still lean on it); when a top-level setting of the lock changes
+ *         (settings, overrides, patchedDependencies, catalogs); and, never
+ *         OK on doubt, when the lock cannot be read — a version of the lock
+ *         the reader does not know, or a line it does not understand, even
+ *         in another app's part, even when the lock did not change since the
+ *         live release. And this repository's own lock is read for every
+ *         service live-watch.yml watches.
  * And on every case: the output never carries the /health body (a marker
  * field in the fake body must never be printed). Exit 0 when every case
  * answers as it must, 1 otherwise, 2 when the proof could not set itself up.
@@ -53,6 +65,7 @@ const git = (args) => {
   return r.stdout.trim();
 };
 mkdirSync(join(repo, 'services', 'svc'), { recursive: true });
+mkdirSync(join(repo, 'apps', 'rider-app'), { recursive: true });
 spawnSync('git', ['init', '-q', '-b', 'main', repo]);
 const ident = ['-c', 'user.name=proof', '-c', 'user.email=proof@example.invalid'];
 const commit = (file, text, msg) => {
@@ -61,11 +74,105 @@ const commit = (file, text, msg) => {
   git([...ident, 'commit', '-q', '-m', msg]);
   return git(['rev-parse', 'HEAD']);
 };
+// The lock as pnpm writes it (lockfile v9) for a small workspace: the root's
+// list, the rider app, and the service — whose direct-a reaches transitive-b,
+// and whose peerful-c is resolved against the root's typescript. The service
+// and the app are workspace folders: each holds a package.json.
+const LOCK = `lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    devDependencies:
+      typescript:
+        specifier: ^5.9.2
+        version: 5.9.3
+
+  apps/rider-app:
+    dependencies:
+      app-only:
+        specifier: ^1.0.0
+        version: 1.0.0
+
+  services/svc:
+    dependencies:
+      direct-a:
+        specifier: ^1.0.0
+        version: 1.0.0
+      peerful-c:
+        specifier: ^3.0.0
+        version: 3.0.0(typescript@5.9.3)
+
+packages:
+
+  app-only@1.0.0:
+    resolution: {integrity: sha512-app}
+
+  direct-a@1.0.0:
+    resolution: {integrity: sha512-a1}
+
+  peerful-c@3.0.0:
+    resolution: {integrity: sha512-c3}
+    peerDependencies:
+      typescript: '>=5'
+
+  transitive-b@2.0.0:
+    resolution: {integrity: sha512-b2}
+
+  typescript@5.9.3:
+    resolution: {integrity: sha512-ts}
+    engines: {node: '>=14.17'}
+    hasBin: true
+
+snapshots:
+
+  app-only@1.0.0: {}
+
+  direct-a@1.0.0:
+    dependencies:
+      transitive-b: 2.0.0
+
+  peerful-c@3.0.0(typescript@5.9.3):
+    dependencies:
+      typescript: 5.9.3
+
+  transitive-b@2.0.0: {}
+
+  typescript@5.9.3: {}
+`;
+// A variant of the lock: each [from, to, times] must find its anchor exactly
+// `times` times (once by default), or the proof stops — a variant that did
+// not apply would prove nothing.
+const lock = (...changes) => changes.reduce((text, [from, to, times = 1]) => {
+  if (text.split(from).length - 1 !== times) {
+    console.error(`live-watch-proof ERROR — a lock variant's anchor is not found ${times} time(s): ${JSON.stringify(from)}`);
+    rmSync(work, { recursive: true, force: true });
+    process.exit(2);
+  }
+  return text.replaceAll(from, to);
+}, LOCK);
+writeFileSync(join(repo, 'services', 'svc', 'package.json'), '{ "name": "svc" }\n');
+writeFileSync(join(repo, 'apps', 'rider-app', 'package.json'), '{ "name": "rider-app" }\n');
 // Every input the cases pass exists in this repository's main.
-commit('pnpm-lock.yaml', "lockfileVersion: '9.0'\n", 'lock file');
+commit('pnpm-lock.yaml', LOCK, 'lock file');
 const before = commit('services/svc/index.ts', 'export const v = 1;\n', 'service v1');
 const changed = commit('services/svc/index.ts', 'export const v = 2;\n', 'service v2');
 const tip = commit('README.md', 'unrelated\n', 'docs only');
+// A lock case's own main: a branch from `from` with the files it changes, so
+// each case is compared alone against the live release it names.
+const branch = (name, from, files) => {
+  git(['checkout', '-q', '-B', name, from]);
+  for (const [f, t] of Object.entries(files)) writeFileSync(join(repo, f), t);
+  git(['add', '-A']);
+  git([...ident, 'commit', '-q', '-m', name]);
+  const sha = git(['rev-parse', 'HEAD']);
+  git(['checkout', '-q', 'main']);
+  return sha;
+};
 
 let body = '{}';
 let status = 200;
@@ -86,7 +193,7 @@ const base = `http://127.0.0.1:${server.address().port}`;
 
 const MARKER = 'BODY-MARKER-never-printed';
 const INPUTS = ['services/svc', 'pnpm-lock.yaml'];
-const run = (release, { code = 200, address = base, extra = {}, inputs = INPUTS, path, stamped = true } = {}) => {
+const run = (release, { code = 200, address = base, extra = {}, inputs = INPUTS, path, stamped = true, main = 'main' } = {}) => {
   status = code;
   const fields = { ok: true, canon: '3.28.0', marker: MARKER, ...extra };
   if (release !== undefined) fields.release = release;
@@ -97,7 +204,7 @@ const run = (release, { code = 200, address = base, extra = {}, inputs = INPUTS,
   return new Promise((done) => {
     const child = spawn('bash', [script, 'svc', address, ...inputs], {
       cwd: repo,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME ?? work, WATCH_MAIN: 'main', ...(path ? { WATCH_PATH: path } : {}) },
+      env: { PATH: process.env.PATH, HOME: process.env.HOME ?? work, WATCH_MAIN: main, ...(path ? { WATCH_PATH: path } : {}) },
     });
     let out = '';
     child.stdout.on('data', (d) => { out += d; });
@@ -136,6 +243,63 @@ await expect("a page stamped with main's newest → green", run(tip, { path: '/r
 await expect('a page stamped with an older release that differs in its inputs → red', run(before, { path: '/release.json' }), 1, 'a deploy is owed');
 await expect('a page with no release.json (deployed before the stamp) → red', run(tip, { path: '/release.json', stamped: false }), 1, '/release.json answered 404');
 await expect('a page whose release.json names no release → red', run(undefined, { path: '/release.json' }), 1, 'names no release');
+
+// ── The lock file. Live is `tip` in each case; main is a branch holding only
+// that case's lock, so the lock is the one difference the check can see.
+const RIDER_GAINS = lock(
+  ['      app-only:\n        specifier: ^1.0.0\n        version: 1.0.0\n', '      app-only:\n        specifier: ^1.0.0\n        version: 1.0.0\n      react-native-safe-area-context:\n        specifier: ^5.11.1\n        version: 5.11.1\n'],
+  ['  transitive-b@2.0.0:\n    resolution', '  react-native-safe-area-context@5.11.1:\n    resolution: {integrity: sha512-rn}\n\n  transitive-b@2.0.0:\n    resolution'],
+  ['  transitive-b@2.0.0: {}', '  react-native-safe-area-context@5.11.1: {}\n\n  transitive-b@2.0.0: {}'],
+);
+const DIRECT = lock(['      direct-a:\n        specifier: ^1.0.0\n        version: 1.0.0', '      direct-a:\n        specifier: ^1.0.0\n        version: 1.0.1'], ['direct-a@1.0.0', 'direct-a@1.0.1', 2]);
+const TRANSITIVE = lock(['      transitive-b: 2.0.0', '      transitive-b: 2.0.1'], ['transitive-b@2.0.0', 'transitive-b@2.0.1', 2]);
+const ROOT_LIST = lock(
+  ['  .:\n    devDependencies:\n', '  .:\n    devDependencies:\n      turbo:\n        specifier: ^2.5.4\n        version: 2.10.4\n'],
+  ['  typescript@5.9.3:\n    resolution', '  turbo@2.10.4:\n    resolution: {integrity: sha512-turbo}\n\n  typescript@5.9.3:\n    resolution'],
+  ['  typescript@5.9.3: {}', '  turbo@2.10.4: {}\n\n  typescript@5.9.3: {}'],
+);
+const UNKNOWN_VERSION = lock(["lockfileVersion: '9.0'", "lockfileVersion: '10.0'"]);
+const UNREADABLE = lock(['      app-only:\n        specifier: ^1.0.0\n', '      app-only:\n         specifier: ^1.0.0\n']);
+const onMain = (name, text) => branch(`lock-${name}`, tip, { 'pnpm-lock.yaml': text });
+await expect("the lock changes only in another app's part (the rider app gains a package) → green", run(tip, { main: onMain('rider', RIDER_GAINS) }), 0, 'OK: live runs main');
+await expect('a package the service uses changes version → red', run(tip, { main: onMain('direct', DIRECT) }), 1, 'a deploy is owed');
+await expect('a package the service reaches only through another changes version → red', run(tip, { main: onMain('transitive', TRANSITIVE) }), 1, 'a deploy is owed');
+await expect("the root's own list changes (the services still lean on it) → red", run(tip, { main: onMain('root', ROOT_LIST) }), 1, 'a deploy is owed');
+for (const [what, change] of [
+  ['settings', ['autoInstallPeers: true', 'autoInstallPeers: false']],
+  ['overrides', ['\nimporters:\n', '\noverrides:\n  transitive-b: 2.0.0\n\nimporters:\n']],
+  ['patchedDependencies', ['\nimporters:\n', '\npatchedDependencies:\n  app-only@1.0.0:\n    hash: 0a1b2c3d\n    path: patches/app-only@1.0.0.patch\n\nimporters:\n']],
+  ['catalogs', ['\nimporters:\n', '\ncatalogs:\n  default:\n    typescript:\n      specifier: ^5.9.2\n      version: 5.9.3\n\nimporters:\n']],
+]) {
+  await expect(`the lock's ${what} change → red`, run(tip, { main: onMain(what, lock(change)) }), 1, 'a deploy is owed');
+}
+await expect('the lock moves to a version the reader does not know → red, never OK on doubt', run(tip, { main: onMain('version', UNKNOWN_VERSION) }), 1, 'could not be read');
+await expect("a line the reader does not understand, in another app's part → red, never OK on doubt", run(tip, { main: onMain('unreadable', UNREADABLE) }), 1, 'could not be read');
+for (const [what, text] of [['a line the reader does not understand', UNREADABLE], ['a version the reader does not know', UNKNOWN_VERSION]]) {
+  const live = branch('lock-same', tip, { 'pnpm-lock.yaml': text });
+  const main = branch('lock-same', live, { 'README.md': 'unrelated, again\n' });
+  await expect(`a lock with ${what}, the same at the live release and in main → red, never OK on doubt`, run(live, { main }), 1, 'could not be read');
+}
+
+// ── This repository's own lock is read for every service the watch names, with
+// the importers the script gives the reader (the root, and each input folder
+// that holds a package.json): a lock the reader cannot read would keep the
+// watch red for good.
+const watched = readFileSync(resolve('.github/workflows/live-watch.yml'), 'utf8').split('\n').flatMap((l) => {
+  const m = /^\s*run: bash scripts\/live-watch\.sh (\S+) (?:"\$BASE"|'') (.+)$/.exec(l);
+  return m === null ? [] : [[m[1], m[2].trim().split(/\s+/)]];
+});
+if (watched.length === 0) failures.push('live-watch.yml names no service to watch');
+for (const [name, inputs] of watched) {
+  const importers = ['.', ...inputs.filter((p) => existsSync(resolve(p, 'package.json')))];
+  const r = spawnSync(process.execPath, [resolve('scripts/lock-closure.mjs'), resolve('pnpm-lock.yaml'), ...importers], { encoding: 'utf8' });
+  const lines = (r.stdout ?? '').split('\n');
+  if (r.status !== 0 || !importers.every((i) => lines.includes(`  ${i}:`))) {
+    failures.push(`this repository's lock is not read for ${name} (${importers.join(' ')}): exit ${r.status} ${(r.stderr ?? '').trim().split('\n')[0]}`);
+  } else {
+    console.log(`  ok — this repository's lock is read for ${name} (${importers.join(', ')})`);
+  }
+}
 
 // ── The app publish. The stand-in `gh` answers the run list and each run's jobs
 // with the JSON a case sets; anything else, or an unset answer, fails like an
