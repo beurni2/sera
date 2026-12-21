@@ -588,7 +588,15 @@ export default function App() {
    * the document store, or a log. Signing out drops it.
    */
   const [signInState, setSignInState] = useState<SignInState>(IDLE);
-  const sessionPort = useMemo(() => resolveRiderSession(net), [net]);
+  /**
+   * Séra's two addresses as the build carries them, trimmed ONCE: the sign-in,
+   * the acts, the alert, her voice and the supplier's photos all ask the same
+   * address. A space typed at the end of one cannot be seen, and the alert
+   * must never be the one door that misses it.
+   */
+  const baseLogistique = (process.env.EXPO_PUBLIC_SERA_LOGISTICS_BASE ?? '').trim();
+  const baseMedia = (process.env.EXPO_PUBLIC_SERA_MEDIA_BASE ?? '').trim();
+  const sessionPort = useMemo(() => resolveRiderSession(net, baseLogistique), [net, baseLogistique]);
   const WIRED = isWired();
   /**
    * ═══ SE-LIVE-4c-vi · THE RIDER'S TWO ACTS, ON THE REAL LEDGER ═══
@@ -1110,17 +1118,16 @@ export default function App() {
    * note. The ref here says « there is a note »; it never builds the URL.
    */
   const repereUrl = useMemo(() => {
-    const base = process.env.EXPO_PUBLIC_SERA_LOGISTICS_BASE;
-    if (repereRef === null || base === undefined || base === '' || riderCode === null) return null;
-    return `${base.replace(/\/+$/, '')}/rider/repere-audio`;
-  }, [repereRef, riderCode]);
+    if (repereRef === null || baseLogistique === '' || riderCode === null) return null;
+    return `${baseLogistique.replace(/\/+$/, '')}/rider/repere-audio`;
+  }, [repereRef, riderCode, baseLogistique]);
   const repereCle = liveAssignment === null ? null : `${liveAssignment.assignmentId}|${repereRef ?? ''}`;
   const preuveUrls = useMemo(
     () =>
       (preuveKey === '' ? [] : preuveKey.split('|'))
-        .map((r) => mediaUrl(process.env.EXPO_PUBLIC_SERA_MEDIA_BASE ?? null, r))
+        .map((r) => mediaUrl(baseMedia, r))
         .filter((u): u is string => u !== null),
-    [preuveKey],
+    [preuveKey, baseMedia],
   );
   /**
    * The note stops when the card that offered it goes away — on ACCEPT, on a
@@ -3036,7 +3043,7 @@ export default function App() {
    * because a button was tapped (Law 7: queued = pending, never done — an
    * offline act answers `offline` and changes NOTHING).
    */
-  const shiftActs = useMemo(() => resolveShiftActs(net), [net]);
+  const shiftActs = useMemo(() => resolveShiftActs(net, baseLogistique), [net, baseLogistique]);
   const [serviceBusy, setServiceBusy] = useState(false);
   const [serviceAvis, setServiceAvis] = useState<string | null>(null);
   // R14 — an accord on its way: said on screen, and no second tap goes.
@@ -3426,8 +3433,8 @@ export default function App() {
   const [sosRaison, setSosRaison] = useState<SosRefus | null>(null);
   const sosRefusFinal = sosRaison === 'refusee' || sosRaison === 'plein';
   const reconnectSender = useMemo(() => {
-    const base = process.env.EXPO_PUBLIC_SERA_LOGISTICS_BASE;
-    if (!WIRED || base === undefined) {
+    const base = baseLogistique;
+    if (!WIRED || base === '') {
       return async (): Promise<FlushOutcome> => (WIRED ? 'collision-refused' : 'applied');
     }
     return resolveSosSender({
@@ -3441,7 +3448,7 @@ export default function App() {
         setSosRaison(why);
       },
     });
-  }, [WIRED, signInState, phoneIdStore, codeMort]);
+  }, [WIRED, baseLogistique, signInState, phoneIdStore, codeMort]);
   const refreshBacklog = useCallback(() => {
     // a durable-read failure is itself a durability-health signal → surface it,
     // never an unhandled rejection.
