@@ -1986,6 +1986,7 @@ export class LogisticsDO {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         body: JSON.stringify({ orderId, command_id: `annulation-${orderId}`, at: now }),
+        signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
       }));
       const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (res.status === 409 && answer?.['reason'] === 'custody_begun') return 'scelle';
@@ -3887,6 +3888,7 @@ export class LogisticsDO {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
             body: JSON.stringify({ orderId: id, command_id: `absent-${commandId}`, at: now }),
+            signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
           }));
           const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
           return { status: res.status, reason: answer?.['reason'], duplicate: answer?.['duplicate'] === true };
@@ -5184,6 +5186,7 @@ export class LogisticsDO {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
             body: JSON.stringify({ orderId: id, command_id: `debloque-${commandId}`, at: now, ...(lock !== undefined ? { lock } : {}) }),
+            signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
           }));
         } catch {
           return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
@@ -5234,6 +5237,7 @@ export class LogisticsDO {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         body: JSON.stringify({ orderId: id, command_id: `perdu-${commandId}`, amount: montantDe.get(id), at: now }),
+        signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
       }));
       /**
        * Already closed lost: the archive is the answer. Each article's file is
@@ -5487,6 +5491,7 @@ export class LogisticsDO {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cleRetour}` },
               body: JSON.stringify({ orderId: id, command_id: `retour-decide-${commandId}`, at: now }),
+              signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
             }));
           } catch {
             return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
@@ -5566,6 +5571,7 @@ export class LogisticsDO {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
               body: JSON.stringify({ orderId: id, command_id: `retour-decide-${commandId}`, at: now }),
+              signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
             }));
           } catch {
             return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
@@ -5613,6 +5619,7 @@ export class LogisticsDO {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
             body: JSON.stringify({ orderId: id, command_id: `retour-decide-${commandId}`, at: now }),
+            signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
           }));
         } catch {
           return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
