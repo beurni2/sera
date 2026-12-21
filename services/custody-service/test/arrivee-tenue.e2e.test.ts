@@ -429,6 +429,46 @@ describe('the rider\'s arrival always reaches Shop+', () => {
     expect(book.transit.get(A)?.arrivedAt).toBe(at);
     expect(hitsOf(book, A, 'arrivee')[0]!.at - firstTry, 'never before the departure\'s own retry').toBeGreaterThanOrEqual(FIRST_BACKOFF_MS - 2_000);
   }, 120_000);
+
+  it('a resting arrival message, re-tapped while the departure\'s retry holds the wake: marked to go at once, and sent at that wake, once', async () => {
+    const book = shopBook();
+    const dir = freshDir('repos-reveil');
+    const A = 'ord-arrivee-repos-reveil';
+    // No Shop+ key yet: both messages come to rest, honestly unsendable.
+    let mf = boot(dir, book, false);
+    await heldByR1(mf, book, A);
+    await depart(mf, A, `dep-${A}`);
+    const arrived = await arrive(mf, A, `arr-${A}`);
+    await pause(1_500);
+    await stop(mf);
+    expect(readRow(dir, TRANSIT_OUTBOX_KEY)).toMatchObject({
+      en_route: { status: 'unsendable_no_config', attempts: 0 },
+      arrivee: { status: 'unsendable_no_config', attempts: 0 },
+    });
+
+    // The key is set; Shop+ is down for one departure send.
+    book.down.en_route = 1;
+    mf = boot(dir, book);
+    expect(await depart(mf, A, `dep-again-${A}`), 'his re-tap of the departure').toMatchObject({ ok: true, status: 'deja' });
+    await waitFor('the departure message, refused once', () => hitsOf(book, A, 'en_route').length === 1, 10_000, heard(book));
+    const firstTry = hitsOf(book, A, 'en_route')[0]!.at;
+    // The departure's retry now holds the wake, a backoff away.
+    await pause(500);
+    expect(await arrive(mf, A, `arr-again-${A}`), 'his re-tap of the arrival').toMatchObject({ ok: true, status: 'deja', at: arrived['at'] });
+
+    await waitFor('the departure, sent again at its retry', () => book.transit.get(A)?.departedAt !== undefined, FIRST_BACKOFF_MS + 15_000, heard(book));
+    await waitFor('the arrival, sent at the same wake', () => book.transit.get(A)?.arrivedAt !== undefined, 3_000, heard(book));
+    expect(book.transit.get(A)?.arrivedAt, 'at custody\'s own instant').toBe(arrived['at']);
+    expect(hitsOf(book, A, 'arrivee')[0]!.at - firstTry, 'never before the departure\'s own retry').toBeGreaterThanOrEqual(FIRST_BACKOFF_MS - 2_000);
+    await pause(1_000);
+    expect(hitsOf(book, A, 'arrivee'), 'one arrival send').toHaveLength(1);
+    expect(hitsOf(book, A, 'en_route'), 'the refused send, then its retry').toHaveLength(2);
+    await stop(mf);
+    expect(readRow(dir, TRANSIT_OUTBOX_KEY)).toMatchObject({
+      en_route: { status: 'delivered', attempts: 2 },
+      arrivee: { status: 'delivered', attempts: 1 },
+    });
+  }, 150_000);
 });
 
 describe('the arrival rules that stand', () => {
