@@ -8,8 +8,15 @@
 # unless that commit and main have NO difference in what the service is built
 # from (the inputs passed here: its folder, the packages it builds from, the
 # lock file, the workspace manifests, the shared TypeScript base, the build
-# plan) — each must exist in main, or the watch is red. A release that is not a known commit,
-# or « dev » (built outside the pipeline), is red too.
+# plan) — each must exist in main, or the watch is red. Each input is compared
+# whole, as git sees it, except the lock file (pnpm-lock.yaml), which every
+# app shares: of it, only the part the service is built from is compared —
+# the lock's top-level settings, the entries of the root « . » and of each
+# input that is a workspace folder (it holds a package.json in main), and
+# every package they reach (scripts/lock-closure.mjs) — so a package another
+# app gains leaves this check green. A lock that reader cannot read, at the
+# live release or in main, is red: never OK on doubt. A release that is not a
+# known commit, or « dev » (built outside the pipeline), is red too.
 #
 # A web page has no /health: its deploy writes `release.json` ({release,
 # canon}) beside the page, and WATCH_PATH=/release.json asks that file instead.
@@ -87,7 +94,27 @@ fi
 LIVE_SHORT="${RELEASE:0:7}"
 git cat-file -e "${RELEASE}^{commit}" 2>/dev/null || red "the live release is not a commit of this repository"
 
-if git diff --quiet "$RELEASE" "$MAIN" -- "$@"; then
+# The lock is read at both ends even when another input already differs, so a
+# lock the reader cannot read always says so.
+FILES=()
+IMPORTERS=(.)
+LOCK=no
+for p in "$@"; do
+  if [ "$p" = "pnpm-lock.yaml" ]; then LOCK=yes; continue; fi
+  FILES+=("$p")
+  if git cat-file -e "$MAIN:$p/package.json" 2>/dev/null; then IMPORTERS+=("$p"); fi
+done
+SAME=yes
+if [ "$LOCK" = yes ]; then
+  CLOSURE="$(dirname "${BASH_SOURCE[0]}")/lock-closure.mjs"
+  AT_LIVE="$(git show "$RELEASE:pnpm-lock.yaml" 2>/dev/null | node "$CLOSURE" - "${IMPORTERS[@]}" 2>/dev/null)" \
+    || red "pnpm-lock.yaml at the live release could not be read, so what the service is built from cannot be compared"
+  IN_MAIN="$(git show "$MAIN:pnpm-lock.yaml" 2>/dev/null | node "$CLOSURE" - "${IMPORTERS[@]}" 2>/dev/null)" \
+    || red "pnpm-lock.yaml in main could not be read, so what the service is built from cannot be compared"
+  [ "$AT_LIVE" = "$IN_MAIN" ] || SAME=no
+fi
+if [ "${#FILES[@]}" -gt 0 ] && ! git diff --quiet "$RELEASE" "$MAIN" -- "${FILES[@]}"; then SAME=no; fi
+if [ "$SAME" = yes ]; then
   echo "$SERVICE: canon=${CANON:-?} live=$LIVE_SHORT main=${MAIN:0:7} — OK: live runs main (no difference in what it is built from)"
   exit 0
 fi
