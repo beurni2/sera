@@ -1644,12 +1644,6 @@
     "screenClass": "status"
   },
   {
-    "key": "photo.cle_refusee",
-    "fr": "Séra a refusé la photo de cette version. Prévenez Séra : le problème ne vient pas de votre téléphone.",
-    "register": "neutral",
-    "screenClass": "status"
-  },
-  {
     "key": "photo.camera_refusee",
     "fr": "Séra ne peut pas ouvrir l'appareil photo. Allez dans les réglages du téléphone pour le permettre.",
     "register": "neutral",
