@@ -1100,7 +1100,7 @@ describe('SE-LIVE-5a — evidence → decision → drop code LAST → the signal
   const D_ORDER = 'ord-custody-livraison';
   const D_CHAIN = {
     orderId: D_ORDER, taskId: 'task-liv', packageId: 'pkg-liv',
-    correlationId: `corr-${D_ORDER}`, supplierId: 'supplier-liv-1',
+    correlationId: `corr-${D_ORDER}`, supplierId: 'supplier-liv-1', paymentMode: 'FULL_PREPAY',
   };
   const PICKUP2 = 'PICKUP-LIV-0001';
   const SEAL = 'SEAL-LIV-0001';

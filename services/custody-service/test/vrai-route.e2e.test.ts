@@ -149,6 +149,7 @@ function chainFor(orderId: string): Json {
     packageId: `pkg-${orderId}`,
     correlationId: `corr-${orderId}`,
     supplierId: 'supplier-vrai-1',
+    paymentMode: 'FULL_PREPAY',
   };
 }
 

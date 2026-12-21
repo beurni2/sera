@@ -764,6 +764,17 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
       if (refus !== null) return refus;
     }
 
+    // The payment mode is Shop+'s fact, carried by logistics on every open; a
+    // file is never opened under a mode nobody named (SE-I11 rides on it).
+    if (producePath && url.pathname === '/produce/order/open') {
+      const mode = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)['paymentMode']
+        : undefined;
+      if (mode === undefined || mode === null) {
+        return Response.json({ ok: false, reason: 'payment_mode_required' }, { status: 400 });
+      }
+    }
+
     /**
      * ⚠ THE KIND CHECK IS THE FOUR-SECRETS LAW AT THE DOOR. Each producer key
      * arms exactly ONE kind; anything else — including the other door's kind,

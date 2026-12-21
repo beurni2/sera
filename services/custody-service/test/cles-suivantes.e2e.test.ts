@@ -212,7 +212,7 @@ describe('the ledger — acts on next values are recorded, and each door still a
   });
 
   const O = 'ord-custody-cles-suivantes';
-  const CHAIN = { orderId: O, taskId: `task-${O}`, packageId: `pkg-${O}`, correlationId: `corr-${O}`, supplierId: 'supplier-cles-suivantes' };
+  const CHAIN = { orderId: O, taskId: `task-${O}`, packageId: `pkg-${O}`, correlationId: `corr-${O}`, supplierId: 'supplier-cles-suivantes', paymentMode: 'FULL_PREPAY' };
 
   it('logistics opens the chain and arms the pickup code on its next value, Shop+ arms the drop code on its; the founder reads it on either value', async () => {
     expect((await appel(m, 'POST', '/produce/order/open', produce.nouvelle, CHAIN)).status).toBe(200);

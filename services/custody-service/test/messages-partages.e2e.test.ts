@@ -208,14 +208,14 @@ const lignesDans = (recus: string[]): Json[] => recus.map(safeJson).filter((l) =
 
 /* ─────────────────────────────── the road ─────────────────────────────── */
 
-const ouvrir = (mf: Miniflare, orderId: string, paymentMode?: string) =>
+const ouvrir = (mf: Miniflare, orderId: string, paymentMode = 'FULL_PREPAY') =>
   call(mf, 'POST', '/produce/order/open', PRODUCE_KEY, {
     orderId,
     taskId: `task-${orderId}`,
     packageId: `pkg-${orderId}`,
     correlationId: `corr-${orderId}`,
     supplierId: SUPPLIER,
-    ...(paymentMode !== undefined ? { paymentMode } : {}),
+    paymentMode,
   });
 
 /** The buyer's code, through Shop+'s door, in the canon shape. */
