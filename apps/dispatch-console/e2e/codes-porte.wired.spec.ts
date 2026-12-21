@@ -7,7 +7,9 @@ import { expect, test } from '@playwright/test';
  * (`POST /ops/rider-code/revoke` and `/mint` answer 409 `rider_carrying`): a
  * new code mid-course would lock him out of his own custody acts. The desk
  * says that reason in words, instead of « Ça n'a pas marché. Réessayez. »,
- * which sent the founder into retries that could never pass.
+ * which sent the founder into retries that could never pass. His code is
+ * live, so « Donner un code » first asks in his row, and it is « Oui,
+ * remplacer » that reaches the door.
  *
  * The REAL built page (logistics base a same-origin path); only the wire is
  * answered here, as the logistics doors answer. The Worker half is proven in
@@ -65,15 +67,21 @@ test('a rider who still carries: « Retirer le code » and « Donner un code » 
   await expect(retirer).toBeEnabled();
 
   const donner = desk.getByRole('button', { name: 'Donner un code' });
+  const remplacer = desk.getByRole('button', { name: 'Oui, remplacer' });
   await expect(donner).toBeEnabled();
   await donner.click();
+  await expect(remplacer, 'his code is live: the row asks first').toBeVisible();
+  expect(actes, 'the question sent nothing').toEqual(['/ops/rider-code/revoke']);
+  await remplacer.click();
   await expect(desk.locator('.codes-notice')).toHaveText(PORTE);
   expect(actes).toEqual(['/ops/rider-code/revoke', '/ops/rider-code/mint']);
   await expect(donner).toBeEnabled();
 
-  // He finished his course: the same tap now gives the new code.
+  // He finished his course: the same taps now give the new code.
   porte = false;
   await donner.click();
+  await expect(remplacer).toBeVisible();
+  await remplacer.click();
   await expect(desk.locator('.codes-nouveau-code')).toHaveText('SR-NOUV-NOUV-NOUV');
   await expect(desk.getByText(PORTE)).toHaveCount(0);
   // The tree survived every tap.
