@@ -13,9 +13,10 @@ import { LogisticsDO, type LogisticsObjectEnv } from '../worker/logistics-do.js'
  *    no new word. A retry sends the same command id, so custody replays it.
  * 2. One alarm run makes at most 30 calls into custody, as one board read
  *    does (`CUSTODY_CALLS_PER_BOARD`: the platform's 32 invocations per
- *    request, minus the Worker's own, minus one spare). A run cut short sets
- *    the alarm again, and the next run starts where the last one stopped, so
- *    every waiting row is tried.
+ *    request, minus the Worker's own, minus one spare): the road into custody
+ *    first, then the keys of the bags going home, in the same count. A run
+ *    cut short sets the alarm again, and the next run starts where the last
+ *    one stopped, so every waiting row is tried.
  *
  * These run the REAL logistics object in Node over the storage double and
  * the custody stand-in below — storage and the custody binding are platform
@@ -408,6 +409,25 @@ describe('one alarm run makes at most 30 calls into custody', () => {
   }
   /** Every call into custody the run made, reads and writes alike: the platform counts them all. */
   const duRun = (m: ReturnType<typeof monde>) => [...m.custody.appels];
+  /** `n` courses whose road into custody is done, each with its bag going home (custody opened the return). */
+  async function sacsOuverts(m: ReturnType<typeof monde>, n: number): Promise<string[]> {
+    const ordres: string[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const O = `ord-sac-${String(i).padStart(2, '0')}`;
+      const riderId = `rider-sac-${String(i).padStart(2, '0')}`;
+      await m.o.riderEnService(riderId);
+      await m.o.faits(O);
+      await m.o.donnee(riderId, O, 100 + i);
+      ordres.push(O);
+    }
+    const enRoute = (): boolean => Object.values(m.coffre.map.get(SNAP_CUSTODY_OUTBOX) as Record<string, Json>).some((l) => l['phase'] !== 'done');
+    for (let run = 0; run < 10 && enRoute(); run += 1) await m.o.sonner();
+    expect(enRoute(), 'every road into custody is done').toBe(false);
+    for (const O of ordres) {
+      expect((await m.o.ok('/produce/retour-ouvert', { command_id: `ro-${O}`, orderId: O, at: iso(NOW) }))['status']).toBe('retour_ouvert');
+    }
+    return ordres;
+  }
 
   it('custody down: a run tries at most 30 rows and sets the alarm again; the next run starts at another row, and two runs try every row', async () => {
     const m = monde();
@@ -449,5 +469,54 @@ describe('one alarm run makes at most 30 calls into custody', () => {
     for (const O of ordres) {
       expect(tous.filter((a) => a.orderId === O).map((a) => a.path), `${O}: opened once, then armed once`).toEqual(['/produce/order/open', '/produce/secrets/arm']);
     }
+  });
+
+  it('custody answering, ten bags going home and ten new courses: the keys home count in the same 30, and every key is armed once', async () => {
+    const m = monde();
+    const sacs = await sacsOuverts(m, 10);
+    const nouvelles: string[] = [];
+    for (let n = 0; n < 10; n += 1) {
+      const O = `ord-budget-${String(n).padStart(2, '0')}`;
+      const riderId = `rider-budget-${String(n).padStart(2, '0')}`;
+      await m.o.riderEnService(riderId);
+      await m.o.faits(O);
+      await m.o.donnee(riderId, O, n);
+      nouvelles.push(O);
+    }
+    const parRun: number[] = [];
+    const tous: { path: string; orderId: string; commandId?: string }[] = [];
+    for (let run = 0; run < 4; run += 1) {
+      m.custody.appels = [];
+      await m.o.sonner();
+      parRun.push(duRun(m).length);
+      tous.push(...duRun(m));
+      if (run === 0) expect(m.coffre.alarm, 'bags still wait: the alarm is set again').not.toBeNull();
+    }
+    expect(Math.max(...parRun), `calls into custody per run: ${parRun.join(', ')}`).toBeLessThanOrEqual(BUDGET);
+    for (const O of nouvelles) {
+      expect(tous.filter((a) => a.orderId === O).map((a) => a.path), `${O}: opened once, then armed once`).toEqual(['/produce/order/open', '/produce/secrets/arm']);
+    }
+    for (const O of sacs) {
+      expect(tous.filter((a) => a.orderId === O).map((a) => a.commandId?.split('-').slice(0, 3).join('-')), `${O}: the rider's key home, then the seller's, once each`).toEqual(['arm-retour-rider', 'arm-retour-seller']);
+    }
+  });
+
+  it('custody down, forty bags going home: a run makes at most 30 calls and sets the alarm again; the next run starts at another bag, and two runs try every bag', async () => {
+    const m = monde();
+    const sacs = await sacsOuverts(m, 40);
+    m.custody.enPanne = true;
+
+    m.custody.appels = [];
+    await m.o.sonner();
+    const premier = duRun(m);
+    expect(premier.length, 'calls into custody in one run').toBeLessThanOrEqual(BUDGET);
+    expect(m.coffre.alarm, 'bags still wait: the alarm is set again').not.toBeNull();
+
+    m.custody.appels = [];
+    await m.o.sonner();
+    const second = duRun(m);
+    expect(second.length, 'calls into custody in the next run').toBeLessThanOrEqual(BUDGET);
+    expect(second[0]?.orderId, 'the next run starts at another bag').not.toBe(premier[0]?.orderId);
+    expect(new Set([...premier, ...second].map((a) => a.orderId)), 'over two runs, every bag is tried').toEqual(new Set(sacs));
   });
 });
