@@ -216,8 +216,7 @@ const CONFIG = {
       "EXPO_PUBLIC_*"
     ],
     "publication": [
-      "EXPO_TOKEN",
-      "MEDIA_WRITE_KEY"
+      "EXPO_TOKEN"
     ],
     "production": [
       "*"

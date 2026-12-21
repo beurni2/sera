@@ -355,7 +355,7 @@ describe('the custody service writes ONE structured line per request', () => {
 
   it('the order is named only once the door has resolved it, and only in its minted shape', async () => {
     // From the body: the open, replayed on logistics' door (`already_open`, 200).
-    const rouvert = await appel('/produce/order/open', poste({ orderId: O, taskId: 'task-qxtache-main', packageId: 'pkg-qxcolis-main', correlationId: `corr-${O}`, supplierId: 'supplier-qxfourn-main' }, PRODUCE));
+    const rouvert = await appel('/produce/order/open', poste({ orderId: O, taskId: 'task-qxtache-main', packageId: 'pkg-qxcolis-main', correlationId: `corr-${O}`, supplierId: 'supplier-qxfourn-main', paymentMode: 'FULL_PREPAY' }, PRODUCE));
     // The founder's door opens no file: refused before the order is resolved.
     const ferme = await appel('/ops/order/open', poste({ orderId: O, taskId: 'task-qxtache-main', packageId: 'pkg-qxcolis-main', correlationId: `corr-${O}`, supplierId: 'supplier-qxfourn-main' }, OPS));
     // Shapes a caller typed: the template stands, the id is left out.
@@ -618,7 +618,7 @@ describe('no line ever carries a person’s data, a code, a secret, a body, a qu
     await envoyer('/ops/order/open', poste({ orderId: 'QXORDREBODY', taskId: 'task-qxtache-x', packageId: 'pkg-qxcolis-x', correlationId: 'corr-x', supplierId: 'supplier-qxfourn-x' }, OPS));
     await envoyer('/ops/order/open', { method: 'POST', headers: avec(OPS), body: '{QXMALFORME' });
     // The same two bodies on a door that reads them.
-    await envoyer('/produce/order/open', poste({ orderId: 'QXORDREBODY', taskId: 'task-qxtache-x', packageId: 'pkg-qxcolis-x', correlationId: 'corr-x', supplierId: 'supplier-qxfourn-x' }, PRODUCE));
+    await envoyer('/produce/order/open', poste({ orderId: 'QXORDREBODY', taskId: 'task-qxtache-x', packageId: 'pkg-qxcolis-x', correlationId: 'corr-x', supplierId: 'supplier-qxfourn-x', paymentMode: 'FULL_PREPAY' }, PRODUCE));
     await envoyer('/produce/order/open', { method: 'POST', headers: avec(PRODUCE), body: '{QXMALFORME' });
     await envoyer('/produce-shop/secrets/arm', poste({ orderId: O, command_id: 'qxcmd-arm-y', kind: 'buyer_drop_code', secret: 'QXSECRETARME' }, 'QXMAUVAISECLE'));
   }, 120_000);

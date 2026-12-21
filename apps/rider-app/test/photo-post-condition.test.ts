@@ -71,11 +71,11 @@ describe('the post-condition on the bytes the photo source returns', () => {
 
     armer('telephone');
     const postes: unknown[] = [];
-    const port = httpEvidenceCapture('https://media.test', 'cle-ecriture-essai', expoPhotoSource, createManualConnectivity('online'), async (_url, init) => {
+    const port = httpEvidenceCapture('https://logistics.test', expoPhotoSource, createManualConnectivity('online'), async (_url, init) => {
       postes.push(init?.body);
       return Response.json({ ref: 'media/00000000-0000-4000-8000-00000000c0de', contentType: 'image/jpeg' }, { status: 201 });
     });
-    await expect(port.captureAndUpload()).rejects.toBeInstanceOf(ExifLeakError);
+    await expect(port.captureAndUpload('SR-ABCD-EFGH-JKMN')).rejects.toBeInstanceOf(ExifLeakError);
     expect(postes, 'nothing was sent').toEqual([]);
   });
 

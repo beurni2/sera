@@ -16,7 +16,9 @@ import { describe, expect, it } from 'vitest';
  * The shapes are Boutik+'s (`apps/supplier-app/test/i18n-no-inline-strings
  * .test.ts`): a rendered JSX literal, a quoted value on a prop a person reads
  * or hears, bare JSX text, and any literal that reads as French prose. Its
- * fifth shape (its machine's `toast(ns, '…')`) has no counterpart here.
+ * fifth shape (its machine's `toast(ns, '…')`) has no counterpart here; this
+ * app's own fifth is a quoted word inside a braced expression on such a prop
+ * (`{isBack ? '…' : k}`), which a screen reader speaks and all four miss.
  * Every exception is NAMED below with the reason it is not copy.
  */
 
@@ -87,6 +89,18 @@ const estProse = (m: RegExpMatchArray): boolean =>
  */
 const PAS_COPIE = /(?:\bconsole\.\w+|\bnew \w*Error|\bt)\(\s*$|\breason:\s*$/;
 
+/**
+ * SHAPE 5 — a quoted word inside a braced expression on a prop a person reads
+ * or hears: a ternary's branch is spoken as surely as a plain value. Not copy:
+ * the catalog keys inside `t(…)`, and a state's name a condition compares
+ * against (`state === 'raised'`), which is never shown.
+ */
+const PROP_EXPRESSION =
+  /\b(?:\w*[Ll]abel|title|placeholder|accessibilityHint|hint|legend|sub|overline|caption|message|aide)=\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}/g;
+const APPEL_CATALOGUE = /\bt\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g;
+const MOT_CITE = /'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"/g;
+const COMPARAISON = /[!=]==?\s*(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")|(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*")\s*[!=]==?/g;
+
 function trouveDans(code: string, rel = 'plante'): string[] {
   const ligne = (i: number) => code.slice(0, i).split('\n').length;
   const donnees = DONNEES[rel];
@@ -95,6 +109,11 @@ function trouveDans(code: string, rel = 'plante'): string[] {
   for (const m of code.matchAll(PROP)) {
     const v = m[1] ?? m[2] ?? m[3] ?? m[4] ?? (m[5] ?? '').replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, '');
     if (/[A-Za-zÀ-ÿ]{3,}/.test(v)) hits.push(`${rel}:${ligne(m.index)} [prop] ${m[0]}`);
+  }
+  for (const m of code.matchAll(PROP_EXPRESSION)) {
+    for (const q of m[1]!.replace(APPEL_CATALOGUE, ' ').replace(COMPARAISON, ' ').matchAll(MOT_CITE)) {
+      if (/[A-Za-zÀ-ÿ]{3,}/.test(q[1] ?? q[2] ?? '')) hits.push(`${rel}:${ligne(m.index)} [prop] ${m[0]}`);
+    }
   }
   for (const m of code.matchAll(ENFANT)) hits.push(`${rel}:${ligne(m.index)} [texte] ${m[1]!.trim()}`);
   for (const m of code.matchAll(LITTERAL)) {
@@ -146,6 +165,9 @@ describe('Law 6 — the rider app carries no inline French', () => {
     expect(trouveDans(`const ROWS = [['Code de ramassage', c]] as const;`).length).toBeGreaterThan(0);
     expect(trouveDans('return `il y a ${n} min`;').length).toBeGreaterThan(0);
     expect(trouveDans(`const L = ['Scellé'];`).length, 'an accent alone makes it copy').toBeGreaterThan(0);
+    expect(trouveDans(`<Pressable accessibilityLabel={isBack ? 'Effacer' : k} />`), 'a word in a ternary on a heard prop')
+      .toContain("plante:1 [prop] accessibilityLabel={isBack ? 'Effacer' : k}");
+    expect(trouveDans(`<FasoNotice title={pret ? k : "Patientez"} />`).length, 'either quote, either branch').toBeGreaterThan(0);
   });
 
   it('CONTROL: catalog calls, styles, refusal names and developer errors are not copy', () => {
@@ -155,6 +177,9 @@ describe('Law 6 — the rider app carries no inline French', () => {
     expect(trouveDans(`return { kind: 'refused', reason: 'verification_code_missing' };`)).toEqual([]);
     expect(trouveDans("throw new Error(`missing catalog string: ${key}`);")).toEqual([]);
     expect(trouveDans(sansCommentaires(`// Le colis est livré\n/* « Voir » la course */\nconst x = 1;`))).toEqual([]);
+    expect(trouveDans(`<FasoPrimaryButton label={t(busy ? 'acts.sending' : 'course.accepter')} onPress={go} />`)).toEqual([]);
+    expect(trouveDans(`<Pressable accessibilityLabel={isBack ? t('drop.effacer') : k} />`)).toEqual([]);
+    expect(trouveDans(`<FasoPrimaryButton label={state === 'raised' ? strings.ack : strings.escalated} />`)).toEqual([]);
   });
 
   /**

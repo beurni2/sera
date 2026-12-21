@@ -4,6 +4,7 @@ import {
   DeliveryTaskSchema,
   FaultClassSchema,
   FundingMessageV1Schema,
+  PickupStateAskV1Schema,
   PlatformEventSchema,
   ReadinessMessageV1Schema,
   ReturnCheckAnswerV1Schema,
@@ -259,6 +260,16 @@ const MEDIA_AUDIO_MS = 30_000;
  * `gardiensPartiel`).
  */
 const CUSTODY_CALLS_PER_BOARD = 30;
+/**
+ * Custody calls one alarm run may make, the pickup road first, the return
+ * keys with what it leaves, as one board read does (`CUSTODY_CALLS_PER_BOARD`):
+ * the platform allows 32 Worker invocations per request and every
+ * service-binding call counts, later ones throw: 32, minus this Worker's own,
+ * minus one spare. A row is begun only when the run can make all its calls,
+ * the least-tried rows first, so the run after one cut short starts at the
+ * rows it did not reach; a cut run sets the alarm again.
+ */
+const CUSTODY_CALLS_PER_ALARM = 30;
 /**
  * PORTE-TABLEAU-1 — custody's two locks beside the buyer's code: the name its
  * unlock takes as `lock`, and the field its lock read gives each one.
@@ -970,6 +981,9 @@ function niveauPanne(p: Panne): 'warn' | 'error' {
 
 export class LogisticsDO {
   private loaded = false;
+  /** Times memory was loaded from storage: a request that sees this move while
+   *  it waits made its change on a copy that is gone (see `fetch`). */
+  private chargements = 0;
   private leaseState: LeaseAuthorityState = emptyLeaseState();
   private fundingFacts: Record<string, FundingFact> = {};
   private readinessFacts: Record<string, ReadinessFact> = {};
@@ -1361,6 +1375,7 @@ export class LogisticsDO {
 
   private async ensureLoaded(): Promise<void> {
     if (this.loaded) return;
+    this.chargements += 1;
     // A reload drops whatever a failed request had buffered with its memory.
     this.aEcrire = {};
     const stored = await this.state.storage.get<unknown>([...SNAPSHOT_KEYS]);
@@ -1986,6 +2001,7 @@ export class LogisticsDO {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         body: JSON.stringify({ orderId, command_id: `annulation-${orderId}`, at: now }),
+        signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
       }));
       const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
       if (res.status === 409 && answer?.['reason'] === 'custody_begun') return 'scelle';
@@ -2031,6 +2047,43 @@ export class LogisticsDO {
       journalService(orderId).warn('custody_read_failed', { ...idJournal(orderId), error: nomErreur(e) });
       return 'muet';
     }
+  }
+
+  /**
+   * Was a pickup code accepted for this order (`/intake/ramassage/etat`)?
+   * The book first: a course of the order — live or finished, hot or in its
+   * record — whose stall code the supplier confirmed; then the custody word
+   * it holds naming someone other than the supplier, since custody begins
+   * only after the stall. An order the book holds nothing for is `inconnue`,
+   * custody not asked. Otherwise custody's own file, read fresh and kept
+   * nowhere, decides before any « non confirmé »: a book put back by a
+   * restore, or left so by an older release, can lag custody, and must not
+   * say « no » for a parcel a courier holds. Custody's silence is `muet`.
+   * It writes nothing: no memory, no storage, no wire.
+   */
+  private async etatRamassage(orderId: string): Promise<'confirme' | 'non_confirme' | 'inconnue' | 'muet'> {
+    type Courses = { assignments: readonly AssignmentRecord[]; ramassage: Record<string, { confirmeAt?: string }>; colisCourses: Record<string, ColisCourse> };
+    const confirmee = (c: Courses): boolean =>
+      c.assignments.some((a) => (c.colisCourses[a.assignmentId]?.orderIds ?? [a.orderId]).includes(orderId) && c.ramassage[a.assignmentId]?.confirmeAt !== undefined);
+    const affectations = this.book.snapshot().assignments.map(([, r]) => r);
+    const fermee = await this.archiveDeCourse(orderId);
+    if (confirmee({ assignments: affectations, ramassage: this.ramassage, colisCourses: this.colisCourses }) || (fermee !== undefined && confirmee(fermee))) return 'confirme';
+    const propre = await this.archiveDe(orderId);
+    const tenu = (this.custodyFacts[orderId] ?? propre?.custodyFact)?.custodian;
+    if (typeof tenu === 'string' && !tenu.startsWith('seller:')) return 'confirme';
+    const connue =
+      propre !== undefined ||
+      this.fundingFacts[orderId] !== undefined ||
+      this.readinessFacts[orderId] !== undefined ||
+      this.custodyFacts[orderId] !== undefined ||
+      this.queue.snapshot().tasks.some(([, q]) => q.orderId === orderId) ||
+      affectations.some((r) => this.ordresDeCourse(r).includes(orderId)) ||
+      Object.values(this.colisDe).some((c) => c.orderIds.includes(orderId)) ||
+      Object.values(this.colisCourses).some((c) => c.orderIds.includes(orderId));
+    if (!connue) return 'inconnue';
+    const aLEtal = await this.jamaisEnleve(orderId);
+    if (aLEtal === 'muet') return 'muet';
+    return aLEtal ? 'non_confirme' : 'confirme';
   }
 
   /**
@@ -2310,12 +2363,13 @@ export class LogisticsDO {
    * redelivery, so a retry can never double anything; missing config is the
    * honest `no_config` rest, re-checked every flush).
    */
-  private async flushRetourArm(): Promise<number> {
+  private async flushRetourArm(budget: { appels: number; coupe: boolean }): Promise<number> {
     const custody = this.env.CUSTODY;
     const key = this.env.SERA_PRODUCE_SECRET ?? '';
     let worst = 0;
     let changed = false;
-    for (const [assignmentId, row] of Object.entries(this.retours)) {
+    // Least-tried first: see CUSTODY_CALLS_PER_ALARM.
+    for (const [assignmentId, row] of Object.entries(this.retours).sort(([, a], [, b]) => a.armAttempts - b.armAttempts)) {
       if (row.armPhase === 'done') continue;
       if (custody === undefined || key === '') {
         if (row.armRest !== 'no_config') {
@@ -2327,6 +2381,7 @@ export class LogisticsDO {
       }
       let panne: Panne = { reason: 'no_answer' };
       const arm = async (orderId: string, kind: string, secret: string, suffix: string): Promise<boolean> => {
+        budget.appels -= 1;
         try {
           const res = await custody.fetch(new Request('https://custody/produce/secrets/arm', {
             method: 'POST',
@@ -2353,6 +2408,11 @@ export class LogisticsDO {
       // the bag (each ledger consumes them for itself at the handover); an
       // article already armed is not asked again.
       const armes = new Set(row.armes ?? []);
+      // Both keys of every article left, in this run or the next (a bag holds at most ten).
+      if (budget.appels < 2 * (row.orderIds ?? [row.orderId]).filter((id) => !armes.has(id)).length) {
+        budget.coupe = true;
+        continue;
+      }
       // The article whose arm did not land, if one did not.
       let enEchec: string | undefined;
       for (const orderId of row.orderIds ?? [row.orderId]) {
@@ -2400,13 +2460,14 @@ export class LogisticsDO {
    * wire's own taxonomy). Missing config or a readiness fact that never
    * named its supplier are HONEST rests, re-checked every flush.
    */
-  private async flushCustodyProduce(): Promise<number> {
+  private async flushCustodyProduce(budget: { appels: number; coupe: boolean }): Promise<number> {
     const custody = this.env.CUSTODY;
     const key = this.env.SERA_PRODUCE_SECRET ?? '';
     let worst = 0;
     let changed = false;
     let replaced = false;
-    for (const [orderId, row] of Object.entries(this.custodyOutbox)) {
+    // Least-tried first: see CUSTODY_CALLS_PER_ALARM.
+    for (const [orderId, row] of Object.entries(this.custodyOutbox).sort(([, a], [, b]) => a.attempts - b.attempts)) {
       if (row.phase === 'done') continue;
       if (custody === undefined || key === '') {
         if (row.rest !== 'no_config') {
@@ -2424,10 +2485,16 @@ export class LogisticsDO {
         }
         continue;
       }
+      // An open is followed by its arm: both in this run, or neither.
+      if (budget.appels < (row.phase === 'open' ? 2 : 1)) {
+        budget.coupe = true;
+        continue;
+      }
       const next: CustodyProduceRow = { ...row, rest: 'none' };
       let refus: unknown;
       let panne: Panne = { reason: 'no_answer' };
       const post = async (path: string, body: unknown): Promise<boolean> => {
+        budget.appels -= 1;
         try {
           const res = await custody.fetch(new Request(`https://custody${path}`, {
             method: 'POST',
@@ -2506,7 +2573,7 @@ export class LogisticsDO {
       if (next.phase !== 'done') this.nonLivre(SNAP_CUSTODY_OUTBOX, orderId, next.attempts, panne, next.phase === 'arm' ? 'arm' : 'open');
     }
     if (changed) await this.state.storage.put(SNAP_CUSTODY_OUTBOX, this.custodyOutbox);
-    return replaced ? Math.max(worst, await this.flushCustodyProduce()) : worst;
+    return replaced ? Math.max(worst, await this.flushCustodyProduce(budget)) : worst;
   }
 
   /** Reviving is only ever an alarm: the flush re-judges every rest itself.
@@ -2630,12 +2697,14 @@ export class LogisticsDO {
 
   async alarm(): Promise<void> {
     await this.ensureLoaded();
-    const producePending = await this.flushCustodyProduce();
+    const budget = { appels: CUSTODY_CALLS_PER_ALARM, coupe: false };
+    const producePending = await this.flushCustodyProduce(budget);
     // RETOUR-VIVANT-1 — the return keys' arm, same alarm, own state.
-    const retourPending = await this.flushRetourArm();
+    const retourPending = await this.flushRetourArm(budget);
     const pending = Math.max(producePending, retourPending);
-    if (pending > 0) {
-      const backoffMs = Math.min(30_000 * 2 ** Math.min(pending, 7), 3_600_000);
+    if (pending > 0 || budget.coupe) {
+      // A run its budget cut short with nothing failed goes on at once; a failure keeps its backoff.
+      const backoffMs = pending > 0 ? Math.min(30_000 * 2 ** Math.min(pending, 7), 3_600_000) : 0;
       // An act that set an alarm for now while this one ran (an ending's
       // re-arm, an assign) keeps it: the backoff never pushes it back.
       const deja = await this.state.storage.getAlarm().catch(() => null);
@@ -2648,6 +2717,7 @@ export class LogisticsDO {
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname.startsWith(PREFIXE_RESTAURATION)) return repondreRestauration(this.state, request);
     await this.ensureLoaded();
+    const chargement = this.chargements;
     let response: Response;
     try {
       response = await this.route(request);
@@ -2668,6 +2738,14 @@ export class LogisticsDO {
     const sansSauvegarde =
       (SANS_SAUVEGARDE.has(new URL(request.url).pathname) || this.inchanges.has(request)) && Object.keys(this.aEcrire).length === 0;
     if (request.method !== 'GET' && !sansSauvegarde) {
+      // Memory was loaded again while this request waited (a save was refused,
+      // then a later request reloaded): its change was made on the copy that
+      // was dropped. It saves nothing over what later requests stored, and
+      // fails by name like a refused save.
+      if (this.chargements !== chargement) {
+        journalService().error('request_failed', { error: 'memory_reloaded' });
+        return Response.json({ ok: false, reason: 'persist_failed' }, { status: 500 });
+      }
       try {
         await this.persist();
       } catch (e) {
@@ -3887,6 +3965,7 @@ export class LogisticsDO {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
             body: JSON.stringify({ orderId: id, command_id: `absent-${commandId}`, at: now }),
+            signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
           }));
           const answer = (await res.json().catch(() => null)) as Record<string, unknown> | null;
           return { status: res.status, reason: answer?.['reason'], duplicate: answer?.['duplicate'] === true };
@@ -4554,6 +4633,27 @@ export class LogisticsDO {
     }
 
     /**
+     * Canon 3.43.0, message 11 (founder, 2026-12-21, « Yes, add it ») — was
+     * the rider's pickup code for this order accepted? Boutik+ asks it when
+     * its own record of the stall check cannot tell. The same keys as the
+     * check itself, the order alone in the ask, and the same answer shape;
+     * an order the book holds nothing for is the door's own refusal, never a
+     * verdict. It reads and changes nothing (`etatRamassage`).
+     */
+    if (request.method === 'POST' && pathname === '/intake/ramassage/etat') {
+      const demande = PickupStateAskV1Schema.safeParse(await request.json().catch(() => null));
+      if (!demande.success) return malformed(champRefuse(demande.error.issues));
+      this.inchanges.add(request);
+      const verdict = await this.etatRamassage(demande.data.orderId);
+      if (verdict === 'inconnue') return Response.json({ ok: false, reason: 'inconnue' }, { status: 404 });
+      // Séra cannot say, so it does not say « no »: the form « Retirer » uses.
+      if (verdict === 'muet') return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+      const reponse = { ok: true, verdict } as const;
+      if (!CodeCheckAnswerV1Schema.safeParse(reponse).success) throw formeRefusee();
+      return Response.json(reponse);
+    }
+
+    /**
      * RETOUR-VIVANT-1 — the supplier, package in hand, types the RIDER's
      * return code on his Boutik+ console (the ramassage handshake's mirror,
      * the same intake door). A confirmed code is his acceptance of the
@@ -5184,6 +5284,7 @@ export class LogisticsDO {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
             body: JSON.stringify({ orderId: id, command_id: `debloque-${commandId}`, at: now, ...(lock !== undefined ? { lock } : {}) }),
+            signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
           }));
         } catch {
           return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
@@ -5234,6 +5335,7 @@ export class LogisticsDO {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
         body: JSON.stringify({ orderId: id, command_id: `perdu-${commandId}`, amount: montantDe.get(id), at: now }),
+        signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
       }));
       /**
        * Already closed lost: the archive is the answer. Each article's file is
@@ -5487,6 +5589,7 @@ export class LogisticsDO {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${cleRetour}` },
               body: JSON.stringify({ orderId: id, command_id: `retour-decide-${commandId}`, at: now }),
+              signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
             }));
           } catch {
             return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
@@ -5566,6 +5669,7 @@ export class LogisticsDO {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
               body: JSON.stringify({ orderId: id, command_id: `retour-decide-${commandId}`, at: now }),
+              signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
             }));
           } catch {
             return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
@@ -5613,6 +5717,7 @@ export class LogisticsDO {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
             body: JSON.stringify({ orderId: id, command_id: `retour-decide-${commandId}`, at: now }),
+            signal: AbortSignal.timeout(CUSTODY_READ_TIMEOUT_MS),
           }));
         } catch {
           return Response.json({ ok: false, reason: 'custody_unreachable' }, { status: 503 });
@@ -5731,6 +5836,16 @@ export class LogisticsDO {
           if (value !== null) headers.set(name, value);
         }
         return new Response(answer.body, { status: answer.status, headers });
+      }
+      /**
+       * His photo (founder, 2026-12-21, « Yes, in this batch »): the Worker
+       * asks here, with no body, only whether this code is a rider's — the
+       * uniform 401 above, or this go-ahead. The bytes never come here: the
+       * Worker holds them and relays them to the media Worker (index.ts).
+       */
+      if (request.method === 'POST' && pathname === '/rider/photo') {
+        this.inchanges.add(request);
+        return Response.json({ ok: true });
       }
       /**
        * ⚠ SE-LIVE-4d — THE SOS WIRE (founder order, 2026-08-07). Until this

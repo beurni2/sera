@@ -86,6 +86,7 @@ describe('the fresh-start door is gone from custody-service', () => {
         packageId: `pkg-${O}`,
         correlationId: `corr-${O}`,
         supplierId: 'supplier-retiree',
+        paymentMode: 'FULL_PREPAY',
       });
       expect(ouvert.status, ouvert.text).toBe(200);
       expect(await dossierOuvert()).toBe(true);

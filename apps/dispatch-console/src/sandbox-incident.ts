@@ -23,7 +23,8 @@ interface IncidentViewBase {
   riderName: string;
   /** The rider's active task/lease, if any — shown so custody stays legible. */
   activeTaskId: string | null;
-  /** SE-I08: a coarse landmark IFF the rider is on shift, else null. */
+  /** SE-I08: a coarse landmark only while the rider is on shift — and only if
+   *  his app read one. The rider app reads none, so null. */
   coarseLocation: string | null;
   onShift: boolean;
   hours: 'in_hours' | 'out_of_hours';
@@ -70,9 +71,11 @@ export function canAcknowledge(incident: IncidentView): boolean {
 }
 
 /**
- * The in-hours raised incident the console renders at the top (loudest). Coarse
- * location present because the rider is on shift (SE-I08). Obviously demo data
- * (« (démo) ») — it can never pass for a real rider.
+ * The in-hours raised incident the console renders at the top (loudest). No
+ * position, even on shift: the rider app reads none, and a practice card that
+ * named a place would teach him to trust one that never comes (SE-I07,
+ * SE-I08). Obviously demo data (« (démo) ») — it can never pass for a real
+ * rider.
  */
 export const SANDBOX_INCIDENT_RAISED: IncidentView = {
   id: 'sos-rider-issa-demo',
@@ -80,7 +83,7 @@ export const SANDBOX_INCIDENT_RAISED: IncidentView = {
   riderId: 'rider-issa',
   riderName: 'Issa O. (démo)',
   activeTaskId: 'task-e1-0001',
-  coarseLocation: 'Vers le grand marché — secteur 1 (démo)',
+  coarseLocation: null,
   onShift: true,
   hours: 'in_hours',
   responder: 'dispatcher',

@@ -6,6 +6,7 @@ import {
   SANDBOX_INCIDENT_RAISED,
   type IncidentView,
 } from '../src/sandbox-incident';
+import { t } from '../src/i18n';
 
 /**
  * WO-6.4 (ruling ④) — RESPONDER-MATCH on the console's acknowledgeSos, proven
@@ -46,5 +47,13 @@ describe('console SOS acknowledgeSos — responder-match (WO-6.4 ④)', () => {
     // @ts-expect-error — WO-6.4 ④: crediting the DISPATCHER on a founder incident is not a representable IncidentView
     const lying: IncidentView = { ...base, responder: 'founder', acknowledgedBy: 'dispatcher' };
     expect(lying.responder).toBe('founder');
+  });
+});
+
+describe('the practice SOS carries no position — the rider app reads none', () => {
+  it('neither practice incident names a place, so the card says there is none (SE-I07, SE-I08)', () => {
+    expect(SANDBOX_INCIDENT_RAISED.coarseLocation).toBeNull();
+    expect(SANDBOX_INCIDENT_QUEUED.coarseLocation).toBeNull();
+    expect(t('console.sos_no_location')).toBe("Pas de position : l'appli du coursier ne la lit pas.");
   });
 });

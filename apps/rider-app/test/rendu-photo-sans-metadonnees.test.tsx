@@ -6,6 +6,7 @@ import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
 import { armerManipulateur, imagesManipulateur } from './doubles/expo-image-manipulator';
 import { armerAppareil, lancementsAppareil } from './doubles/expo-image-picker';
+import { verdictMetadonnees } from './doubles/metadonnees-photo';
 
 /**
  * ═══ RENDU-RÉEL — the proof photo leaves the stall without camera metadata ═══
@@ -28,20 +29,23 @@ import { armerAppareil, lancementsAppareil } from './doubles/expo-image-picker';
 
 const CODE = 'SR-ABCD-EFGH-JKMN';
 const ORDER = 'ord-photo-nette-1';
-const MEDIA_KEY = 'cle-ecriture-rendu';
 const SOS = 0xda;
 const EOI = 0xd9;
 
 /**
- * ═══ THE MEDIA SERVICE'S STAND-IN — never kinder than the service ═══
+ * ═══ SÉRA'S PHOTO DOOR'S STAND-IN — never kinder than the door ═══
  *
- * The same stand-in `rendu-photo-preuve` certifies to Boutik+
- * `services/media-service` at d1ecbbe: 401 for a wrong key; an empty body, a
- * body over 5 MiB, bytes that are not JPEG or PNG by their magic, a JPEG whose
- * frame size cannot be read, and a side over 2048 or under 200 are each
- * `400 { error: 'rejected', reason }`; a stored photo answers `201 { ref,
- * contentType, width, height, byteLength, thumbToken }`. Like the service, it
- * reads a frame size past an Exif block and does not refuse one.
+ * The same stand-in `rendu-photo-preuve` certifies: `POST /rider/photo` on the
+ * logistics address answers 401 to a Bearer that is not the rider's code, and
+ * otherwise hands back the answer of Boutik+ `services/media-service` at
+ * 1b4d509 as it came: an empty body, a body over 5 MiB, bytes that are not
+ * JPEG or PNG by their magic, a JPEG whose frame size cannot be read, a side
+ * over 2048 or under 200, and a JPEG carrying camera metadata anywhere
+ * (`metadata_present`; one its walk cannot read is `unsupported_type` —
+ * `doubles/metadonnees-photo.ts`) are each `400 { error: 'rejected', reason
+ * }`; a stored photo answers `201 { ref, contentType, width, height,
+ * byteLength, thumbToken }`. Like the service, it reads a frame size past an
+ * Exif block, and then refuses the photo for carrying it.
  */
 interface Media {
   readonly bodies: Uint8Array[];
@@ -65,16 +69,16 @@ function refusee(reason: string): Response {
   return new Response(JSON.stringify({ error: 'rejected', reason }), { status: 400, headers: { 'Content-Type': 'application/json' } });
 }
 
-function brancherMedia(): Media {
+function brancherPorte(): Media {
   const m: Media = { bodies: [], refs: [] };
   const inner = globalThis.fetch as (input: string, init?: RequestInit) => Promise<Response>;
   (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
     const url = new URL(input);
-    if (url.host !== 'media.test' || url.pathname !== '/media' || init?.method !== 'POST') return inner(input, init);
+    if (url.host !== 'logistics.test' || url.pathname !== '/rider/photo' || init?.method !== 'POST') return inner(input, init);
     const raw = init.body as unknown;
     const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(0);
     m.bodies.push(bytes);
-    if ((init.headers as Record<string, string> | undefined)?.['X-Write-Key'] !== MEDIA_KEY) {
+    if (new Headers(init.headers).get('Authorization') !== `Bearer ${CODE}`) {
       return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
     }
     if (bytes.length === 0) return refusee('empty');
@@ -84,6 +88,9 @@ function brancherMedia(): Media {
     const dims = sofDe(bytes);
     if (dims === null) return refusee('bad_dimensions');
     if (dims.width > 2048 || dims.height > 2048 || dims.width < 200 || dims.height < 200) return refusee('bad_dimensions');
+    const metadonnees = verdictMetadonnees(bytes);
+    if (metadonnees === null) return refusee('unsupported_type');
+    if (metadonnees === 'metadata') return refusee('metadata_present');
     const ref = `media/0b6f2c1e-3d4a-4b5c-8d9e-${String(m.refs.length).padStart(12, '0')}`;
     m.refs.push(ref);
     return new Response(
@@ -120,7 +127,7 @@ async function aLEcart(): Promise<{ s: Screen; w: Wire; m: Media }> {
   state.codeVerification = 'K7M-9PQ';
   state.codeScelle = 'SC-4K7M-9PQR';
   const w = wire([logistiqueCourse(state, ORDER), custody]);
-  const m = brancherMedia();
+  const m = brancherPorte();
   const s = await mountRider();
   await s.type(CODE);
   await s.press('Me connecter');
@@ -167,14 +174,12 @@ beforeEach(() => {
   __resetFiles();
   __modeChargement(null);
   wiredEnv();
-  process.env['EXPO_PUBLIC_SERA_MEDIA_WRITE_KEY'] = MEDIA_KEY;
 });
 afterEach(() => {
   ecran?.unmount();
   ecran = null;
   armerManipulateur(null);
   armerAppareil(null);
-  delete process.env['EXPO_PUBLIC_SERA_MEDIA_WRITE_KEY'];
 });
 
 describe('RENDU-RÉEL — the proof photo leaves the stall without camera metadata', () => {

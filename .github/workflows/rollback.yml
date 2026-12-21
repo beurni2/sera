@@ -3,11 +3,13 @@ name: rollback
 # ROLLBACK — put one live service back on a release Cloudflare still holds.
 #
 # It rebuilds nothing and uploads nothing: it only points the service back at
-# a version Cloudflare keeps. Every run first lists the releases it can reach
-# (from the newest ten versions Cloudflare lists), the live one, and the floor.
+# a version Cloudflare keeps. Every run first finds the one account the key
+# reaches, then reads every version Cloudflare can still deploy, page by page
+# through its API, and lists the releases it can reach among the newest 30 of
+# them, the live one, and the floor.
 #
-#   · rollback unticked → list only, plus a read-only look for the one account
-#     the key reaches (« account found: yes », never its id); nothing changes;
+#   · rollback unticked → list only, and « account found: yes » (never its
+#     id); nothing changes;
 #   · rollback ticked   → scripts/rollback/decide.mjs checks the version first:
 #     a release of main, at or above the service's floor
 #     (docs/runbooks/rollback-floors.json), not the release already live, and
@@ -33,8 +35,8 @@ name: rollback
 #
 # Only from main, and only once the founder approves the run (`production`).
 # Every answer from Cloudflare is written to a file only node reads, and the
-# log prints release names, version ids, dates, error codes, the live release
-# and canon — never an answer as it came (it carries account e-mails).
+# log prints release names, version ids, dates, counts, error codes, the live
+# release and canon — never an answer as it came (it carries account e-mails).
 
 on:
   workflow_dispatch:
@@ -141,16 +143,68 @@ jobs:
           trap 'rm -rf "$D"' EXIT
           cd "$DIR"
 
-          # ── Read: the versions, then each one's view (its code fingerprint
-          # places a key put in its release, and its key names), then which
-          # version is live.
-          pnpm exec wrangler versions list --json > "$D/versions" 2>/dev/null || { echo "::error::the versions of $SERVICE could not be read. Nothing was changed."; exit 1; }
+          # The one account this key reaches, read only and found first on
+          # every run: the versions are read on it and the switch goes to it.
+          # Its id goes to stdout, never to the log. The key goes in a header
+          # file (never on a command line, where the process list shows it).
+          API=https://api.cloudflare.com/client/v4
+          compte() {
+            printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" > "$D/header"
+            CODE="$(curl -sS -m 30 -H @"$D/header" -o "$D/accounts" -w '%{http_code}' "$API/accounts" 2>/dev/null)" || CODE=000
+            node -e '
+              let b = {}; try { b = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); } catch {}
+              const r = Array.isArray(b.result) ? b.result : [];
+              if (r.length > 1) { console.error("::error title=Rollback refused::this key reaches more than one account. Nothing was changed."); process.exit(1); }
+              if (process.argv[2] !== "200" || b.success !== true || r.length !== 1 || !/^[0-9A-Za-z-]{1,64}$/.test(String(r[0].id))) { console.error(`::error::the account could not be read (HTTP ${process.argv[2]}). Nothing was changed.`); process.exit(1); }
+              console.log(r[0].id);
+            ' "$D/accounts" "$CODE"
+          }
+          ACCOUNT="$(compte)" || exit 1
+
+          # ── Read: every version Cloudflare can still deploy, page by page
+          # through its API. The deploy tool's own list keeps only its newest
+          # ten, less than one release of a service whose deploy puts its keys
+          # one by one. The last page is one shorter than asked, or one that
+          # brings nothing new (an answer that ignores the page asked gives
+          # the whole list each time). An answer not read whole, or more than
+          # PAGES pages, stops the run with nothing changed.
+          PER_PAGE=50
+          PAGES=40
+          echo '[]' > "$D/all"
+          PAGE=1
+          while :; do
+            CODE="$(curl -sS -m 30 -H @"$D/header" -o "$D/page" -w '%{http_code}' "$API/accounts/$ACCOUNT/workers/scripts/$SERVICE/versions?deployable=true&page=$PAGE&per_page=$PER_PAGE" 2>/dev/null)" || CODE=000
+            MORE="$(node -e '
+              const fs = require("fs");
+              const [page, code, all, per] = process.argv.slice(1);
+              // A parse error quotes the answer it failed on: caught, never printed.
+              let b = null;
+              try { b = JSON.parse(fs.readFileSync(page, "utf8")); } catch {}
+              const items = b?.result?.items;
+              if (code !== "200" || b?.success !== true || !Array.isArray(items)) process.exit(1);
+              const read = JSON.parse(fs.readFileSync(all, "utf8"));
+              const seen = new Set(read.map((v) => String(v?.id)));
+              const fresh = [];
+              for (const v of items) if (!seen.has(String(v?.id))) { seen.add(String(v?.id)); fresh.push(v); }
+              fs.writeFileSync(all, JSON.stringify([...read, ...fresh]));
+              console.log(items.length >= Number(per) && fresh.length > 0 ? "more" : "last");
+            ' "$D/page" "$CODE" "$D/all" "$PER_PAGE")" || { echo "::error::the versions of $SERVICE could not be read. Nothing was changed."; exit 1; }
+            [ "$MORE" = "more" ] || break
+            [ "$PAGE" -lt "$PAGES" ] || { echo "::error::the versions of $SERVICE could not be read: more than $PAGES pages. Nothing was changed."; exit 1; }
+            PAGE=$((PAGE + 1))
+          done
+          # The newest 30 by their own dates (the order an answer comes in is
+          # not trusted), then each one's view (its code fingerprint places a
+          # key put in its release, and its key names), then which version is
+          # live.
           node -e '
-            const t = require("fs").readFileSync(process.argv[1], "utf8");
-            const list = JSON.parse(t.slice(t.indexOf("["), t.lastIndexOf("]") + 1));
-            list.sort((a, b) => String(b.metadata?.created_on).localeCompare(String(a.metadata?.created_on)));
-            for (const v of list.slice(0, 30)) if (/^[0-9a-f-]{1,64}$/.test(String(v.id))) console.log(v.id);
-          ' "$D/versions" > "$D/ids"
+            const fs = require("fs");
+            const [all, kept] = process.argv.slice(1);
+            const list = JSON.parse(fs.readFileSync(all, "utf8"));
+            list.sort((a, b) => String(b?.metadata?.created_on).localeCompare(String(a?.metadata?.created_on)));
+            fs.writeFileSync(kept, JSON.stringify(list.slice(0, 30)));
+            for (const v of list.slice(0, 30)) if (/^[0-9a-f-]{1,64}$/.test(String(v?.id))) console.log(v.id);
+          ' "$D/all" "$D/versions" > "$D/ids"
           mapfile -t IDS < "$D/ids"
           for ID in "${IDS[@]}"; do
             pnpm exec wrangler versions view "$ID" --json > "$D/view-$ID" 2>/dev/null < /dev/null || { echo "::error::version $ID could not be read. Nothing was changed."; exit 1; }
@@ -177,13 +231,14 @@ jobs:
           node "$ROOT/scripts/rollback/decide.mjs" list < "$D/input" > "$D/releases"
           node -e '
             const fs = require("fs");
-            const [file, floors, service] = process.argv.slice(1);
+            const [file, floors, service, all, kept] = process.argv.slice(1);
             const floor = JSON.parse(fs.readFileSync(floors, "utf8")).services[service].floor;
-            console.log(`---- the releases of ${service} this run can reach, newest first (from the newest ten versions Cloudflare lists) ----`);
+            const count = (f) => JSON.parse(fs.readFileSync(f, "utf8")).length;
+            console.log(`---- the releases of ${service} this run can reach, newest first (from the newest ${count(kept)} of all ${count(all)} versions Cloudflare can still deploy) ----`);
             for (const r of JSON.parse(fs.readFileSync(file, "utf8")))
               console.log(`${r.label} · ${r.sha.slice(0, 7)} · last version ${r.lastVersionId} · ${r.createdOn}${r.live ? " · LIVE" : ""}${r.belowFloor ? " · below the floor" : ""}`);
             console.log(`floor: ${floor.label} (${floor.sha.slice(0, 7)}) — never below it.`);
-          ' "$D/releases" "$FLOORS" "$SERVICE"
+          ' "$D/releases" "$FLOORS" "$SERVICE" "$D/all" "$D/versions"
           [ -n "$LIVE" ] || echo "Two versions share the traffic now: a split deployment is live: finish it first."
           health() {
             OUT="$D/health"
@@ -195,26 +250,10 @@ jobs:
             ' "$OUT" "$1" "$CODE"
             rm -f "$OUT"
           }
-          # The one account this key reaches, read only: its id on stdout for
-          # the switch, never in the log. The key goes in a header file (never
-          # on a command line, where the process list shows it).
-          API=https://api.cloudflare.com/client/v4
-          compte() {
-            printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" > "$D/header"
-            CODE="$(curl -sS -m 30 -H @"$D/header" -o "$D/accounts" -w '%{http_code}' "$API/accounts" 2>/dev/null)" || CODE=000
-            node -e '
-              let b = {}; try { b = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); } catch {}
-              const r = Array.isArray(b.result) ? b.result : [];
-              if (r.length > 1) { console.error("::error title=Rollback refused::this key reaches more than one account. Nothing was changed."); process.exit(1); }
-              if (process.argv[2] !== "200" || b.success !== true || r.length !== 1 || !/^[0-9A-Za-z-]{1,64}$/.test(String(r[0].id))) { console.error(`::error::the account could not be read (HTTP ${process.argv[2]}). Nothing was changed.`); process.exit(1); }
-              console.log(r[0].id);
-            ' "$D/accounts" "$CODE"
-          }
           health "live before"
           if [ "$DO_ROLLBACK" != "true" ]; then
-            # The same look a rollback makes, so a key that cannot find its
-            # account shows here, before a real rollback needs it.
-            compte > /dev/null || exit 1
+            # The account was found first, as a rollback finds it, so a key
+            # that cannot find it has already turned this run red.
             echo "account found: yes"
             echo "List only: nothing was changed. To go back, run again with « rollback » ticked and the « last version » id of a release from the list."
             exit 0
@@ -234,8 +273,7 @@ jobs:
           ' "$D/decision")" || exit 1
 
           # ── The switch, through Cloudflare's API with the same key, on the
-          # one account this key reaches.
-          ACCOUNT="$(compte)" || exit 1
+          # one account found first.
           node -e '
             const [file, id, run] = process.argv.slice(1);
             require("fs").writeFileSync(file, JSON.stringify({ strategy: "percentage", versions: [{ version_id: id, percentage: 100 }], annotations: { "workers/message": `rollback from GitHub run ${run}` } }));

@@ -122,7 +122,7 @@ async function call(mf: Miniflare, method: string, path: string, auth: string, b
 
 async function opened(mf: Miniflare, orderId: string, pickup: string, drop: string): Promise<void> {
   expect((await call(mf, 'POST', '/produce/order/open', PRODUCE_KEY, {
-    orderId, taskId: `task-${orderId}`, packageId: `pkg-${orderId}`, correlationId: `corr-${orderId}`, supplierId: SUPPLIER,
+    orderId, taskId: `task-${orderId}`, packageId: `pkg-${orderId}`, correlationId: `corr-${orderId}`, supplierId: SUPPLIER, paymentMode: 'FULL_PREPAY',
   })).status).toBe(200);
   expect((await call(mf, 'POST', '/produce/secrets/arm', PRODUCE_KEY, {
     orderId, command_id: `arm-p-${orderId}`, kind: 'pickup_verification_code', secret: pickup,

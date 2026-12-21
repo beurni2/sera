@@ -34,20 +34,25 @@ test('the console shell boots on the sera theme with catalog strings', async ({ 
   // An ELEVENTH: « Codes bloqués », the founder unlocks a buyer's code, a
   // pickup check or a return handover locked after five wrong tries — live
   // work, after the next passage.
+  // A TWELFTH, first on the page: « Entraînement : rien ne part », the heading
+  // of the one section that holds every practice piece — the ready queue, the
+  // board (now « Tableau (aperçu) »), the exceptions desk, the break-glass
+  // shell, the follow-up — so none of it passes for live work.
   // The count is pinned deliberately so a section cannot appear or vanish
   // unnoticed, so it is raised here on purpose rather than loosened.
-  await expect(page.locator('h2')).toHaveCount(11);
-  await expect(page.locator('h2').first()).toHaveText('Prêt à assigner');
-  await expect(page.locator('h2').nth(1)).toHaveText('Tableau en direct');
-  await expect(page.locator('h2').nth(2)).toHaveText('Bureau des exceptions');
-  await expect(page.locator('h2').nth(3)).toHaveText('Remise exceptionnelle');
-  await expect(page.locator('h2').nth(4)).toHaveText('Suivi des colis');
-  await expect(page.locator('h2').nth(5)).toHaveText('Coursiers en course');
-  await expect(page.locator('h2').nth(6)).toHaveText('Prochain passage à fixer');
-  await expect(page.locator('h2').nth(7)).toHaveText('Codes bloqués');
-  await expect(page.locator('h2').nth(8)).toHaveText('Courses du tableau');
-  await expect(page.locator('h2').nth(9)).toHaveText('Flotte');
-  await expect(page.locator('h2').nth(10)).toHaveText('Codes coursiers');
+  await expect(page.locator('h2')).toHaveCount(12);
+  await expect(page.locator('h2').first()).toHaveText('Entraînement : rien ne part');
+  await expect(page.locator('h2').nth(1)).toHaveText('Prêt à assigner');
+  await expect(page.locator('h2').nth(2)).toHaveText('Tableau (aperçu)');
+  await expect(page.locator('h2').nth(3)).toHaveText('Bureau des exceptions');
+  await expect(page.locator('h2').nth(4)).toHaveText('Remise exceptionnelle');
+  await expect(page.locator('h2').nth(5)).toHaveText('Suivi des colis');
+  await expect(page.locator('h2').nth(6)).toHaveText('Coursiers en course');
+  await expect(page.locator('h2').nth(7)).toHaveText('Prochain passage à fixer');
+  await expect(page.locator('h2').nth(8)).toHaveText('Codes bloqués');
+  await expect(page.locator('h2').nth(9)).toHaveText('Courses du tableau');
+  await expect(page.locator('h2').nth(10)).toHaveText('Flotte');
+  await expect(page.locator('h2').nth(11)).toHaveText('Codes coursiers');
   // The pickup check-up time is custody's, per order, on a rider's row: a console
   // that asked the board nothing shows none.
   await expect(page.getByText('Temps de contrôle au ramassage')).toHaveCount(0);
@@ -140,7 +145,7 @@ test('WO-4.3 lease expiry: past the 5-min window the honest expired state shows 
   await expect(page.locator('#queue-body .deadline-line')).toHaveCount(0); // no stale deadline claim
 });
 
-test('WO-6.3 SOS: a raised incident lands at the TOP, states custody + coarse location, and the dispatcher acknowledges', async ({ page }) => {
+test('WO-6.3 SOS: a raised incident lands at the TOP, states custody, says it has no position, and the dispatcher acknowledges', async ({ page }) => {
   await page.goto('/');
 
   // No incident by default — the console never fakes an alarm.
@@ -151,11 +156,15 @@ test('WO-6.3 SOS: a raised incident lands at the TOP, states custody + coarse lo
   await page.locator('button.sos-raise').click();
   const alert = page.locator('.sos-alert');
   await expect(alert).toBeVisible();
-  // it is the FIRST element inside main, ahead of every queue item
-  await expect(page.locator('main > *').first()).toHaveClass(/sos-alert/);
+  // ahead of every queue item: the first heading after it is the ready
+  // queue's (its exact place, first under the practice heading, is pinned in
+  // e2e/entrainement.spec.ts)
+  await expect(alert.locator('xpath=following::h2[1]')).toHaveText('Prêt à assigner');
   await expect(alert.locator('.sos-title')).toHaveText('SOS — un livreur a besoin d\'aide');
-  // coarse location present (the rider is on shift) — never a fabricated fix
-  await expect(alert.getByText(/Localisation : /)).toBeVisible();
+  // no position: the rider app does not read one, so the card says so —
+  // never a made-up place
+  await expect(alert.getByText("Pas de position : l'appli du coursier ne la lit pas.")).toBeVisible();
+  await expect(alert.getByText(/Localisation/)).toHaveCount(0);
   // custody stays legible: the rider still holds the package (not orphaned)
   await expect(alert.locator('.sos-custody')).toHaveText(
     'Le colis reste avec le livreur. La garde ne bouge pas.',

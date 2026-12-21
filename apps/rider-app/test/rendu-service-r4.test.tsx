@@ -89,7 +89,7 @@ function logistics(m: Monde, auth: () => string): Route {
     }
     if (path === '/rider/ack-privacy') {
       m.privacyAckOk = true;
-      return { status: 200, json: { ok: true, noticeVersion: 'privacy-notice.v1' } };
+      return { status: 200, json: { ok: true, noticeVersion: 'privacy-notice.v2' } };
     }
     if (path === '/rider/shift/start') {
       m.shift = 'on_shift';
@@ -283,8 +283,8 @@ describe('R06–R08 · what must be true before going on line', () => {
     const m = monde({ privacyAckOk: false });
     const { s, w } = await connecte(m);
     expect(s.shows('Vos données pendant le service'), ecran(s)).toBe(true);
-    expect(s.shows('Séra suit votre position en service seulement')).toBe(true);
-    expect(s.shows('Version de la notice : 1')).toBe(true);
+    expect(s.shows('Séra ne voit pas où vous êtes')).toBe(true);
+    expect(s.shows('Version de la notice : 2')).toBe(true);
     expect(s.canPress('Passer en ligne')).toBe(false);
 
     reseau.__couper();
@@ -292,7 +292,7 @@ describe('R06–R08 · what must be true before going on line', () => {
     await s.press('Accepter les conditions');
     expect(s.shows('Conditions non enregistrées'), ecran(s)).toBe(true);
     expect(s.shows("Votre accord n'est pas encore enregistré.")).toBe(true);
-    expect(s.shows('Version de la notice : 1'), 'the version stays said').toBe(true);
+    expect(s.shows('Version de la notice : 2'), 'the version stays said').toBe(true);
     expect(s.canPress('Passer en ligne')).toBe(false);
     expect(appels(w, '/rider/ack-privacy')).toBe(0);
 
@@ -579,7 +579,7 @@ describe('R60–R62 · ending the day', () => {
     await s.press('Passer hors ligne');
     await s.press('Passer hors ligne');
     expect(appels(w, '/rider/shift/end')).toBe(1);
-    expect(s.shows("Vous êtes hors ligne. Votre position n'est plus suivie."), ecran(s)).toBe(true);
+    expect(s.shows("Service terminé. Vous êtes hors ligne."), ecran(s)).toBe(true);
     expect(s.canPress('Passer en ligne'), 'the way back').toBe(true);
     expect(m.shift).toBe('off_shift');
   });
@@ -628,7 +628,7 @@ describe('R60 · the end that does not go through', () => {
     reseau.__retablir();
     await s.settle();
     await s.press('Passer hors ligne');
-    expect(s.shows("Vous êtes hors ligne. Votre position n'est plus suivie."), ecran(s)).toBe(true);
+    expect(s.shows("Service terminé. Vous êtes hors ligne."), ecran(s)).toBe(true);
     expect(appels(w, '/rider/shift/end')).toBe(1);
   });
 

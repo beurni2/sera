@@ -462,3 +462,17 @@ describe('REPROGRAMMATION-2 — the dispatcher’s return decision rides the ses
     }
   });
 });
+
+describe('the answer-by time is bounded like every other time from Séra', () => {
+  const withAssignment = (over: Record<string, unknown>) =>
+    riderSessionFromBody({ ...MOI, rider: { ...MOI.rider, assignment: { ...MOI.rider.assignment, ...over } } });
+
+  it('an ISO instant is carried; anything that is not a date reads as no answer-by time, and the course itself stays', () => {
+    expect(riderSessionFromBody(MOI)?.assignment?.ackDeadline).toBe('2026-08-07T10:00:00.000Z');
+    for (const bad of ['bientôt', '2026-13-45T99:99:00.000Z', '', '   ', 42, true, {}, null, undefined]) {
+      const a = withAssignment({ ackDeadline: bad })?.assignment;
+      expect(a?.assignmentId, `the course stays with ${JSON.stringify(bad)}`).toBe('asg-1');
+      expect(a?.ackDeadline, JSON.stringify(bad)).toBeNull();
+    }
+  });
+});

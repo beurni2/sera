@@ -416,4 +416,86 @@ describe('⚠ the whole ladder, through the app’s own ports, judged by the BOA
     // The registry never saw the offline tap: still off shift, still unassignable.
     expect(await boardRider(mf, 'rider-off')).toMatchObject({ assignable: false });
   });
+
+  it('« Je ne peux pas »: the rider’s own decline puts the course back in the queue at once, by the board’s word — and only his own, only once, only online', async () => {
+    const mf = spawn();
+    const intake = async (path: string, body: unknown) => {
+      const res = await mf.dispatchFetch(`http://logistics${path}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${INTAKE}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      expect(res.status, path).toBe(200);
+    };
+    const T = '2026-08-09T10:00:00.000Z';
+    await intake('/intake/funding', { orderId: 'ord-refus-1', status: 'funded', paymentMode: 'FULL_PREPAY', asOf: T });
+    await intake('/intake/readiness', { orderId: 'ord-refus-1', ready: true, asOf: T });
+    await intake('/intake/task-ready', {
+      name: 'logistics.task_ready.v1',
+      envelope: {
+        command_id: 'cmd-refus-t1', correlation_id: 'corr-ord-refus-1', aggregateVersion: 1,
+        actor: 'shop-plus:commerce-core', serverTime: T, version: '1',
+      },
+      payload: {
+        task: {
+          type: 'delivery', id: 'task-refus-1', orderId: 'ord-refus-1',
+          location: { zone: 'Gounghin', landmark: 'Face à la pharmacie du marché', directions: '', maskedRelay: '' },
+          window: { start: T, end: '2026-08-09T16:00:00.000Z' }, status: 'ready',
+        },
+      },
+    });
+    // Two riders on the road, each up the ladder through the APP'S OWN ports.
+    const { acts, session, net } = appPorts(mf);
+    const codes: Record<string, string> = {};
+    for (const riderId of ['rider-boss', 'rider-awa']) {
+      await ops(mf, '/ops/riders', { riderId, displayName: riderId, phoneAlias: `${riderId}-1` });
+      await ops(mf, '/ops/riders/certify', { riderId, certified: true });
+      codes[riderId] = (await ops(mf, '/ops/rider-code/mint', { riderId }))['code'] as string;
+      await acts.ackPrivacy(codes[riderId]!);
+      if (!(await acts.startShift(codes[riderId]!)).ok) throw new Error(`start refused for ${riderId}`);
+    }
+    const granted = await ops(mf, '/ops/assign', { command_id: 'cmd-refus-a1', taskId: 'task-refus-1', riderId: 'rider-boss' });
+    expect(granted['ok'], JSON.stringify(granted)).toBe(true);
+    const assignmentId = (granted['assignment'] as Record<string, unknown>)['assignmentId'] as string;
+
+    /** The board as the founder's dispatch screen reads it. */
+    const board = async () => {
+      const res = await mf.dispatchFetch('http://logistics/ops/board', { headers: { Authorization: `Bearer ${OPS}` } });
+      return ((await res.json()) as { board: { queued: { taskId: string }[]; assignments: { assignmentId: string; riderId: string }[] } }).board;
+    };
+
+    expect(typeof acts.refuserCourse, 'the app’s shift-acts port carries no refuserCourse — « Je ne peux pas » reaches no door').toBe('function');
+
+    // No network: nothing leaves the phone, and the book never hears of it.
+    net.set('offline');
+    expect(await acts.refuserCourse(codes['rider-boss']!, assignmentId)).toEqual({ ok: false, reason: 'offline' });
+    net.set('online');
+    expect((await board()).assignments.map((a) => a.assignmentId), 'the offer is still his').toContain(assignmentId);
+    expect((await board()).queued.map((q) => q.taskId)).not.toContain('task-refus-1');
+
+    // His decline, from his own hand: the 200 is the port's only « received »…
+    expect(await acts.refuserCourse(codes['rider-boss']!, assignmentId)).toEqual({ ok: true });
+    // …and the BOOK says what happened: the course is back in the queue at once, no longer his.
+    const apres = await board();
+    expect(apres.queued.map((q) => q.taskId), 'the course is back in the queue').toContain('task-refus-1');
+    expect(apres.assignments.map((a) => a.assignmentId), 'the offer is no longer live').not.toContain(assignmentId);
+    const lu = await session.signIn(codes['rider-boss']!);
+    if (!lu.ok) throw new Error('sign-in refused');
+    expect(lu.session.assignment, 'his own read carries no course').toBeNull();
+
+    // Once: a second decline of the same offer is « no longer active », by name.
+    expect(await acts.refuserCourse(codes['rider-boss']!, assignmentId)).toEqual({ ok: false, reason: 'refused', refus: 'not_active' });
+
+    // Only his own: the course confided again to Awa cannot be declined by Boss, and an id
+    // that names nothing gets the same answer — no oracle.
+    const regranted = await ops(mf, '/ops/assign', { command_id: 'cmd-refus-a2', taskId: 'task-refus-1', riderId: 'rider-awa' });
+    expect(regranted['ok'], JSON.stringify(regranted)).toBe(true);
+    const awaId = (regranted['assignment'] as Record<string, unknown>)['assignmentId'] as string;
+    expect(await acts.refuserCourse(codes['rider-boss']!, awaId)).toEqual({ ok: false, reason: 'refused', refus: 'unknown_assignment' });
+    expect(await acts.refuserCourse(codes['rider-boss']!, 'as-nowhere')).toEqual({ ok: false, reason: 'refused', refus: 'unknown_assignment' });
+    expect((await board()).assignments.find((a) => a.assignmentId === awaId), 'Awa’s offer untouched').toMatchObject({ riderId: 'rider-awa' });
+
+    // A dead code is the one « unauthorized ».
+    expect(await acts.refuserCourse('SR-AAAA-BBBB-CCCC', awaId)).toEqual({ ok: false, reason: 'unauthorized' });
+  }, 60_000);
 });

@@ -1,6 +1,6 @@
 import { DoorReferenceMessageV1Schema, DoorSignalMessageV1Schema, DropCodeArmMessageV1Schema } from '@platform/contracts';
 import { CORRELATION_HEADER, correlationIdFrom, createLogger } from '@sera/observability';
-import { CustodyDO, idJournal, nomErreur } from './custody-do.js';
+import { CustodyDO, PREFIXE_DECISION_AUTO, PREFIXE_REJUGE, idJournal, nomErreur } from './custody-do.js';
 import { PackageClaimDO } from './package-claim-do.js';
 import { cheminRestauration, porteRestauration } from './restauration.js';
 import { admis, refusLimite, type Limiteur } from '../src/limite.js';
@@ -400,6 +400,37 @@ function unauthorized(): Response {
 const directoryUnavailable = (): Response =>
   Response.json({ ok: false, reason: 'rider_directory_unavailable' }, { status: 503 });
 
+// A copy of logistics' bounded read (its worker/index.ts), for the one body this door reads before it knows the caller.
+const CORPS_MAX = 64 * 1024;
+
+async function lireBorne(request: Request, max: number): Promise<Uint8Array | null> {
+  const declared = Number(request.headers.get('Content-Length') ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > max) return null;
+  if (request.body === null) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+const tropGros = (): Response => Response.json({ ok: false, reason: 'body_too_large' }, { status: 413 });
+
 /**
  * Does this rider hold THIS order's accepted course, as logistics says it?
  * `null` is yes; every other answer is the response to send, before anything
@@ -611,7 +642,9 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
        */
       const question: { code: string; orderId?: string } = { code };
       if (!PICKUP_ACTS.has(acte)) {
-        corps = await request.text();
+        const octets = await lireBorne(request, CORPS_MAX);
+        if (octets === null) return tropGros();
+        corps = new TextDecoder().decode(octets);
         let lu: unknown = null;
         try {
           lu = corps === '' ? null : JSON.parse(corps);
@@ -715,11 +748,31 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
       return Response.json({ ok: false, reason: 'order_id_not_usable' }, { status: 400 });
     }
 
+    // The object's own two act names (custody-do.ts) are never a caller's: the
+    // object reads an id with its spaces trimmed, so this check does too.
+    const commandId = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)['command_id']
+      : undefined;
+    if (typeof commandId === 'string' && [PREFIXE_DECISION_AUTO, PREFIXE_REJUGE].some((p) => commandId.trim().startsWith(p))) {
+      return Response.json({ ok: false, reason: 'command_id_reserved' }, { status: 400 });
+    }
+
     // Asked only once the order is named and bounded: the course question is
     // about THIS order, and a malformed request is answered as one first.
     if (attestedRider !== null && PICKUP_ACTS.has(`${request.method} ${url.pathname.replace(/^\/rider/, '')}`)) {
       const refus = await courseRefusee(env.LOGISTICS!, env.SERA_RIDER_VERIFY_SECRET!, riderCode, orderId, attestedRider);
       if (refus !== null) return refus;
+    }
+
+    // The payment mode is Shop+'s fact, carried by logistics on every open; a
+    // file is never opened under a mode nobody named (SE-I11 rides on it).
+    if (producePath && url.pathname === '/produce/order/open') {
+      const mode = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)['paymentMode']
+        : undefined;
+      if (mode === undefined || mode === null) {
+        return Response.json({ ok: false, reason: 'payment_mode_required' }, { status: 400 });
+      }
     }
 
     /**

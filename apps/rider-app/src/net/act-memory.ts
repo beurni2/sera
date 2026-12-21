@@ -324,3 +324,23 @@ export function forgetDerniereCourse(store: ActMemoryStore): Promise<void> {
     await store.write(JSON.stringify(root));
   });
 }
+
+/**
+ * One phone, riders in turn: what it kept of a course — the card's record and
+ * the steps custody answered — is the rider's its last course names. Another
+ * rider signing in, even after a kill, finds none of it; the same rider keeps
+ * all of it (a new code after one was taken back resumes where he was). The
+ * alerts' outbox is not this memory, and is never touched here.
+ */
+export async function forgetCourseOfOtherRider(courses: ActMemoryStore, acts: ActMemoryStore, riderId: string): Promise<void> {
+  const autre = await inLane(courses, async () => {
+    const root = await readRoot(courses);
+    if (root === null) return false;
+    const held = root[KEY_COURSE];
+    if (held === null || typeof held !== 'object' || (held as Record<string, unknown>)['riderId'] === riderId) return false;
+    delete root[KEY_COURSE];
+    await courses.write(JSON.stringify(root));
+    return true;
+  });
+  if (autre) await forgetActs(acts);
+}

@@ -6,6 +6,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { objetCustody } from './objet-custody';
 import { custodyWithCustomer, httpCustodyActs } from '../../../apps/rider-app/src/net/custody-acts';
 import { httpEvidenceCapture, type PhotoSource } from '../../../apps/rider-app/src/net/evidence-capture';
+import { refusalKeys } from '../../../apps/rider-app/src/net/signin-model';
+import { verdictMetadonnees } from '../../../apps/rider-app/test/doubles/metadonnees-photo';
 import { custodyBegan, deliveryChainOf, evidenceHeld, verificationAccepted } from '../../../apps/rider-app/src/net/custody-acts';
 import { resizeForEvidence } from '../../../apps/rider-app/src/net/photo-bounds';
 import { POLICY_CHECK_IDS } from '../../../apps/rider-app/src/custody-flow';
@@ -32,16 +34,32 @@ import { ACTIVE_PICKUP_VERIFICATION_POLICY } from '../src/pickup-verification-po
  *
  * This test walks the real thing: the app's OWN `httpCustodyActs` and
  * `httpEvidenceCapture`, against the REAL custody Worker in miniflare, with a
- * bucket stub that enforces the media-service's ACTUAL bounds. Both round-two
- * and round-three blockers fail here. That is the point — the loop was catching
- * what an integration test should have caught first.
+ * stand-in for Séra's photo door that enforces the media-service's ACTUAL
+ * bounds. Both round-two and round-three blockers fail here. That is the point
+ * — the loop was catching what an integration test should have caught first.
  *
- * ═══ THE BUCKET STUB IS CONTRACT-CERTIFIED (Execution Contract §3) ═══
+ * ═══ SÉRA'S PHOTO DOOR, STOOD IN — CONTRACT-CERTIFIED (Execution Contract §3) ═══
  *
- * media-service lives in the boutik-plus repo and is not a dependency here, so
- * it cannot be imported. The stub therefore MIRRORS its validation exactly —
- * magic-byte sniff, SOF0 dimension parse, the 2048 ceiling, the 200 floor, the
- * 5 MB cap — with the constants named and pinned. « A mock that hides real
+ * The app sends the photo to Séra's delivery service, `POST /rider/photo` on
+ * the logistics address, with the rider's own code as Bearer; that door hands
+ * the bytes to the media-service (boutik-plus) and sends its answer back as it
+ * came. Neither is a dependency here, so the stand-in plays both, in the
+ * door's order:
+ *  · the Bearer FIRST, fail-closed: anything but the rider's code is `401 {
+ *    error: 'unauthorized' }`, and nothing is stored;
+ *  · then the media-service's own refusals at Boutik+ 1b4d509, in its order,
+ *    with its constants named and pinned — an empty body, a body over 5 MiB,
+ *    bytes that are not a JPEG by their magic, a frame size it cannot read, a
+ *    side over 2048 or under 200, and a file carrying camera metadata or one
+ *    its walk cannot read (`metadata_present` · `unsupported_type`, the
+ *    service's check as copied in `apps/rider-app/test/doubles/
+ *    metadonnees-photo.ts`) — each `400 { error: 'rejected', reason }`;
+ *  · a stored photo is `201 { ref, contentType, width, height, byteLength,
+ *    thumbToken }`, its ref an opaque `media/<uuid>`.
+ * ITS BOUND: it proves the app's ports and the custody Worker meet over the
+ * door's answers. It is not the real door (its code check against logistics,
+ * its wait for the store, its 502) nor the real media-service (its storage,
+ * its 503): each Worker's own suite proves those. « A mock that hides real
  * timing or failure behaviour is a bug you own »: this one is written to be
  * HARSHER than the app expects, not kinder, and the round-three bug reproduces
  * against it.
@@ -62,8 +80,9 @@ const BUCKET_MAX_DIM = 2048;
 const BUCKET_MIN_DIM = 200;
 const BUCKET_MAX_BYTES = 5 * 1024 * 1024;
 
-/** A byte-valid JPEG whose SOF0 declares the given size — enough for the
- *  sniff + dimension parse the real service performs, which is all it reads. */
+/** A byte-valid JPEG whose SOF0 declares the given size, with one scan before
+ *  its end — enough for the sniff, the dimension parse and the metadata walk
+ *  the real service performs, which is all it reads. */
 function jpegOf(width: number, height: number): Uint8Array {
   const head = [0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00];
   const sof = [
@@ -72,7 +91,8 @@ function jpegOf(width: number, height: number): Uint8Array {
     (width >> 8) & 0xff, width & 0xff,
     0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
   ];
-  return Uint8Array.from([...head, ...sof, 0xff, 0xd9]);
+  const sos = [0xff, 0xda, 0x00, 0x0c, 0x03, 0x01, 0x00, 0x02, 0x11, 0x03, 0x11, 0x00, 0x3f, 0x00];
+  return Uint8Array.from([...head, ...sof, ...sos, 0x00, 0xff, 0xd9]);
 }
 
 function dimensionsOf(bytes: Uint8Array): { width: number; height: number } | null {
@@ -90,42 +110,41 @@ function dimensionsOf(bytes: Uint8Array): { width: number; height: number } | nu
   return null;
 }
 
-/** The bucket, with media-service's real refusals. Returns the same shapes. */
-let uploadCount = 0;
-const BUCKET_WRITE_KEY = 'test-write-key';
-const bucketFetch = async (_url: string, init?: RequestInit): Promise<Response> => {
-  uploadCount += 1;
+/** Séra's photo door with the media-service behind it, as the header says. */
+const PHOTO_DOOR = 'https://logistics.invalid';
+/** Every ref the store gave, in order. */
+const stored: string[] = [];
+const photoDoorFetch = async (url: string, init?: RequestInit): Promise<Response> => {
+  if (init?.method !== 'POST' || new URL(url).pathname !== '/rider/photo') return Response.json({ error: 'not_found' }, { status: 404 });
   /**
-   * ⚠ THE WRITE GATE, WHICH THIS STUB OMITTED (blocker A2, round four). The
-   * real service runs `rejectUnauthorizedWrite` BEFORE it touches storage, and
-   * it is fail-closed: an unset secret 401s every upload. Deleting the
-   * `X-Write-Key` header from the app was invisible to all 284 tests and the
-   * whole gate board — and a 401 maps to « La photo n'est pas partie.
-   * Réessayez. », send disabled, no seal, no custody. Round three's failure
-   * mode on a different axis. A mock that skips the first thing the service
-   * does is §9.8, whatever its header claims.
+   * ⚠ THE DOOR'S FIRST QUESTION IS HIS CODE, AND IT IS FAIL-CLOSED: a photo
+   * under any other code is refused before a byte is read, and never stored.
+   * A stand-in that skipped the first thing the door does would let an app
+   * that sends no code, or a stale one, look healthy — §9.8, whatever its
+   * header claims.
    */
-  const key = new Headers(init?.headers as HeadersInit | undefined).get('X-Write-Key');
-  if (key !== BUCKET_WRITE_KEY) return Response.json({ error: 'unauthorized' }, { status: 401 });
-  const body = init?.body as unknown as Uint8Array;
-  if (!(body instanceof Uint8Array) || body.length === 0) {
-    return Response.json({ reason: 'empty' }, { status: 400 });
+  if (new Headers(init.headers as HeadersInit | undefined).get('Authorization') !== `Bearer ${RIDER_CODE}`) {
+    return Response.json({ error: 'unauthorized' }, { status: 401 });
   }
-  if (body.length > BUCKET_MAX_BYTES) return Response.json({ reason: 'too_large' }, { status: 400 });
+  const refused = (reason: string): Response => Response.json({ error: 'rejected', reason }, { status: 400 });
+  const body = init.body as unknown as Uint8Array;
+  if (!(body instanceof Uint8Array) || body.length === 0) return refused('empty');
+  if (body.length > BUCKET_MAX_BYTES) return refused('too_large');
   const jpeg = body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff;
-  if (!jpeg) return Response.json({ reason: 'unsupported_type' }, { status: 400 });
+  if (!jpeg) return refused('unsupported_type');
   const dims = dimensionsOf(body);
-  if (dims === null) return Response.json({ reason: 'bad_dimensions' }, { status: 400 });
+  if (dims === null) return refused('bad_dimensions');
   // ⚠ THE REFUSAL THAT BROKE ROUND THREE. Every phone in this market shoots
   // wider than 2048, and the app was uploading camera-native resolution.
-  if (dims.width > BUCKET_MAX_DIM || dims.height > BUCKET_MAX_DIM) {
-    return Response.json({ reason: 'bad_dimensions' }, { status: 400 });
-  }
-  if (dims.width < BUCKET_MIN_DIM || dims.height < BUCKET_MIN_DIM) {
-    return Response.json({ reason: 'bad_dimensions' }, { status: 400 });
-  }
+  if (dims.width > BUCKET_MAX_DIM || dims.height > BUCKET_MAX_DIM) return refused('bad_dimensions');
+  if (dims.width < BUCKET_MIN_DIM || dims.height < BUCKET_MIN_DIM) return refused('bad_dimensions');
+  const metadata = verdictMetadonnees(body);
+  if (metadata === null) return refused('unsupported_type');
+  if (metadata === 'metadata') return refused('metadata_present');
+  const ref = `media/${crypto.randomUUID()}`;
+  stored.push(ref);
   return Response.json(
-    { ref: `media/tok-${uploadCount}`, contentType: 'image/jpeg', width: dims.width, height: dims.height, byteLength: body.length },
+    { ref, contentType: 'image/jpeg', width: dims.width, height: dims.height, byteLength: body.length, thumbToken: crypto.randomUUID() },
     { status: 201 },
   );
 };
@@ -236,12 +255,9 @@ describe('⚠ THE RIDER TAKES CUSTODY — the app’s own ports, the real Worker
     const acts = riderPorts(mf);
 
     // A real 8 MP rear camera — the handset class a Séra rider carries.
-    const evidence = httpEvidenceCapture(
-      'https://bucket.invalid', BUCKET_WRITE_KEY,
-      cameraOf(3264, 2448, true), online, bucketFetch as never,
-    );
+    const evidence = httpEvidenceCapture(PHOTO_DOOR, cameraOf(3264, 2448, true), online, photoDoorFetch as never);
 
-    const shot = await evidence.captureAndUpload();
+    const shot = await evidence.captureAndUpload(RIDER_CODE);
     expect(shot.ok, `the bucket refused the photo: ${JSON.stringify(shot)}`).toBe(true);
     const ref = shot.ok ? shot.ref : '';
     expect(ref).toMatch(/^media\//);
@@ -256,7 +272,7 @@ describe('⚠ THE RIDER TAKES CUSTODY — the app’s own ports, the real Worker
     );
     expect(verificationAccepted(verified), `verification not accepted: ${JSON.stringify(verified)}`).toBe(true);
 
-    const sealShot = await evidence.captureAndUpload();
+    const sealShot = await evidence.captureAndUpload(RIDER_CODE);
     expect(sealShot.ok).toBe(true);
     const began = await acts.beginCustody(
       {
@@ -364,49 +380,46 @@ describe('⚠ THE RIDER TAKES CUSTODY — the app’s own ports, the real Worker
     await m2.dispose();
   }, 30_000);
 
-  it('⚠ an unauthenticated upload is refused, and then no act can go', async () => {
-    // The founder rotates MEDIA_WRITE_SECRET and the repo key is not updated —
-    // or is simply never set, which is fail-closed by design. Every rider on
-    // the channel: camera opens, bytes upload, 401, send disabled, custody
-    // never begins.
-    const wrongKey = httpEvidenceCapture(
-      'https://bucket.invalid', 'the-wrong-key',
-      cameraOf(3264, 2448, true), online, bucketFetch as never,
-    );
-    const shot = await wrongKey.captureAndUpload();
-    expect(shot.ok).toBe(false);
+  it('⚠ a code Séra refused: the photo is refused, it leaves no ref, and nothing is stored', async () => {
+    // The founder minted his next code, or revoked this one: the door refuses
+    // the old code before it reads a byte, whatever the photo.
+    const before = stored.length;
+    const oldCode = httpEvidenceCapture(PHOTO_DOOR, cameraOf(3264, 2448, true), online, photoDoorFetch as never);
+    const shot = await oldCode.captureAndUpload('SR-PATH-0003-0004');
     /**
      * ⚠ FOUNDER REPORT (2026-08-10) — « the sera screen got stuck at votre
-     * course asking me to take a picture ». THIS TEST DESCRIBED HIS BUG A WEEK
-     * EARLY AND THEN PINNED THE WRONG ANSWER AS CORRECT.
-     *
-     * A 401 used to fall through to `unreachable`, which the screen renders as
-     * « La photo n'est pas partie. Réessayez. » — and he did, standing at a
-     * stall, for as long as he was willing to. Retrying cannot fix a key
-     * mismatch: it is the same 401 every time, for ever.
-     *
-     * `refused_key` is its own outcome now, and it carries the one true
-     * instruction: this is not your phone, call Séra.
+     * course asking me to take a picture ». A 401 once fell through to
+     * `unreachable`, which the screen renders as « La photo n'est pas partie.
+     * Réessayez. » — and he did, standing at a stall, for as long as he was
+     * willing to. A refused code is the same 401 every time, until he types
+     * his new one, so it is its own outcome, `unauthorized`, with no ref.
      */
-    expect(shot.ok === false ? shot.reason : '').toBe('refused_key');
+    expect(shot).toEqual({ ok: false, reason: 'unauthorized' });
+    expect(stored.length, 'nothing was stored under a refused code').toBe(before);
   });
 
   it('⚠ …and the rider READS the true sentence, not « Réessayez »', () => {
     /**
-     * The outcome only matters if the screen says the right thing. `App.tsx`'s
-     * `captureIssueKey` is the one mapping from outcome → catalog key, and the
-     * catalog is the one place the words live: both are asserted here, so a
-     * new outcome with no sentence — or a sentence that tells a rider to keep
-     * tapping — fails rather than shipping.
+     * The outcome only matters if the screen says the right thing. A refused
+     * code is every act's 401: `App.tsx` hands the photo's `unauthorized` to
+     * `codeMort`, which takes him back to the code field as « revoked », and
+     * `refusalKeys` names that field's sentences. The catalog is the one place
+     * the words live: all of it is asserted here, so the photo's refused code
+     * can never land on a sentence that tells a rider to keep tapping.
      */
     const app = readFileSync(join(RIDER_APP, 'App.tsx'), 'utf8');
-    expect(app).toContain("if (issue.reason === 'refused_key') return 'photo.cle_refusee';");
+    expect(app).toContain("else if (outcome.reason === 'unauthorized' && code !== null) codeMort(code);");
+    expect(app).toContain("prev.kind === 'signed_in' && prev.code === code ? { kind: 'refused', why: 'revoked' } : prev");
+    const keys = refusalKeys('revoked');
+    expect(keys).toEqual({ title: 'signin.revoked', hint: 'signin.revoked_hint' });
     const catalog = JSON.parse(readFileSync(join(RIDER_APP, 'i18n/catalog.json'), 'utf8')) as { key: string; fr: string }[];
-    const phrase = catalog.find((e) => e.key === 'photo.cle_refusee');
-    expect(phrase, 'the outcome has no sentence — the rider would see a crash, not a state').toBeDefined();
-    expect(phrase?.fr, 'it must send the rider to Séra').toContain('Séra');
-    // The whole point: never the advice that cannot come true.
-    expect(phrase?.fr.toLowerCase()).not.toContain('réessayez');
+    for (const key of [keys.title, keys.hint]) {
+      const phrase = catalog.find((e) => e.key === key);
+      expect(phrase, `${key} has no sentence — the rider would see a crash, not a state`).toBeDefined();
+      // The whole point: never the advice that cannot come true.
+      expect(phrase?.fr.toLowerCase()).not.toContain('réessayez');
+    }
+    expect(catalog.find((e) => e.key === keys.hint)?.fr, 'it must send the rider to Séra for his new code').toContain('Séra');
   });
 
   it('⚠ REPRODUCES ROUND THREE: with no device resize the bucket refuses, and the seal cannot go', async () => {
@@ -414,11 +427,8 @@ describe('⚠ THE RIDER TAKES CUSTODY — the app’s own ports, the real Worker
     // app uploaded 3264×2448 and media-service answered `400 bad_dimensions`.
     // The screen said « Reprenez-la. » and retaking gave the same answer for
     // ever — the send stayed disabled and custody could never begin.
-    const unresized = httpEvidenceCapture(
-      'https://bucket.invalid', BUCKET_WRITE_KEY,
-      cameraOf(3264, 2448, false), online, bucketFetch as never,
-    );
-    const shot = await unresized.captureAndUpload();
+    const unresized = httpEvidenceCapture(PHOTO_DOOR, cameraOf(3264, 2448, false), online, photoDoorFetch as never);
+    const shot = await unresized.captureAndUpload(RIDER_CODE);
     expect(shot.ok).toBe(false);
     expect(shot.ok === false ? shot.reason : '').toBe('rejected');
     expect(shot.ok === false && shot.reason === 'rejected' ? shot.detail : '').toBe('bad_dimensions');

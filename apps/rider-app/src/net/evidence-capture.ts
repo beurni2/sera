@@ -13,26 +13,26 @@ import type { ConnectivityPort } from '../offline/connectivity';
  * pointer PERMANENTLY into the hash-chained ledger. I shipped that with a
  * comment admitting it, which is not the same as it being acceptable.
  *
- * THE REF IS NOW WHAT THE BUCKET GAVE BACK. Bytes are POSTed to the
- * media-service (`POST /media`, boutik-plus), which sniffs the real format
- * from magic bytes, validates dimensions, mints an opaque `media/{token}` that
- * no caller input can shape, and returns it. That token is the evidence ref
- * the ledger records. If the upload does not happen, there is NO ref — and the
- * act does not go.
+ * THE REF IS NOW WHAT THE BUCKET GAVE BACK. Bytes are POSTed to Séra's photo
+ * door (`POST /rider/photo` on the logistics address), which hands them to the
+ * media-service (boutik-plus) and sends its answer back as it came. The
+ * media-service sniffs the real format from magic bytes, validates
+ * dimensions, mints an opaque `media/{token}` that no caller input can shape,
+ * and returns it. That token is the evidence ref the ledger records. If the
+ * upload does not happen, there is NO ref — and the act does not go.
  *
  * ⚠ NO PHOTO, NO SEAL. `captureAndUpload` returning null is a refusal, not a
  * placeholder: the caller must not fall back to a synthetic ref. That is the
  * whole point of A7, and `custody-acts` will be handed an empty list rather
  * than a fiction, which the SERVER then refuses by name.
  *
- * ═══ THE UPLOAD KEY, AND WHY IT MAY BE BUNDLED ═══
+ * ═══ HIS OWN CODE, GIVEN FOR EACH PHOTO ═══
  *
- * `EXPO_PUBLIC_SERA_MEDIA_WRITE_KEY` is an `EXPO_PUBLIC_*`, so it ships inside
- * the app. That is deliberate and already ruled on: MEDIA-KEY-SPLIT separated
- * the WRITE key (which the media-service's own comments say « ships in app
- * bundles ») from the founder-only `MEDIA_REVOKE_SECRET`. A write key can add
- * bytes; it cannot read, list, revoke or delete. The founder's keys and every
- * ops secret remain absent from this bundle, and a test asserts it.
+ * Founder's choice (2026-12-21): the photo goes through Séra on the rider's
+ * own code as Bearer, the code every rider act carries. It is given at each
+ * call, as the shift and custody acts take it, so a code Séra replaced since
+ * the last photo is never the one sent; with no code, nothing is asked of the
+ * camera or of Séra.
  *
  * PURE + PORT-BASED, like every other seam here: the device binding (the
  * camera) is injected, so this file is testable without a phone and carries no
@@ -66,37 +66,24 @@ export type CaptureOutcome =
   /** The device knows it has no network. Nothing was attempted. */
   | { readonly ok: false; readonly reason: 'offline' }
   /** The bucket refused the bytes and said why (empty · unsupported_type ·
-   *  too_large · bad_dimensions) — the rider can act on that. */
+   *  too_large · bad_dimensions · metadata_present) — the rider can act on
+   *  that. */
   | { readonly ok: false; readonly reason: 'rejected'; readonly detail: string }
   /** The upload did not complete. The photo is not stored, so there is no ref. */
   | { readonly ok: false; readonly reason: 'unreachable' }
-  /**
-   * ⚠ THE BUCKET REFUSED THIS BUILD'S WRITE KEY (founder report 2026-08-10 —
-   * the seal photo never left the phone, and the screen said « Réessayez »).
-   *
-   * `POST /media` answers 401 — and ONLY 401 — when `X-Write-Key` does not
-   * equal the Worker's `MEDIA_WRITE_SECRET` (media-service
-   * `rejectUnauthorizedWrite` → `keyAuthorizedAgainst` → `unauthorized()`; a
-   * wrong key, an absent header and an unset secret all land on that same
-   * status). That is a CONFIGURATION fact,
-   * not a network one: three places must hold the same value — the Worker
-   * secret, this app's `MEDIA_WRITE_KEY`, and Boutik+'s
-   * `EXPO_PUBLIC_MEDIA_WRITE_KEY` — and when they drift, EVERY upload from
-   * this build is refused, for ever.
-   *
-   * It was folded into `unreachable`, which reads « La photo n'est pas partie.
-   * Réessayez. » — advice that can never come true, given to a rider standing
-   * at a stall with a package they cannot seal. Named separately so the screen
-   * can say the one true thing: stop tapping, call Séra.
-   */
-  | { readonly ok: false; readonly reason: 'refused_key' }
-  /** This BUILD has no media bucket configured, so no photo can ever be stored
-   *  here. Distinct from 'unreachable' because « réessayez » is false advice:
-   *  retrying cannot work, and the camera never even opened. */
+  /** Séra refused his code (replaced or revoked). Nothing was stored, so there
+   *  is no ref; the screen takes him back to the code field, as every act's
+   *  401 does — « Réessayez » cannot come true under the same code. */
+  | { readonly ok: false; readonly reason: 'unauthorized' }
+  /** This BUILD has no Séra address to send a photo to, or there is no code to
+   *  send it on, so no photo can be stored here. Distinct from 'unreachable'
+   *  because « réessayez » is false advice: retrying cannot work, and the
+   *  camera never even opened. */
   | { readonly ok: false; readonly reason: 'unconfigured' };
 
 export interface EvidenceCapturePort {
-  captureAndUpload(): Promise<CaptureOutcome>;
+  /** `code` is his code as it stands at this tap, null when none is signed in. */
+  captureAndUpload(code: string | null): Promise<CaptureOutcome>;
 }
 
 /**
@@ -139,7 +126,7 @@ export function bytesFromBase64(input: string): Uint8Array | null {
   return out;
 }
 
-const UPLOAD_PATH = '/media';
+const UPLOAD_PATH = '/rider/photo';
 const UPLOAD_TIMEOUT_MS = 30_000;
 
 /** SHA-256 as lowercase hex, or null. The device digest port: injectable for
@@ -165,7 +152,6 @@ export async function subtleSha256Hex(bytes: Uint8Array): Promise<string | null>
 
 export function httpEvidenceCapture(
   base: string,
-  writeKey: string,
   photos: PhotoSource,
   connectivity: ConnectivityPort,
   fetchFn: FetchFn = globalThis.fetch,
@@ -174,7 +160,10 @@ export function httpEvidenceCapture(
 ): EvidenceCapturePort {
   const root = base.replace(/\/+$/, '');
   return {
-    async captureAndUpload(): Promise<CaptureOutcome> {
+    async captureAndUpload(code: string | null): Promise<CaptureOutcome> {
+      // No code, no door that could store it: the camera stays closed rather
+      // than taking a photo that can only be lost.
+      if (code === null) return { ok: false, reason: 'unconfigured' };
       const bytes = await photos.capture();
       // Cancelled: the rider decided, nothing to report. A refused camera is
       // said: silence left him tapping a button that opened nothing.
@@ -194,7 +183,7 @@ export function httpEvidenceCapture(
           // The BODY IS THE IMAGE — raw bytes, no multipart, no JSON wrapper.
           // The service ignores any declared content type and sniffs the real
           // one from the bytes, so we do not claim one.
-          headers: { 'X-Write-Key': writeKey },
+          headers: { Authorization: `Bearer ${code}` },
           signal: controller.signal,
           // RN's fetch takes a typed array directly as the body.
           body: bytes as unknown as string,
@@ -218,13 +207,12 @@ export function httpEvidenceCapture(
           const detail = typeof body?.['reason'] === 'string' ? (body['reason'] as string) : 'rejected';
           return { ok: false, reason: 'rejected', detail };
         }
-        // ⚠ 401 ONLY, AND ON PURPOSE. The write gate answers exactly this one
-        // status for a wrong key, a missing key and an unset secret alike
-        // (`service-auth` → `unauthorized()`), so 401 IS « this build's key ».
-        // A 403 on that path comes from something else entirely — Access, a
-        // WAF, a rate limiter — and naming it « cette version » would send the
-        // rider to Séra with a cause that is not true. It stays `unreachable`.
-        if (res.status === 401) return { ok: false, reason: 'refused_key' };
+        // His code was refused, as at every rider door: the screen sends him
+        // back to the code field. Never `unreachable` — retrying under the
+        // same code cannot work.
+        if (res.status === 401) return { ok: false, reason: 'unauthorized' };
+        // 502 (Séra could not reach the store), 503 (the store has no
+        // storage) and anything else: nothing was stored, his tap may try again.
         return { ok: false, reason: 'unreachable' };
       } catch {
         return { ok: false, reason: 'unreachable' };
@@ -235,9 +223,9 @@ export function httpEvidenceCapture(
   };
 }
 
-/** A build with no media base or no write key cannot store a photo, so it
- *  cannot produce a ledger-grade ref — and must not pretend to. Every capture
- *  refuses, which stops the seal rather than faking its proof. */
+/** A build with no Séra address cannot store a photo, so it cannot produce a
+ *  ledger-grade ref — and must not pretend to. Every capture refuses, which
+ *  stops the seal rather than faking its proof. */
 export function unwiredEvidenceCapture(): EvidenceCapturePort {
   // ⚠ NOT 'unreachable'. That reads « La photo n'est pas partie. Réessayez. »,
   // which sends a rider tapping a button that cannot ever work — and the camera
@@ -248,11 +236,8 @@ export function unwiredEvidenceCapture(): EvidenceCapturePort {
 export function resolveEvidenceCapture(
   photos: PhotoSource,
   connectivity: ConnectivityPort,
-  base: string | undefined = process.env.EXPO_PUBLIC_SERA_MEDIA_BASE,
-  writeKey: string | undefined = process.env.EXPO_PUBLIC_SERA_MEDIA_WRITE_KEY,
+  base: string | undefined = process.env.EXPO_PUBLIC_SERA_LOGISTICS_BASE,
 ): EvidenceCapturePort {
-  const wired = typeof base === 'string' && base.trim() !== '' && typeof writeKey === 'string' && writeKey.trim() !== '';
-  return wired
-    ? httpEvidenceCapture((base as string).trim(), (writeKey as string).trim(), photos, connectivity)
-    : unwiredEvidenceCapture();
+  const trimmed = typeof base === 'string' ? base.trim() : '';
+  return trimmed === '' ? unwiredEvidenceCapture() : httpEvidenceCapture(trimmed, photos, connectivity);
 }

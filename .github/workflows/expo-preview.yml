@@ -61,22 +61,15 @@ jobs:
       # against the live Workers.
       EXPO_PUBLIC_SERA_LOGISTICS_BASE: ${{ vars.LOGISTICS_BASE }}
       EXPO_PUBLIC_SERA_CUSTODY_BASE: ${{ vars.CUSTODY_BASE }}
-      # ═══ THE MEDIA BUCKET — ONE URL AND THE ONE KEY THAT MAY BE BUNDLED ═══
+      # ═══ THE MEDIA ADDRESS — TO SHOW A PHOTO, NEVER TO SEND ONE ═══
       #
-      # The proof photo is uploaded here, and the ref the bucket returns is what
-      # the custody ledger records. Without BOTH of these the app cannot produce
-      # a ledger-grade ref, so the seal refuses rather than inventing one —
-      # correct, but it means the rider cannot take custody at all. Set them.
-      #
-      # ⚠ MEDIA_WRITE_KEY IS A SECRET IN GITHUB AND PUBLIC IN THE BUNDLE, AND
-      # THAT IS THE RULED DESIGN, NOT AN OVERSIGHT. MEDIA-KEY-SPLIT separated
-      # the WRITE key — which the media-service's own comments say « ships in
-      # app bundles » — from the founder-only MEDIA_REVOKE_SECRET. A write key
-      # can ADD bytes; it cannot read, list, revoke or delete. It is stored as a
-      # secret only so it is not printed in logs and can be rotated in one
-      # place. No other key belongs in this block, ever.
+      # The rider's photo goes to Séra's delivery service (LOGISTICS_BASE, POST
+      # /rider/photo) on his own code, and that service hands it to the media
+      # Worker through a service binding: no upload key exists in this app, so
+      # none ships in its bundle. This address only lets the app show the
+      # supplier's photos of an article at the pickup. No key belongs in this
+      # block, ever.
       EXPO_PUBLIC_SERA_MEDIA_BASE: ${{ vars.MEDIA_BASE }}
-      EXPO_PUBLIC_SERA_MEDIA_WRITE_KEY: ${{ secrets.MEDIA_WRITE_KEY }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Decide what may ship (main's newest commit, green in ci)
@@ -154,11 +147,10 @@ jobs:
           fi
           echo "logistics: $EXPO_PUBLIC_SERA_LOGISTICS_BASE"
           echo "custody:   $EXPO_PUBLIC_SERA_CUSTODY_BASE"
-          # The photo is not optional equipment: no bucket ⇒ no ref ⇒ the seal
-          # cannot be registered, so custody never begins on this build. Warn
-          # in the same voice, and never print the key itself.
-          if [ -z "$EXPO_PUBLIC_SERA_MEDIA_BASE" ] || [ -z "$EXPO_PUBLIC_SERA_MEDIA_WRITE_KEY" ]; then
-            echo "::warning title=Aperçu sans photo de preuve::MEDIA_BASE (Variables) et/ou MEDIA_WRITE_KEY (Secrets) ne sont pas configurés. Il ne reste qu'une photo dans l'application — celle du ramassage, quand le coursier signale une différence — et elle ne pourra pas être enregistrée. La remise n'en demande plus (PORTE-SANS-PHOTO) : elle se termine avec le code de la cliente."
+          # The rider's photo no longer needs this address (it goes through
+          # Séra); without it, only the supplier's photos cannot be shown.
+          if [ -z "$EXPO_PUBLIC_SERA_MEDIA_BASE" ]; then
+            echo "::warning title=Aperçu sans photos du fournisseur::MEDIA_BASE (Variables) n'est pas configurée. La photo du ramassage part bien vers Séra avec le code du coursier, mais l'application ne pourra pas montrer les photos de l'article prises par le fournisseur."
           else
             echo "media:     $EXPO_PUBLIC_SERA_MEDIA_BASE"
           fi

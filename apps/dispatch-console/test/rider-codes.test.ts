@@ -1,9 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
   CODES_IDLE,
   actSettled,
   actStart,
+  annulerRemplace,
   codesView,
+  demanderRemplace,
   dismissCode,
   mintAvis,
   mintAvisKey,
@@ -129,5 +131,60 @@ describe('⚠ a live one-time code blocks every other act', () => {
     }
     // The next act starts clean.
     expect(actStart(porte, 'mint')?.porte).toBeUndefined();
+  });
+});
+
+describe('⚠ a live code is replaced only on a second word', () => {
+  // A new code replaces the rider's own at once — the old one stops opening
+  // Séra for him. So the row asks before minting.
+  const issa = rider('rider-issa', true);
+  const awa = rider('rider-awa', false);
+
+  beforeEach(() => {
+    // Asserted, not assumed: a desk without these steps fails on this sentence.
+    expect(demanderRemplace, 'the row asks before replacing a live code').toBeTypeOf('function');
+    expect(annulerRemplace, 'and the question has its « Annuler »').toBeTypeOf('function');
+  });
+
+  it('« Donner un code » on a rider whose code is live opens the question, and nothing starts', () => {
+    const question = demanderRemplace(CODES_IDLE, issa);
+    expect(question?.remplace).toBe('rider-issa');
+    expect(question?.busy, 'nothing is minted until « Oui, remplacer »').toBeNull();
+    expect(t('codes.avis_remplace')).toBe("Attention : ce coursier a déjà un code. Le nouveau remplace l'ancien tout de suite.");
+    expect(t('codes.remplacer_confirmer')).toBe('Oui, remplacer');
+  });
+
+  it('a rider with no live code has nothing to lose: no question, the mint starts at once', () => {
+    expect(demanderRemplace(CODES_IDLE, awa)).toBeNull();
+  });
+
+  it('« Annuler » mints nothing and gives the row back as it was', () => {
+    const question = demanderRemplace(CODES_IDLE, issa);
+    expect(question).not.toBeNull();
+    expect(annulerRemplace(question as never)).toEqual(CODES_IDLE);
+  });
+
+  it('« Oui, remplacer » starts the one mint, and nothing on the desk can act again until it answers', () => {
+    const started = actStart(demanderRemplace(CODES_IDLE, issa) as never, 'mint');
+    expect(started?.busy).toBe('mint');
+    expect(actStart(started as never, 'mint'), 'one mint, never two').toBeNull();
+    expect(annulerRemplace(started as never), 'nothing to call back once the mint is on the wire').toEqual(started);
+    expect(demanderRemplace(started as never, issa), 'no new question while it runs').toEqual(started);
+    const done = actSettled(started as never, 'mint', { ok: true, riderId: 'rider-issa', code: 'SR-ISSA-NOUV-CODE' });
+    expect(done.remplace, 'the question closes with the answer').toBeUndefined();
+    expect(done.nouveau?.code).toBe('SR-ISSA-NOUV-CODE');
+  });
+
+  it('a refused replace closes the question and says why; the row can ask again', () => {
+    const started = actStart(demanderRemplace(CODES_IDLE, issa) as never, 'mint');
+    const refused = actSettled(started as never, 'mint', { ok: false, reason: 'rider_carrying' });
+    expect(refused.remplace).toBeUndefined();
+    expect(refused.porte).toBe(true);
+    expect(demanderRemplace(refused, issa)?.remplace).toBe('rider-issa');
+  });
+
+  it('no question opens over a code still on screen', () => {
+    const showing = actSettled(actStart(CODES_IDLE, 'mint') as never, 'mint', { ok: true, riderId: 'rider-awa', code: 'SR-AWAA-PREM-CODE' });
+    expect(demanderRemplace(showing, issa)).toEqual(showing);
   });
 });

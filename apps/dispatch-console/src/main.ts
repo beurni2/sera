@@ -28,7 +28,9 @@ import {
   CODES_IDLE,
   actSettled,
   actStart,
+  annulerRemplace,
   codesView,
+  demanderRemplace,
   dismissCode,
   mintAvis,
   mintAvisKey,
@@ -37,6 +39,7 @@ import {
   type CodesUi,
 } from './rider-codes';
 import { logisticsBase, resolveRiderCodes } from './rider-codes-port';
+import { relireAuRetour } from './relecture';
 import {
   REPRISE_IDLE,
   RETRAIT_IDLE,
@@ -249,6 +252,14 @@ style.textContent = `
     display: grid;
     gap: var(--space-lg);
   }
+  /* The practice part keeps main's rhythm, inside a dashed frame — dashed, as
+     a queued SOS is: shown, and not real. */
+  .entrainement {
+    display: grid;
+    gap: var(--space-lg);
+    padding: var(--space-lg);
+    border: var(--hair-strong) dashed var(--hairline-strong);
+  }
   h2 {
     margin: 0 0 var(--space-sm) 0;
     font-size: var(--type-label);
@@ -310,6 +321,7 @@ style.textContent = `
   word-break: break-all;
 }
 .codes-form { display: grid; gap: var(--space-xs); padding-top: var(--space-sm); }
+.codes-remplace { display: grid; gap: var(--space-xs); }
 .codes-form-title { font-size: var(--type-body); color: var(--ink); margin: 0; }
 .codes-avis { font-size: var(--type-label); color: var(--ink); margin: 0; }
 .codes-desk input {
@@ -651,11 +663,21 @@ if (app) {
 
   const main = document.createElement('main');
 
-  // WO-6.3 — the SOS alert lands at the TOP, ahead of every queue item and
-  // visually the loudest. It is EMPTY until an incident is raised (an always-on
-  // alert would be a fake alarm); the sandbox « (aperçu) » levers below raise
-  // one. Custody stays legible: the rider still holds the package — never
-  // orphaned.
+  // Everything down to the drill line is practice — a made-up rider, a made-up
+  // SOS, a course nobody carries. One section holds it under one heading that
+  // says so, so none of it passes for live work; the live desks come after it.
+  const entrainement = document.createElement('section');
+  entrainement.className = 'entrainement';
+  const entrainementTitre = document.createElement('h2');
+  entrainementTitre.textContent = t('console.entrainement_titre');
+  entrainement.appendChild(entrainementTitre);
+  main.appendChild(entrainement);
+
+  // WO-6.3 — the SOS alert lands at the TOP of the practice part, ahead of
+  // every queue item and visually the loudest. It is EMPTY until an incident is
+  // raised (an always-on alert would be a fake alarm); the sandbox « (aperçu) »
+  // levers below raise one. Custody stays legible: the rider still holds the
+  // package — never orphaned.
   const incidentSection = document.createElement('section');
   incidentSection.className = 'sos-alert';
   incidentSection.hidden = true;
@@ -694,8 +716,8 @@ if (app) {
       : t('console.sos_no_task');
     incidentSection.appendChild(task);
 
-    // SE-I08: coarse location IF present (rider on shift), else the honest
-    // off-shift fallback — never a fabricated fix.
+    // SE-I08: coarse location IF one came with the SOS; without one, the
+    // card says the rider app does not read it — never a fabricated fix.
     const loc = document.createElement('p');
     loc.className = 'sos-line';
     loc.textContent = inc.coarseLocation
@@ -758,7 +780,7 @@ if (app) {
   heading.textContent = t('console.ready_queue');
   const body = document.createElement('div');
   body.id = 'queue-body';
-  main.append(incidentSection, heading, body);
+  entrainement.append(incidentSection, heading, body);
 
   const render = (status?: { key: string; deadlineIso?: string; doneTaskId?: string }) => {
     body.replaceChildren();
@@ -934,7 +956,7 @@ if (app) {
     renderBoard();
   });
   boardDemo.append(boardNormalBtn, boardIncidentBtn);
-  main.append(boardHeading, boardSection, boardDemo);
+  entrainement.append(boardHeading, boardSection, boardDemo);
 
   // WO-6.9-d — the EXCEPTIONS DESK (D4): every failed delivery lands here with a
   // STRUCTURED reason + evidence, and the dispatcher applies EXACTLY ONE outcome
@@ -1013,7 +1035,7 @@ if (app) {
     renderDesk();
   });
   deskDemo.append(deskRoutineBtn, deskIncidentBtn);
-  main.append(deskHeading, deskSection, deskDemo);
+  entrainement.append(deskHeading, deskSection, deskDemo);
 
   // WO-6.9-e — the BREAK-GLASS honest shell (D5, PART 8 §5, the maker-checker
   // seam). The dispatcher's surface: the HandoffAuthorization state machine
@@ -1084,7 +1106,7 @@ if (app) {
     bgGroundBtn.hidden = true;
   });
   bgControls.append(bgGroundBtn);
-  main.append(bgHeading, bgSection, bgControls);
+  entrainement.append(bgHeading, bgSection, bgControls);
 
   // WO-2.2 — follow-up: the delivery-outcome timeline on the canonical
   // families. The pickup check-up time is custody's, shown per order on the
@@ -1123,7 +1145,7 @@ if (app) {
     row.textContent = `${outcome.at} · ${t(`console.family_${outcome.family}`)} · ${t(`console.reason_${outcome.reason}`)}`;
     followCard.appendChild(row);
   }
-  main.append(followHeading, followCard);
+  entrainement.append(followHeading, followCard);
 
   // WO-6.3 — sandbox « (aperçu) » levers that raise the demo SOS incident into
   // the alert at the top (never faked as a live safety stream), mirroring the
@@ -1146,7 +1168,7 @@ if (app) {
     renderIncident();
   });
   sosDemo.append(raiseBtn, raiseQueuedBtn);
-  main.append(sosDemo);
+  entrainement.append(sosDemo);
 
   // WO-6.9-e — D6 drill status: the SOS raise→ack path above IS the drill
   // mechanism (WO-6.3, verified present). This line is HONEST about the pre-pilot
@@ -1155,7 +1177,7 @@ if (app) {
   const drillStatus = document.createElement('p');
   drillStatus.className = 'drill-status';
   drillStatus.textContent = t('console.drill_status');
-  main.append(drillStatus);
+  entrainement.append(drillStatus);
 
   /* ─────────────────── SE-LIVE-4e — THE RIDER CODE DESK ────────────────────
    *
@@ -1185,10 +1207,20 @@ if (app) {
   let codesUi: CodesUi = CODES_IDLE;
   let notice: string | null = null;
 
+  /** When a desk last asked — the once-a-minute rule on his return counts
+   *  from there — and when an answer last came back, its « Lu à ». A read
+   *  that fails never moves the second. */
+  interface Lecture {
+    demandee: number;
+    recue: string | null;
+  }
+  const lectureCodes: Lecture = { demandee: 0, recue: null };
+
   const port = () => resolveRiderCodes(opsKey ?? '');
 
   const refreshCodes = async (): Promise<void> => {
     if (opsKey === null) return;
+    lectureCodes.demandee = Date.now();
     codesRead = { kind: 'loading' };
     renderCodes();
     const answer = await port().list();
@@ -1198,6 +1230,7 @@ if (app) {
         : answer.kind === 'bad_key'
           ? { kind: 'bad_key' }
           : { kind: 'failed' };
+    if (answer.kind === 'ok') lectureCodes.recue = new Date().toISOString();
     renderCodes();
   };
 
@@ -1207,6 +1240,10 @@ if (app) {
     p.textContent = text;
     return p;
   };
+
+  /** « Lu à HH:MM », Ouagadougou time; nothing until a read has come back. */
+  const luA = (lecture: Lecture): HTMLParagraphElement[] =>
+    lecture.recue === null ? [] : [line('reprog-hint', `${t('console.lu_a')} ${hhmm(lecture.recue)}`)];
 
   const field = (cls: string, placeholder: string): HTMLInputElement => {
     const input = document.createElement('input');
@@ -1244,6 +1281,15 @@ if (app) {
     renderCodes();
     // The roster only reflects the server AFTER the server answered.
     if (answer.ok) await refreshCodes();
+  };
+
+  /** A rider's new code: the row's « Donner un code » when he has none, its
+   *  « Oui, remplacer » when he has one. */
+  const donner = (riderId: string): void => {
+    void runAct('mint', riderId, async () => {
+      const a = await port().mint(riderId);
+      return { ok: a.kind === 'ok', code: a.kind === 'ok' ? a.value : undefined, badKey: a.kind === 'bad_key', reason: a.kind === 'refused' ? a.reason : undefined };
+    });
   };
 
   function renderCodes(): void {
@@ -1324,7 +1370,7 @@ if (app) {
       return;
     }
 
-    codesSection.appendChild(line('codes-hint', t('codes.intro')));
+    codesSection.append(line('codes-hint', t('codes.intro')), ...luA(lectureCodes));
 
     // ⚠ THE ONE-TIME CODE, AND IT BLOCKS EVERYTHING. The plaintext exists
     // nowhere else — the server hands it over once and never again.
@@ -1351,6 +1397,10 @@ if (app) {
 
     if (notice !== null) codesSection.appendChild(line('codes-notice', notice));
     if (codesUi.echec !== null) codesSection.appendChild(line('codes-notice', codesUi.porte === true ? t('codes.porte_encore') : t('codes.acte_echoue')));
+
+    // An open « Oui, remplacer » question is the only thing on the desk that
+    // can act: a mint started anywhere else would be taken for its answer.
+    const bloque = codesUi.busy !== null || codesUi.nouveau !== null || codesUi.remplace !== undefined;
 
     const view = codesView(codesRead);
     if (view === null) return;
@@ -1383,22 +1433,50 @@ if (app) {
               : t('codes.pas_de_code'),
           ),
         );
+        if (codesUi.remplace === r.riderId) {
+          // His two levers give way to the question until it is answered;
+          // while its mint runs, neither answer can be pressed again.
+          const question = document.createElement('div');
+          question.className = 'codes-remplace';
+          const oui = document.createElement('button');
+          oui.className = 'codes-remplacer';
+          oui.textContent = t('codes.remplacer_confirmer');
+          oui.disabled = codesUi.busy !== null;
+          oui.addEventListener('click', () => {
+            donner(r.riderId);
+          });
+          const non = document.createElement('button');
+          non.className = 'codes-remplace-annuler';
+          non.textContent = t('courses.annuler');
+          non.disabled = codesUi.busy !== null;
+          non.addEventListener('click', () => {
+            codesUi = annulerRemplace(codesUi);
+            renderCodes();
+          });
+          question.append(line('codes-avis', t('codes.avis_remplace')), oui, non);
+          row.appendChild(question);
+          codesSection.appendChild(row);
+          continue;
+        }
         const give = document.createElement('button');
         give.className = 'codes-give';
         give.textContent = t('codes.donner');
-        give.disabled = codesUi.busy !== null || codesUi.nouveau !== null;
+        give.disabled = bloque;
         give.addEventListener('click', () => {
-          void runAct('mint', r.riderId, async () => {
-            const a = await port().mint(r.riderId);
-            return { ok: a.kind === 'ok', code: a.kind === 'ok' ? a.value : undefined, badKey: a.kind === 'bad_key', reason: a.kind === 'refused' ? a.reason : undefined };
-          });
+          const question = demanderRemplace(codesUi, r);
+          if (question === null) {
+            donner(r.riderId);
+            return;
+          }
+          codesUi = question;
+          renderCodes();
         });
         row.appendChild(give);
         if (r.hasCode) {
           const take = document.createElement('button');
           take.className = 'codes-revoke';
           take.textContent = t('codes.retirer');
-          take.disabled = codesUi.busy !== null || codesUi.nouveau !== null;
+          take.disabled = bloque;
           take.addEventListener('click', () => {
             void runAct(`revoke:${r.riderId}`, r.riderId, async () => {
               const a = await port().revoke(r.riderId);
@@ -1430,7 +1508,7 @@ if (app) {
     const add = document.createElement('button');
     add.className = 'codes-register';
     add.textContent = t('codes.inscrire');
-    add.disabled = codesUi.busy !== null || codesUi.nouveau !== null;
+    add.disabled = bloque;
     add.addEventListener('click', () => {
       const riderId = idField.value.trim();
       const displayName = nameField.value.trim();
@@ -1484,6 +1562,7 @@ if (app) {
   let coursesRead: CoursesRead = { kind: 'loading' };
   let retrait: RetraitUi = RETRAIT_IDLE;
   let reprise: RepriseUi = REPRISE_IDLE;
+  const lectureCourses: Lecture = { demandee: 0, recue: null };
 
   const coursesPort = () => resolveCourses(opsKey ?? '');
 
@@ -1492,6 +1571,7 @@ if (app) {
       renderCourses();
       return;
     }
+    lectureCourses.demandee = Date.now();
     coursesRead = { kind: 'loading' };
     renderCourses();
     const answer = await coursesPort().board();
@@ -1501,6 +1581,7 @@ if (app) {
         : answer.kind === 'bad_key'
           ? { kind: 'bad_key' }
           : { kind: 'failed' };
+    if (answer.kind === 'ok') lectureCourses.recue = new Date().toISOString();
     renderCourses();
   }
 
@@ -1572,7 +1653,7 @@ if (app) {
       return;
     }
 
-    coursesSection.appendChild(line('courses-hint', t('courses.intro')));
+    coursesSection.append(line('courses-hint', t('courses.intro')), ...luA(lectureCourses));
 
     // THE CONFIRMATION, and while it is on screen it is the only thing that
     // can act: the row levers below render disabled, so a second tap on the
@@ -1753,7 +1834,7 @@ if (app) {
     const relire = document.createElement('button');
     relire.className = 'courses-relire';
     relire.textContent = t('courses.relire');
-    relire.disabled = enVol(retrait);
+    relire.disabled = enVol(retrait) || reprise.enVol !== null;
     relire.addEventListener('click', () => {
       void refreshCourses();
     });
@@ -1799,6 +1880,7 @@ if (app) {
   type ManifesteRead = { kind: 'loading' } | { kind: 'ok'; rows: readonly ManifesteRow[] } | { kind: 'bad_key' } | { kind: 'failed' };
   let manifesteRead: ManifesteRead = { kind: 'loading' };
   let finService: FinServiceUi = FIN_SERVICE_IDLE;
+  const lectureManifestes: Lecture = { demandee: 0, recue: null };
   // The courier typed on the open card — kept across the desk's re-renders
   // (a refusal redraws the card), cleared when the card closes.
   let coursierReprise = '';
@@ -1808,11 +1890,13 @@ if (app) {
       renderManifestes();
       return;
     }
+    lectureManifestes.demandee = Date.now();
     manifesteRead = { kind: 'loading' };
     renderManifestes();
     const answer = await coursesPort().manifestes();
     manifesteRead =
       answer.kind === 'ok' ? { kind: 'ok', rows: answer.value } : answer.kind === 'bad_key' ? { kind: 'bad_key' } : { kind: 'failed' };
+    if (answer.kind === 'ok') lectureManifestes.recue = new Date().toISOString();
     renderManifestes();
   }
 
@@ -1923,7 +2007,7 @@ if (app) {
       manifesteSection.append(line('reprog-state', t('codes.cle_refusee')), line('reprog-hint', t('codes.cle_refusee_aide')));
       return;
     }
-    manifesteSection.appendChild(line('reprog-hint', t('manifeste.intro')));
+    manifesteSection.append(line('reprog-hint', t('manifeste.intro')), ...luA(lectureManifestes));
     const names = new Map<string, string>();
     if (manifesteRead.kind === 'ok') for (const r of manifesteRead.rows) names.set(r.riderId, r.riderName);
     for (const riderId of finService.faits) {
@@ -1981,6 +2065,7 @@ if (app) {
   let reprogRead: ReprogRead = { kind: 'loading' };
   let fixation: FixationUi = FIXATION_IDLE;
   let renvoi: RenvoiUi = RENVOI_IDLE;
+  const lectureReprog: Lecture = { demandee: 0, recue: null };
   /** What became of each article of a package sent home, by the order he
    *  pressed — the decider's own word, shown under the decision. */
   const renvoisColis = new Map<string, RenvoiColis>();
@@ -1993,6 +2078,7 @@ if (app) {
       renderReprog();
       return;
     }
+    lectureReprog.demandee = Date.now();
     reprogRead = { kind: 'loading' };
     renderReprog();
     // The two lists of this desk, off the board: a refused key on either is
@@ -2004,6 +2090,7 @@ if (app) {
         : attente.kind === 'bad_key' || deuxiemes.kind === 'bad_key'
           ? { kind: 'bad_key' }
           : { kind: 'failed' };
+    if (reprogRead.kind === 'ok') lectureReprog.recue = new Date().toISOString();
     renderReprog();
   }
 
@@ -2130,7 +2217,7 @@ if (app) {
       return;
     }
 
-    reprogSection.appendChild(line('reprog-hint', t('reprog.intro')));
+    reprogSection.append(line('reprog-hint', t('reprog.intro')), ...luA(lectureReprog));
 
     // The report of what was fixed this session stays on screen, in his words.
     for (const [orderId, fenetre] of Object.entries(fixation.faits)) {
@@ -2256,17 +2343,22 @@ if (app) {
   remiseSection.className = 'remise-desk';
   let remiseRead: RemiseRead = { kind: 'loading' };
   let remise: RemiseUi = REMISE_IDLE;
+  const lectureRemise: Lecture = { demandee: 0, recue: null };
 
   async function refreshRemise(): Promise<void> {
     if (opsKey === null) {
       renderRemise();
       return;
     }
+    lectureRemise.demandee = Date.now();
     remiseRead = { kind: 'loading' };
     renderRemise();
     const answer = await coursesPort().codesBloques();
     remiseRead = answer.kind === 'ok' ? { kind: 'ok', value: answer.value } : answer.kind === 'bad_key' ? { kind: 'bad_key' } : { kind: 'failed' };
-    if (answer.kind === 'ok') remise = remiseRelue(remise, answer.value.rows);
+    if (answer.kind === 'ok') {
+      remise = remiseRelue(remise, answer.value.rows);
+      lectureRemise.recue = new Date().toISOString();
+    }
     renderRemise();
   }
 
@@ -2308,6 +2400,7 @@ if (app) {
       remiseSection.append(line('remise-state', t('codes.cle_refusee')), line('remise-hint', t('codes.cle_refusee_aide')));
       return;
     }
+    remiseSection.append(...luA(lectureRemise));
     for (const [cle, orderIds] of Object.entries(remise.faits)) {
       remiseSection.appendChild(line('remise-fait', `${orderIds.join(' · ')} — ${t(remiseMots(verrouDeCle(cle)).fait)}`));
     }
@@ -2429,6 +2522,7 @@ if (app) {
   const coutSaisie = { orderId: '', d: '' };
   let couts: Readonly<Record<Scenario, CoutLigne>> | null = null;
   let coutNotice: string | null = null;
+  const lectureFlotte: Lecture = { demandee: 0, recue: null };
   const flottePort = () => resolveFlotte(opsKey ?? '');
 
   async function refreshFlotte(): Promise<void> {
@@ -2436,10 +2530,12 @@ if (app) {
       renderFlotte();
       return;
     }
+    lectureFlotte.demandee = Date.now();
     flotteRead = { kind: 'loading' };
     renderFlotte();
     const answer = await flottePort().lire();
     flotteRead = answer.kind === 'ok' ? { kind: 'ok', vue: answer.value } : answer.kind === 'bad_key' ? { kind: 'bad_key' } : { kind: 'failed' };
+    if (answer.kind === 'ok') lectureFlotte.recue = new Date().toISOString();
     // What he typed comes back to him, once, from the book — never overwriting a draft.
     if (answer.kind === 'ok' && answer.value.hypotheses !== null && !hypSaisieChargee) {
       Object.assign(hypSaisie, saisieDepuisHypotheses(answer.value.hypotheses));
@@ -2490,6 +2586,12 @@ if (app) {
     b.addEventListener('click', onClick);
     return b;
   };
+  /** The way back to the book — after a failed read too, since a read on his
+   *  return fires by itself and must leave him a way to ask again. */
+  const relireFlotte = (): HTMLButtonElement =>
+    bouton('reprog-relire flotte-relire', t('flotte.relire'), () => {
+      void refreshFlotte();
+    });
   const entier = (raw: string): number | undefined => {
     const v = raw.trim();
     return v === '' ? undefined : Number(v);
@@ -2509,7 +2611,7 @@ if (app) {
       flotteSection.append(line('reprog-state', t('codes.cle_refusee')), line('reprog-hint', t('codes.cle_refusee_aide')));
       return;
     }
-    flotteSection.appendChild(line('reprog-hint', t('flotte.intro')));
+    flotteSection.append(line('reprog-hint', t('flotte.intro')), ...luA(lectureFlotte));
     for (const fait of flotteFaits) flotteSection.appendChild(line('reprog-fait', t(fait)));
     if (flotteNotice !== null) flotteSection.appendChild(line('reprog-notice flotte-notice', t(flotteNotice)));
     if (flotteRead.kind === 'loading') {
@@ -2517,7 +2619,7 @@ if (app) {
       return;
     }
     if (flotteRead.kind === 'failed') {
-      flotteSection.append(line('reprog-state', t('flotte.echec_lecture')), line('reprog-hint', t('reprog.echec_aide')));
+      flotteSection.append(line('reprog-state', t('flotte.echec_lecture')), line('reprog-hint', t('reprog.echec_aide')), relireFlotte());
       return;
     }
     const vue = flotteRead.vue;
@@ -2777,10 +2879,7 @@ if (app) {
     }
     flotteSection.appendChild(cout);
 
-    const relire = bouton('reprog-relire flotte-relire', t('flotte.relire'), () => {
-      void refreshFlotte();
-    });
-    flotteSection.appendChild(relire);
+    flotteSection.appendChild(relireFlotte());
   }
 
   renderFlotte();
@@ -2789,6 +2888,45 @@ if (app) {
   // FLOTTE-1 — the fleet desk is administrative and sits with the courses
   // and codes desks (the codes desk stays LAST).
   main.append(manifesteHeading, manifesteSection, reprogHeading, reprogSection, remiseHeading, remiseSection, coursesHeading, coursesSection, flotteHeading, flotteSection, codesHeading, codesSection);
+
+  /**
+   * HIS RETURN — the window focused again, or its tab shown again; a real
+   * return often fires both. The five live desks read again, each at most once
+   * a minute and never under his typing. His return is the only thing that
+   * reads: nothing runs behind his back. The codes desk never reads by itself —
+   * its sign-up form keeps no draft: its list changes only by acts made with
+   * his key, each of which reads it again, and a read that fails offers
+   * « Relire ».
+   *
+   * A desk with an act on the wire is not read under it — the same lock its
+   * own « Relire » obeys: a list read before the act landed could come back
+   * after the act's own read and put the old list on screen. The act reads
+   * the desk itself when it answers.
+   */
+  const vivants: readonly {
+    readonly section: HTMLElement;
+    readonly lecture: Lecture;
+    readonly occupe: () => boolean;
+    readonly relire: () => Promise<void>;
+  }[] = [
+    { section: manifesteSection, lecture: lectureManifestes, occupe: () => finService.encours !== null, relire: refreshManifestes },
+    { section: reprogSection, lecture: lectureReprog, occupe: () => fixation.enVol !== null || renvoi.enVol !== null, relire: refreshReprog },
+    { section: remiseSection, lecture: lectureRemise, occupe: () => remise.enVol !== null, relire: refreshRemise },
+    { section: coursesSection, lecture: lectureCourses, occupe: () => enVol(retrait) || reprise.enVol !== null, relire: refreshCourses },
+    { section: flotteSection, lecture: lectureFlotte, occupe: () => flotteBusy !== null, relire: refreshFlotte },
+  ];
+  const auRetour = (): void => {
+    if (opsKey === null || document.visibilityState !== 'visible') return;
+    const maintenant = Date.now();
+    const actif = document.activeElement;
+    const enSaisie = actif instanceof HTMLInputElement || actif instanceof HTMLTextAreaElement || actif instanceof HTMLSelectElement ? actif : null;
+    for (const desk of vivants) {
+      if (desk.occupe()) continue;
+      if (relireAuRetour(desk.lecture.demandee, maintenant, enSaisie !== null && desk.section.contains(enSaisie))) void desk.relire();
+    }
+  };
+  window.addEventListener('focus', auRetour);
+  document.addEventListener('visibilitychange', auRetour);
 
   // The REAL service-side deadline, ONE sweep for BOTH stores (WO-4.3).
   setInterval(() => {

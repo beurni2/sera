@@ -89,10 +89,9 @@ describe('the bundle carries URLs, never keys', () => {
       'EXPO_PUBLIC_SERA_LOGISTICS_BASE',
       'EXPO_PUBLIC_SERA_CUSTODY_BASE',
       'EXPO_PUBLIC_PROFILE',
-      // MEDIA-KEY-SPLIT: the media bucket's address, and the ONE key that may
-      // ship in a bundle — write-only, cannot read, list, revoke or delete.
+      // The media address, read only to show a photo. The rider's own photo
+      // goes through Séra on his code, so no media key ships in a bundle.
       'EXPO_PUBLIC_SERA_MEDIA_BASE',
-      'EXPO_PUBLIC_SERA_MEDIA_WRITE_KEY',
     ]);
     for (const f of files) {
       const src = readFileSync(join(appDir, f), 'utf8');
@@ -136,6 +135,21 @@ describe('the bundle carries URLs, never keys', () => {
         expect(`${t.split('/').pop()} bundles ${s}`).toBe(`${t.split('/').pop()} bundles ${src.includes(`EXPO_PUBLIC_${s}`) ? 'IT' : s}`);
       }
     }
+  });
+
+  it('the photo goes through Séra on the rider’s code: no media upload key and no upload-key header is named anywhere in the app', () => {
+    // The allowlist above sees only `process.env.NAME` reads; this sees the
+    // name anywhere (the config, a bracketed read, a comment) and the header
+    // that carried a key, so nothing of the earlier upload path stays behind.
+    const fichiers = ['app.json', 'package.json', ...allSourceFiles(appDir)];
+    const nommes: string[] = [];
+    for (const f of fichiers) {
+      const src = readFileSync(join(appDir, f), 'utf8').toLowerCase();
+      for (const nom of ['EXPO_PUBLIC_SERA_MEDIA_WRITE_KEY', 'X-Write-Key']) {
+        if (src.includes(nom.toLowerCase())) nommes.push(`${f} names ${nom}`);
+      }
+    }
+    expect(nommes).toEqual([]);
   });
 
   it('app.json carries no rider code and no bearer token', () => {

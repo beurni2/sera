@@ -12,7 +12,11 @@ name: custody-deploy
 # the module does not resolve). If a future change drops the flag, custody
 # breaks entirely rather than subtly — which is the safe direction.
 #
-# SECRETS AND VARIABLES this run needs (repo settings):
+# SECRETS AND VARIABLES this run needs. Every secret below is a secret of the
+# « production » environment (Settings, Environments, production), so it opens
+# only behind the founder's approval: never put one back as a repository
+# secret, which a workflow on any branch can read. The variables stay in the
+# repository's settings:
 #   · CLOUDFLARE_API_TOKEN (secret) — the Workers deploy token.
 #   · SERA_RIDER_VERIFY_SECRET (secret) — the custody↔logistics rider-code
 #     verification door. Shared by BOTH Workers; set it in both repos-of-record
@@ -21,17 +25,18 @@ name: custody-deploy
 #   · SERA_CUSTODY_OPS_SECRET (secret) — the founder's key to the custody
 #     ledger. His alone; never bundled into any app.
 #   · SERA_PRODUCE_SECRET (secret) — logistics' key to /produce/* (VRAI-ROUTE:
-#     chain-open at dispatch + the machine pickup code). One repo secret,
+#     chain-open at dispatch + the machine pickup code). One production secret,
 #     armed on BOTH Workers (this workflow and logistics-deploy).
 #   · SHOP_ARM_SECRET (secret) — Shop+'s key to /produce-shop/secrets/arm
-#     (the buyer's drop code). The SAME VALUE must also be a repo secret in
+#     (the buyer's drop code). The SAME VALUE must also be a production secret in
 #     beurni2/shop-plus for storefront-deploy to arm on its side.
 #   · CUSTODY_BASE (variable — a public URL) — set after the first deploy so
 #     the provenance step can prove the live Worker is this build.
 #   · SERA_CUSTODY_OPS_SECRET_NEXT / SERA_PRODUCE_SECRET_NEXT / SHOP_ARM_SECRET_NEXT
 #     (optional secrets — only during a key change): the new value of a key
 #     this Worker checks, accepted beside the old one until the change is
-#     finished. Delete it from the repo and re-dispatch to close the window.
+#     finished. Delete it from the « production » environment and re-dispatch to close
+#     the window.
 #
 # FAIL-CLOSED: deployed before the secret is set, every gated route answers the
 # one identical 401. Correct, not broken.
@@ -40,7 +45,7 @@ on:
   workflow_dispatch:
     inputs:
       write_shop_progress_secret:
-        description: "Also write the delivery key (SHOP_PROGRESS_SECRET) onto the live custody Worker. This OVERWRITES the value the Worker holds now with this repository's secret; leave it unticked to keep the live value."
+        description: "Also write the delivery key (SHOP_PROGRESS_SECRET) onto the live custody Worker. This OVERWRITES the value the Worker holds now with the « production » environment's secret; leave it unticked to keep the live value."
         type: boolean
         default: false
 
@@ -118,57 +123,57 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: pnpm exec wrangler deploy --message "${{ github.sha }} custody-deploy ${{ github.run_number }}"
-      - name: Arm SERA_CUSTODY_OPS_SECRET (piped — skipped only if the repo secret is absent)
+      - name: Arm SERA_CUSTODY_OPS_SECRET (piped — skipped only if the production secret is absent)
         working-directory: services/custody-service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CUSTODY_SECRET: ${{ secrets.SERA_CUSTODY_OPS_SECRET }}
         run: |
           if [ -z "$CUSTODY_SECRET" ]; then
-            echo "::warning title=Porte custody NON armée::SERA_CUSTODY_OPS_SECRET absent — the custody door refuses everything (fail-closed) until the repo secret is set and this workflow re-dispatched."
+            echo "::warning title=Porte custody NON armée::SERA_CUSTODY_OPS_SECRET absent — the custody door refuses everything (fail-closed) until the production secret is set and this workflow re-dispatched."
             exit 0
           fi
           printf '%s' "$CUSTODY_SECRET" | pnpm exec wrangler secret put SERA_CUSTODY_OPS_SECRET
 
-      - name: Arm SERA_RIDER_VERIFY_SECRET (piped — skipped only if the repo secret is absent)
+      - name: Arm SERA_RIDER_VERIFY_SECRET (piped — skipped only if the production secret is absent)
         working-directory: services/custody-service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           RIDER_VERIFY_SECRET: ${{ secrets.SERA_RIDER_VERIFY_SECRET }}
         run: |
           if [ -z "$RIDER_VERIFY_SECRET" ]; then
-            echo "::warning title=Porte rider-verify NON armée::SERA_RIDER_VERIFY_SECRET absent — custody cannot ask logistics who a rider is, so the rider door refuses rider-code verification (fail-closed) until the repo secret is set and this workflow re-dispatched."
+            echo "::warning title=Porte rider-verify NON armée::SERA_RIDER_VERIFY_SECRET absent — custody cannot ask logistics who a rider is, so the rider door refuses rider-code verification (fail-closed) until the production secret is set and this workflow re-dispatched."
             exit 0
           fi
           printf '%s' "$RIDER_VERIFY_SECRET" | pnpm exec wrangler secret put SERA_RIDER_VERIFY_SECRET
 
       # VRAI-ROUTE (2026-08-10) — the two PRODUCER keys. SERA_PRODUCE_SECRET is
       # logistics' key to /produce/* (chain-open at dispatch + the machine
-      # pickup code): ONE repo secret serves both Workers, logistics-deploy
+      # pickup code): ONE production secret serves both Workers, logistics-deploy
       # arms the same value on its side. SHOP_ARM_SECRET is Shop+'s key to
       # /produce-shop/secrets/arm (the buyer's drop code): the SAME VALUE must
-      # be set as a repo secret in beurni2/shop-plus, or the arm wire refuses
+      # be set as a production secret in beurni2/shop-plus, or the arm wire refuses
       # 401 forever. Fail-closed if absent, as every door here.
-      - name: Arm SERA_PRODUCE_SECRET (piped — skipped only if the repo secret is absent)
+      - name: Arm SERA_PRODUCE_SECRET (piped — skipped only if the production secret is absent)
         working-directory: services/custody-service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           PRODUCE_SECRET: ${{ secrets.SERA_PRODUCE_SECRET }}
         run: |
           if [ -z "$PRODUCE_SECRET" ]; then
-            echo "::warning title=Porte produce NON armée::SERA_PRODUCE_SECRET absent — dispatch cannot open the custody chain or arm the machine pickup code (fail-closed) until the repo secret is set and this workflow re-dispatched."
+            echo "::warning title=Porte produce NON armée::SERA_PRODUCE_SECRET absent — dispatch cannot open the custody chain or arm the machine pickup code (fail-closed) until the production secret is set and this workflow re-dispatched."
             exit 0
           fi
           printf '%s' "$PRODUCE_SECRET" | pnpm exec wrangler secret put SERA_PRODUCE_SECRET
 
-      - name: Arm SHOP_ARM_SECRET (piped — skipped only if the repo secret is absent)
+      - name: Arm SHOP_ARM_SECRET (piped — skipped only if the production secret is absent)
         working-directory: services/custody-service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ARM_SECRET: ${{ secrets.SHOP_ARM_SECRET }}
         run: |
           if [ -z "$ARM_SECRET" ]; then
-            echo "::warning title=Porte produce-shop NON armée::SHOP_ARM_SECRET absent — Shop+ cannot arm the buyer's drop code (fail-closed) until the repo secret is set and this workflow re-dispatched."
+            echo "::warning title=Porte produce-shop NON armée::SHOP_ARM_SECRET absent — Shop+ cannot arm the buyer's drop code (fail-closed) until the production secret is set and this workflow re-dispatched."
             exit 0
           fi
           printf '%s' "$ARM_SECRET" | pnpm exec wrangler secret put SHOP_ARM_SECRET
@@ -180,7 +185,7 @@ jobs:
       # its side (where the door gates on it). Unarmed here, every finished
       # course rests `unsendable_no_config` and the rider stays « carrying »
       # on his console — the RETOUR-CONSOLES silence, on a third wire.
-      - name: Arm SERA_COURSE_LIVREE_SECRET (piped — skipped only if the repo secret is absent)
+      - name: Arm SERA_COURSE_LIVREE_SECRET (piped — skipped only if the production secret is absent)
         working-directory: services/custody-service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -220,7 +225,7 @@ jobs:
       # writes only when the person dispatching ticks
       # « write_shop_progress_secret »; otherwise the live value is left alone,
       # and the next step says so in the log.
-      - name: Arm SHOP_PROGRESS_SECRET (piped — only when asked, skipped if the repo secret is absent)
+      - name: Arm SHOP_PROGRESS_SECRET (piped — only when asked, skipped if the production secret is absent)
         if: inputs.write_shop_progress_secret
         working-directory: services/custody-service
         env:
@@ -238,8 +243,8 @@ jobs:
 
       # KEY CHANGE WINDOW (batch 8) — every key this Worker CHECKS also opens
       # to its `_NEXT` value while one is set, so a sender can move to a new
-      # value before the old one stops working. A repo secret X_NEXT is put on
-      # the Worker here; once it is gone from the repo, this run deletes it
+      # value before the old one stops working. A production secret X_NEXT is put on
+      # the Worker here; once it is gone from the « production » environment, this run deletes it
       # from the Worker too, so a finished change never leaves an old value
       # open. Runs AFTER every key above, so a promotion (X = the new value,
       # X_NEXT deleted) never has a moment where only the old value opens.
@@ -260,9 +265,9 @@ jobs:
               printf '%s' "$VALUE" | pnpm exec wrangler secret put "$NAME"
               case "$NAME" in
                 SERA_PRODUCE_SECRET_NEXT)
-                  echo "::warning title=Changement de clé en cours::$NAME is set — the old and the new value of ${NAME%_NEXT} both open its doors. The Séra delivery service sends this key from the same repository secret, so finish in this order: (1) put the new value in ${NAME%_NEXT}; (2) run logistics-deploy — NOT this workflow — so The Séra delivery service sends the new value; (3) only then delete $NAME from this repository's secrets and run this workflow again. Running this workflow between (1) and (2) would refuse The Séra delivery service's old value." ;;
+                  echo "::warning title=Changement de clé en cours::$NAME is set — the old and the new value of ${NAME%_NEXT} both open its doors. The Séra delivery service sends this key from the same production secret, so finish in this order: (1) put the new value in ${NAME%_NEXT}; (2) run logistics-deploy — NOT this workflow — so The Séra delivery service sends the new value; (3) only then delete $NAME from the « production » environment's secrets and run this workflow again. Running this workflow between (1) and (2) would refuse The Séra delivery service's old value." ;;
                 *)
-                  echo "::warning title=Changement de clé en cours::$NAME is set — the old and the new value of ${NAME%_NEXT} both open its doors. To finish: once every sender presents the new value, put it in ${NAME%_NEXT}, delete $NAME from this repository's secrets, and run this workflow again." ;;
+                  echo "::warning title=Changement de clé en cours::$NAME is set — the old and the new value of ${NAME%_NEXT} both open its doors. To finish: once every sender presents the new value, put it in ${NAME%_NEXT}, delete $NAME from the « production » environment's secrets, and run this workflow again." ;;
               esac
             elif grep -q "\"name\": *\"$NAME\"" <<<"$LISTED"; then
               printf 'y\n' | pnpm exec wrangler secret delete "$NAME"

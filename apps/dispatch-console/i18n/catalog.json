@@ -373,7 +373,7 @@
   },
   {
     "key": "console.sos_no_location",
-    "fr": "Localisation non disponible (hors service).",
+    "fr": "Pas de position : l'appli du coursier ne la lit pas.",
     "register": "neutral",
     "screenClass": "label"
   },
@@ -433,9 +433,21 @@
   },
   {
     "key": "console.board_heading",
-    "fr": "Tableau en direct",
+    "fr": "Tableau (aperçu)",
     "register": "neutral",
     "screenClass": "general"
+  },
+  {
+    "key": "console.entrainement_titre",
+    "fr": "Entraînement : rien ne part",
+    "register": "neutral",
+    "screenClass": "general"
+  },
+  {
+    "key": "console.lu_a",
+    "fr": "Lu à",
+    "register": "neutral",
+    "screenClass": "label"
   },
   {
     "key": "console.board_current_stop",
@@ -664,6 +676,12 @@
     "fr": "Attention : ce coursier a déjà un code. Le nouveau remplace l'ancien tout de suite.",
     "register": "neutral",
     "screenClass": "status"
+  },
+  {
+    "key": "codes.remplacer_confirmer",
+    "fr": "Oui, remplacer",
+    "register": "neutral",
+    "screenClass": "label"
   },
   {
     "key": "codes.avis_inconnu",

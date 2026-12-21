@@ -39,6 +39,8 @@ import { alerte, moi, scelle } from './doubles/reponses-sera';
  */
 
 const CODE_A = 'SR-AAAA-AAAA-AAAA';
+/** A's new code, once the founder took the first one back: the same rider. */
+const CODE_A2 = 'SR-CCCC-CCCC-CCCC';
 const CODE_B = 'SR-BBBB-BBBB-BBBB';
 const ORDER_A = 'ord-telephone-a';
 const HOLD = 'Maintenir pour envoyer';
@@ -57,10 +59,13 @@ interface Monde {
   coursePourB: boolean;
   /** Codes whose course logistics does not count yet at custody's door. */
   nonComptes: Set<string>;
+  /** Custody's pickup check gives no answer: the check stays in the air. */
+  verificationMuette: boolean;
   appels: Appel[];
 }
 
 let reseau: typeof import('./doubles/expo-network');
+let disk: typeof import('./doubles/expo-file-system');
 
 function brancher(m: Monde): void {
   const courseA = logistiqueCourse(m.course, ORDER_A);
@@ -81,7 +86,7 @@ function brancher(m: Monde): void {
       return json(200, { ok: true, duplicate });
     }
     const code = auth?.startsWith('Bearer ') === true ? auth.slice('Bearer '.length) : null;
-    if (code === null || m.morts.has(code) || (code !== CODE_A && code !== CODE_B)) return json(401, { error: 'unauthorized' });
+    if (code === null || m.morts.has(code) || (code !== CODE_A && code !== CODE_A2 && code !== CODE_B)) return json(401, { error: 'unauthorized' });
     if (path === '/rider/sos') {
       const id = String(body?.['command_id'] ?? '');
       const duplicate = nommees.has(id);
@@ -90,6 +95,7 @@ function brancher(m: Monde): void {
       return json(a.status, a.json);
     }
     if (path === '/rider/verification') {
+      if (m.verificationMuette) throw new TypeError('Network request failed');
       if (m.nonComptes.has(code)) return json(403, { ok: false, reason: 'rider_not_assigned' });
       const checks = body?.['checkResults'] as Record<string, unknown> | undefined;
       const refused = checks === undefined || Object.values(checks).some((v) => v !== true);
@@ -141,7 +147,7 @@ const sos = (m: Monde): Appel[] => m.appels.filter((a) => a.path.includes('sos')
 beforeEach(async () => {
   vi.resetModules();
   vi.useFakeTimers();
-  const disk = await import('./doubles/expo-file-system');
+  disk = await import('./doubles/expo-file-system');
   disk.__resetFiles();
   reseau = await import('./doubles/expo-network');
   __modeChargement(null);
@@ -151,7 +157,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const monde = (): Monde => ({ course: freshCourse(), annulee: false, morts: new Set(), sansNomRepond: true, coursePourB: false, nonComptes: new Set(), appels: [] });
+const monde = (): Monde => ({ course: freshCourse(), annulee: false, morts: new Set(), sansNomRepond: true, coursePourB: false, nonComptes: new Set(), verificationMuette: false, appels: [] });
 
 describe('one phone, two riders in a row', () => {
   it('A raises an alert with no network and leaves; B signs in: A\'s alert leaves with no name, never under B or with A\'s course, and B\'s own alert is his', async () => {
@@ -233,6 +239,128 @@ describe('one phone, two riders in a row', () => {
     expect(s.shows(REPRISE), `A's card under B: ${ecran(s)}`).toBe(false);
     await s.press('SOS');
     expect(holdControls(s).length, `the SOS is there for B: ${ecran(s)}`).toBe(1);
+    s.unmount();
+  }, 30_000);
+});
+
+/** What the phone keeps about a course: the step it reached and the last course it carried (the alerts' outbox is apart). */
+const memoire = (): string => {
+  const f = disk.__files();
+  return `${f['sera-act-memory.json'] ?? ''} ${f['sera-derniere-course.json'] ?? ''}`;
+};
+
+/** A signs in, accepts, checks the parcel and seals it: the parcel is his. */
+async function aTientLeColis(m: Monde): Promise<Screen> {
+  m.course.ramassageConfirmeAt = '2026-12-08T08:00:00.000Z';
+  m.course.codeVerification = 'K7M-9PQ';
+  m.course.codeScelle = 'SC-4K7M-9PQR';
+  brancher(m);
+  const a = await mountRider();
+  await a.type(CODE_A);
+  await a.press('Me connecter');
+  await a.press('Accepter la course');
+  await a.press('Oui', 2);
+  await a.press('Oui', 1);
+  await a.press('Oui', 0);
+  await a.press('Envoyer la vérification');
+  for (let i = 0; i < 4; i += 1) await a.settle();
+  expect(a.canPress('Confirmer le départ'), `A holds his parcel: ${ecran(a)}`).toBe(true);
+  expect(memoire(), 'the phone remembers A\'s course').toContain(ORDER_A);
+  return a;
+}
+
+describe('one phone, two riders: what the phone remembers of a course is its own rider\'s', () => {
+  it('A holds his parcel and the phone passes to B: a sign-in that never reached Séra forgets nothing; once B is signed in, the phone keeps nothing of A\'s course and B sees none of it', async () => {
+    const m = monde();
+    const a = await aTientLeColis(m);
+    a.unmount();
+
+    // B picks the phone up where there is no network.
+    await act(async () => reseau.__couper());
+    const b = await mountRider();
+    await b.type(CODE_B);
+    await b.press('Me connecter');
+    for (let i = 0; i < 4; i += 1) await b.settle();
+    expect(b.shows('En ligne'), `B is not signed in yet: ${ecran(b)}`).toBe(false);
+    expect(memoire(), 'a sign-in that never reached Séra forgets nothing').toContain(ORDER_A);
+
+    await act(async () => reseau.__retablir());
+    await b.settle();
+    await b.press('Réessayer');
+    for (let i = 0; i < 6; i += 1) await b.settle();
+    expect(b.texts().length, 'the tree survived his sign-in').toBeGreaterThan(0);
+    expect(b.shows('En ligne'), `B is in service: ${ecran(b)}`).toBe(true);
+    for (const mot of ['Confirmer le départ', 'Garde confirmée', 'Vérifier le colis', 'La pharmacie du marché', REPRISE, 'Séra a fermé cette course.']) {
+      expect(b.shows(mot), `« ${mot} » under B: ${ecran(b)}`).toBe(false);
+    }
+    expect(memoire(), 'the phone still keeps A\'s course under B').not.toContain(ORDER_A);
+    b.unmount();
+  }, 30_000);
+
+  it('A\'s code is taken back and A signs in again with his new code: he picks his course up where he left it, and the phone kept it for him', async () => {
+    const m = monde();
+    const s = await aTientLeColis(m);
+    const scellements = m.appels.filter((x) => x.path === '/rider/custody/begin').length;
+
+    m.morts.add(CODE_A);
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Me reconnecter'), `back to the sign-in: ${ecran(s)}`).toBe(true);
+    await s.type(CODE_A2);
+    await s.press('Me reconnecter');
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(s.canPress('Confirmer le départ'), `his course, where he left it: ${ecran(s)}`).toBe(true);
+    expect(m.appels.filter((x) => x.path === '/rider/verification'), 'no second check').toHaveLength(1);
+    expect(m.appels.filter((x) => x.path === '/rider/custody/begin').length, 'no second seal').toBe(scellements);
+    expect(memoire(), 'the phone kept his course').toContain(ORDER_A);
+    s.unmount();
+  }, 30_000);
+});
+
+/** The steps custody answered, alone (the course's own record is apart). */
+const etapes = (): string => disk.__files()['sera-act-memory.json'] ?? '';
+
+describe('one phone, two riders: a course taken back, its page closed', () => {
+  it('A sends his check at the stall and no answer comes; his course is taken back and he closes its page; his code is taken back and B signs in: the phone keeps nothing of A\'s course', async () => {
+    const m = monde();
+    m.course.ramassageConfirmeAt = '2026-12-08T08:00:00.000Z';
+    m.course.codeVerification = 'K7M-9PQ';
+    m.course.codeScelle = 'SC-4K7M-9PQR';
+    m.verificationMuette = true;
+    brancher(m);
+    const s = await mountRider();
+    await s.type(CODE_A);
+    await s.press('Me connecter');
+    await s.press('Accepter la course');
+    await s.press('Oui', 2);
+    await s.press('Oui', 1);
+    await s.press('Oui', 0);
+    await s.press('Envoyer la vérification');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(etapes(), 'the phone keeps the check that may have reached Séra').toContain(ORDER_A);
+
+    // Shop+ cancels: Séra takes the course back, and A closes its page by
+    // reading his session again — its one way on.
+    m.annulee = true;
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows(REPRISE), ecran(s)).toBe(true);
+    await s.press('Actualiser');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.texts().length, 'the tree survived the close').toBeGreaterThan(0);
+    expect(s.shows(REPRISE), ecran(s)).toBe(false);
+
+    // The founder takes A's code back, and B signs in on the same phone.
+    m.morts.add(CODE_A);
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Me reconnecter'), `back to the sign-in: ${ecran(s)}`).toBe(true);
+    await s.type(CODE_B);
+    await s.press('Me reconnecter');
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(s.shows('En ligne'), `B is in service: ${ecran(s)}`).toBe(true);
+    expect(s.shows(REPRISE), `A's card under B: ${ecran(s)}`).toBe(false);
+    expect(memoire(), 'the phone still keeps A\'s course under B').not.toContain(ORDER_A);
     s.unmount();
   }, 30_000);
 });

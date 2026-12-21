@@ -101,6 +101,11 @@ export interface CodesUi {
   /** The failure was logistics refusing because the rider still carries:
    *  retrying cannot pass until his course or parcel is done. */
   readonly porte?: true;
+  /** The rider whose live code « Donner un code » is asking about. A new code
+   *  replaces his at once — the old one stops opening Séra for him — so
+   *  nothing is minted until « Oui, remplacer ». The question stays, locked,
+   *  while that mint runs, and its answer closes it. */
+  readonly remplace?: string;
 }
 
 export const CODES_IDLE: CodesUi = { busy: null, nouveau: null, echec: null };
@@ -115,7 +120,28 @@ export function refuseAct(ui: CodesUi): string | null {
 
 export function actStart(ui: CodesUi, act: 'mint' | `revoke:${string}`): CodesUi | null {
   if (refuseAct(ui) !== null) return null;
-  return { busy: act, nouveau: null, echec: null };
+  // From an open question the only act that can start is its own « Oui,
+  // remplacer »; the question stays on screen, locked, until the answer.
+  return { busy: act, nouveau: null, echec: null, ...(ui.remplace !== undefined ? { remplace: ui.remplace } : {}) };
+}
+
+/**
+ * « Donner un code » on a row. A rider with no live code has nothing to lose:
+ * null, and the mint starts at once. A live code asks first, in his row. No
+ * question opens while an act runs or a new code is still on screen.
+ */
+export function demanderRemplace(ui: CodesUi, rider: RiderRow): CodesUi | null {
+  if (!rider.hasCode) return null;
+  if (refuseAct(ui) !== null) return ui;
+  return { ...ui, remplace: rider.riderId };
+}
+
+/** « Annuler »: nothing minted, the row as it was. Once the mint is on the
+ *  wire there is nothing left to call back. */
+export function annulerRemplace(ui: CodesUi): CodesUi {
+  if (ui.busy !== null) return ui;
+  const { remplace: _gone, ...row } = ui;
+  return row;
 }
 
 export type ActResult =
@@ -126,6 +152,8 @@ export function actSettled(ui: CodesUi, act: 'mint' | `revoke:${string}`, result
   // A late answer for an act that is no longer the one in flight changes
   // nothing — it must not resurrect a card the founder already dismissed.
   if (ui.busy !== act) return ui;
+  // Both answers build a fresh state: the « Oui, remplacer » question closes
+  // with the answer it was waiting for, and the row can ask again.
   if (!result.ok) return { busy: null, nouveau: null, echec: act, ...(result.reason === 'rider_carrying' ? { porte: true as const } : {}) };
   const code = result.code;
   return {

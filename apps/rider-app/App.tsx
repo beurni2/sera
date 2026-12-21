@@ -291,8 +291,8 @@ import {
   type ActPhase,
 } from './src/net/act-model';
 import {
-  forgetDerniereCourse, forgetVerificationEnVol, loadActMemory, loadDerniereCourse, loadVerificationEnVol, rememberAct,
-  rememberDerniereCourse, rememberVerificationEnVol, type ActStage, type VerificationEnVol,
+  forgetActs, forgetCourseOfOtherRider, forgetDerniereCourse, forgetVerificationEnVol, loadActMemory, loadDerniereCourse, loadVerificationEnVol,
+  rememberAct, rememberDerniereCourse, rememberVerificationEnVol, type ActStage, type VerificationEnVol,
 } from './src/net/act-memory';
 import { FasoActCode, FasoCheckAnswer, FasoChoix } from './src/ui/faso-act-code';
 import { FpIn, FpPulseDot, QuoteRule as FasoQuoteRule, CornerTicks as FasoCornerTicks } from './src/ui/signature';
@@ -588,7 +588,15 @@ export default function App() {
    * the document store, or a log. Signing out drops it.
    */
   const [signInState, setSignInState] = useState<SignInState>(IDLE);
-  const sessionPort = useMemo(() => resolveRiderSession(net), [net]);
+  /**
+   * Séra's two addresses as the build carries them, trimmed ONCE: the sign-in,
+   * the acts, his photo, the alert, her voice and the supplier's photos all
+   * ask the same address. A space typed at the end of one cannot be seen, and
+   * the alert must never be the one door that misses it.
+   */
+  const baseLogistique = (process.env.EXPO_PUBLIC_SERA_LOGISTICS_BASE ?? '').trim();
+  const baseMedia = (process.env.EXPO_PUBLIC_SERA_MEDIA_BASE ?? '').trim();
+  const sessionPort = useMemo(() => resolveRiderSession(net, baseLogistique), [net, baseLogistique]);
   const WIRED = isWired();
   /**
    * ═══ SE-LIVE-4c-vi · THE RIDER'S TWO ACTS, ON THE REAL LEDGER ═══
@@ -833,20 +841,15 @@ export default function App() {
    * when there is no photo there is NO REF, so custody refuses the seal by
    * name instead of recording a fiction.
    */
-  const evidence = useMemo(() => resolveEvidenceCapture(expoPhotoSource, net), [net]);
+  const evidence = useMemo(() => resolveEvidenceCapture(expoPhotoSource, net, baseLogistique), [net, baseLogistique]);
   const [verifyBundleId, setVerifyBundleId] = useState<string | null>(null);
   const [captureIssue, setCaptureIssue] = useState<CaptureOutcome | null>(null);
   const captureIssueKey = (issue: CaptureOutcome | null): string | undefined => {
     if (issue === null || issue.ok) return undefined;
     if (issue.reason === 'offline') return 'photo.offline';
     if (issue.reason === 'rejected') return 'photo.refused';
-    // « Réessayez » would be false advice: this build has no bucket at all.
+    // « Réessayez » would be false advice: this build has nowhere to send a photo.
     if (issue.reason === 'unconfigured') return 'photo.unconfigured';
-    // Nor here — the bucket is there and refused this build's key (401). The
-    // rider cannot fix a key from a stall; only Séra can. Founder report
-    // 2026-08-10: the seal photo never left the phone and the screen kept
-    // saying « Réessayez ».
-    if (issue.reason === 'refused_key') return 'photo.cle_refusee';
     if (issue.reason === 'camera_refusee') return 'photo.camera_refusee';
     return 'photo.lost';
   };
@@ -856,6 +859,9 @@ export default function App() {
   const [capturing, setCapturing] = useState(false);
   const takePhoto = useCallback(
     (keep: (art: { ref: string; sha256: string | null; mimeType: string }) => void) => {
+      // His code as it stands at this tap: a code Séra replaced since an
+      // earlier photo is never the one sent.
+      const code = signInState.kind === 'signed_in' ? signInState.code : null;
       setCaptureIssue(null);
       setCapturing(true);
       /**
@@ -873,12 +879,15 @@ export default function App() {
         setCapturing(false);
         setCaptureIssue({ ok: false, reason: 'unreachable' });
       }, CAPTURE_DEADLINE_MS);
-      void evidence.captureAndUpload().then((outcome) => {
+      void evidence.captureAndUpload(code).then((outcome) => {
         if (settled) return;
         settled = true;
         clearTimeout(giveUp);
         setCapturing(false);
         if (outcome.ok) keep({ ref: outcome.ref, sha256: outcome.sha256, mimeType: outcome.mimeType });
+        // His code refused is every act's 401 (pack R67): back to the code
+        // field, and nothing is said about the photo.
+        else if (outcome.reason === 'unauthorized' && code !== null) codeMort(code);
         // Cancelled is the rider's own decision — say nothing about it.
         else if (outcome.reason !== 'cancelled') setCaptureIssue(outcome);
       }, () => {
@@ -889,7 +898,7 @@ export default function App() {
         setCaptureIssue({ ok: false, reason: 'unreachable' });
       });
     },
-    [evidence],
+    [evidence, signInState, codeMort],
   );
 
   const attempts = useRef(new Map<string, { id: ReturnType<typeof mintActId>; cle: string; dwellSec: number }>());
@@ -948,7 +957,15 @@ export default function App() {
 
   const riderCode = signInState.kind === 'signed_in' ? signInState.code : null;
   const liveSession = signInState.kind === 'signed_in' ? signInState.session : null;
-  const liveAssignment = signInState.kind === 'signed_in' ? signInState.session.assignment : null;
+  /**
+   * « Je ne peux pas » that Séra took — its 200, or a read that no longer
+   * offers him the course after an answer with none: the offer leaves the
+   * screen at once and for good. A read that left before his answer still
+   * carries it, and must not draw it again.
+   */
+  const [courseLaissee, setCourseLaissee] = useState<string | null>(null);
+  const liveAssignment =
+    signInState.kind === 'signed_in' && signInState.session.assignment?.assignmentId !== courseLaissee ? signInState.session.assignment : null;
   /**
    * COLIS-FOURNISSEUR-1 — the package this course carries, or null. The
    * whole-bag gestures (verification, seal, road, door evidence, « Un
@@ -1110,17 +1127,16 @@ export default function App() {
    * note. The ref here says « there is a note »; it never builds the URL.
    */
   const repereUrl = useMemo(() => {
-    const base = process.env.EXPO_PUBLIC_SERA_LOGISTICS_BASE;
-    if (repereRef === null || base === undefined || base === '' || riderCode === null) return null;
-    return `${base.replace(/\/+$/, '')}/rider/repere-audio`;
-  }, [repereRef, riderCode]);
+    if (repereRef === null || baseLogistique === '' || riderCode === null) return null;
+    return `${baseLogistique.replace(/\/+$/, '')}/rider/repere-audio`;
+  }, [repereRef, riderCode, baseLogistique]);
   const repereCle = liveAssignment === null ? null : `${liveAssignment.assignmentId}|${repereRef ?? ''}`;
   const preuveUrls = useMemo(
     () =>
       (preuveKey === '' ? [] : preuveKey.split('|'))
-        .map((r) => mediaUrl(process.env.EXPO_PUBLIC_SERA_MEDIA_BASE ?? null, r))
+        .map((r) => mediaUrl(baseMedia, r))
         .filter((u): u is string => u !== null),
-    [preuveKey],
+    [preuveKey, baseMedia],
   );
   /**
    * The note stops when the card that offered it goes away — on ACCEPT, on a
@@ -1378,8 +1394,9 @@ export default function App() {
   const derniereCourse = useRef<{ code: string; orderId: string; tenue: boolean; finie: boolean } | null>(null);
   const [courseQuittee, setCourseQuittee] = useState<'fermee' | 'reprise' | null>(null);
   /** R15 — the course offered on screen and its answer-by time (Séra's, never
-   *  a phone timer), and the book's own reason when it refused his accord: a
-   *  course that leaves before he held it is told by its own fact. */
+   *  a phone timer), and the book's own reason when it refused his answer —
+   *  his accord or his « Je ne peux pas »: a course that leaves before he held
+   *  it is told by its own fact. */
   const offreVue = useRef<{ id: string; avant: string | null } | null>(null);
   const refusAccord = useRef<{ id: string; refus: 'unknown_assignment' | 'not_active' | 'autre' } | null>(null);
   const [raisonIndispo, setRaisonIndispo] = useState<'delai' | 'refus' | 'reprise'>('reprise');
@@ -1412,7 +1429,11 @@ export default function App() {
     if (riderIdSession === null) return;
     if (riderDuTelephone.current !== null && riderDuTelephone.current !== riderIdSession) setCourseQuittee(null);
     riderDuTelephone.current = riderIdSession;
-  }, [riderIdSession]);
+    // And what the phone kept of another rider's course goes, even after a
+    // kill — queued in the record's lane before this rider's own course is
+    // written to it, by the effects below.
+    void forgetCourseOfOtherRider(derniereCourseStore, actMemoryStore, riderIdSession).catch(() => setPersistFailed(true));
+  }, [riderIdSession, derniereCourseStore, actMemoryStore]);
   // After a kill the memory above is empty: the phone's own record of the
   // course it last carried says the card — for this rider only, by his id.
   useEffect(() => {
@@ -1453,6 +1474,21 @@ export default function App() {
     derniereCourse.current = null;
     if (avant !== null && avant.code === riderCode && !avant.finie) quitter(avant.tenue ? 'fermee' : 'reprise');
   }, [riderCode, connecte, dwellOrderId, courseTenue, courseFinie, riderIdSession, derniereCourseStore, garderEtape, quitter]);
+  /**
+   * The course ends on this phone by his own answer: no card says Séra took it
+   * back, and the phone's record of it is finished, so a relaunch never brings
+   * the card back. The record is marked before the read that takes the course
+   * away is drawn.
+   */
+  const laisserCourse = useCallback((assignmentId: string, orderId: string) => {
+    const avant = derniereCourse.current;
+    if (avant !== null && avant.orderId === orderId && riderIdSession !== null) {
+      derniereCourse.current = { ...avant, finie: true };
+      const riderId = riderIdSession;
+      garderEtape('course', () => rememberDerniereCourse(derniereCourseStore, { orderId, riderId, tenue: avant.tenue, finie: true }));
+    }
+    setCourseLaissee(assignmentId);
+  }, [riderIdSession, derniereCourseStore, garderEtape]);
   const colisGardes = liveSession?.manifest.custodyCount ?? 0;
   useEffect(() => {
     if (liveAssignment === null) return;
@@ -3036,7 +3072,7 @@ export default function App() {
    * because a button was tapped (Law 7: queued = pending, never done — an
    * offline act answers `offline` and changes NOTHING).
    */
-  const shiftActs = useMemo(() => resolveShiftActs(net), [net]);
+  const shiftActs = useMemo(() => resolveShiftActs(net, baseLogistique), [net, baseLogistique]);
   const [serviceBusy, setServiceBusy] = useState(false);
   const [serviceAvis, setServiceAvis] = useState<string | null>(null);
   // R14 — an accord on its way: said on screen, and no second tap goes.
@@ -3047,6 +3083,11 @@ export default function App() {
   /** The accord with no readable answer, and the read number it was sent
    *  after: only a read that left later can settle it. */
   const accordIncertain = useRef<{ id: string; depuis: number } | null>(null);
+  // « Je ne peux pas » on its way: said on screen, and no second answer goes.
+  const [refusEnvoi, setRefusEnvoi] = useState(false);
+  /** « Je ne peux pas » with no readable answer, the course it named, and the
+   *  read number it was sent after: only a read that left later settles it. */
+  const refusIncertain = useRef<{ id: string; orderId: string; depuis: number } | null>(null);
   /**
    * Séra R4 (pack R10–R11, R60–R62) — what the service acts left to say,
    * each the server's word or its silence, never a hope:
@@ -3098,6 +3139,8 @@ export default function App() {
   const propositionId = liveAssignment !== null && liveAssignment.status !== 'acknowledged' ? liveAssignment.assignmentId : null;
   useEffect(() => {
     if (propositionId === null) return;
+    // What Séra said of his answer to the last offer is not about this one.
+    setServiceAvis((avant) => (avant === 'course.refus_recu' ? null : avant));
     setFinDemandee(false);
     // Its answer window runs: the offer is shown, not left behind a tab or
     // the account sheet.
@@ -3114,8 +3157,14 @@ export default function App() {
   const fermerCourseQuittee = useCallback(() => {
     setCourseQuittee(null);
     // The phone keeps one course: with a new course live, that record is the new course's, and it stays.
-    if (dwellOrderId === null) void forgetDerniereCourse(derniereCourseStore).catch(() => setPersistFailed(true));
-  }, [dwellOrderId, derniereCourseStore]);
+    // With none, the steps custody answered for the course that left go with its record: the next rider
+    // signing in on this phone finds no record naming this one, so nothing else would forget them.
+    if (dwellOrderId === null) {
+      void forgetDerniereCourse(derniereCourseStore)
+        .then(() => forgetActs(actMemoryStore))
+        .catch(() => setPersistFailed(true));
+    }
+  }, [dwellOrderId, derniereCourseStore, actMemoryStore]);
   // Said with no course on screen, and above a new course that took its place, until he closes it.
   const carteQuittee =
     courseQuittee === null ? null : (
@@ -3142,7 +3191,14 @@ export default function App() {
         // one stands (a slow road must not put back what Séra took away).
         if (numero < lectureMontree.current) return 'lu';
         lectureMontree.current = numero;
-        setSignInState((prev) => (prev.kind === 'signed_in' && prev.code === riderCode ? next : prev));
+        // A read that brings nothing new keeps the session on screen as it is:
+        // read every twenty seconds all day, it draws nothing again.
+        setSignInState((prev) =>
+          prev.kind !== 'signed_in' || prev.code !== riderCode || JSON.stringify(prev.session) === JSON.stringify(next.session) ? prev : next,
+        );
+        // What the alerts' outbox owes goes again on every read, even one that
+        // changes nothing; with nothing owed, no file is read for it.
+        if (sosDu.current) setRelanceSos((n) => n + 1);
         // The server's word is in: an act with no answer is now told by the
         // session itself — if this read left after the act did.
         if (numero > incertainDepuis.current) setServiceIncertain(null);
@@ -3150,6 +3206,19 @@ export default function App() {
         if (doute !== null && numero > doute.depuis) {
           accordIncertain.current = null;
           setAccordRelu(doute.id);
+        }
+        // His « Je ne peux pas » with no answer, read back: still offered to
+        // him, Séra has no answer and he may answer again; gone, it ends as his
+        // decline — decided here, before this read is drawn without it.
+        const refus = refusIncertain.current;
+        if (refus !== null && numero > refus.depuis) {
+          refusIncertain.current = null;
+          if (next.session.assignment?.assignmentId === refus.id) {
+            setServiceAvis((avant) => (avant === 'course.refus_incertain' ? 'course.refus_pas_recu' : avant));
+          } else {
+            laisserCourse(refus.id, refus.orderId);
+            setServiceAvis((avant) => (avant === 'course.refus_incertain' ? null : avant));
+          }
         }
         return 'lu';
       }
@@ -3160,7 +3229,7 @@ export default function App() {
       }
       return next.kind === 'refused' && next.why === 'offline' ? 'hors_reseau' : 'echec';
     }, () => 'echec' as const);
-  }, [sessionPort, riderCode, codeMort]);
+  }, [sessionPort, riderCode, codeMort, laisserCourse]);
   /** « Actualiser » (pack R06, R11, R12, R61): the session read again, on his
    *  tap, with the wait said and the failure named — never an act resent. */
   const relireAvec = useCallback((siLu: (() => void) | null) => {
@@ -3350,6 +3419,57 @@ export default function App() {
     },
     [shiftActs, riderCode, serviceBusy, refreshSession, codeMort],
   );
+  /**
+   * « JE NE PEUX PAS » (founder 2026-12-21: « Add a quiet « Je ne peux pas »
+   * under « Accepter ». The course goes back in the queue at once. »). His
+   * answer goes once, on his code, and only Séra's 200 says it was received.
+   * It is never queued: with no network nothing left the phone, he is told so,
+   * and the offer and its answer-by time stay with both answers. With no
+   * readable answer Séra may have it: the next read of his session settles it.
+   */
+  const refuserCourse = useCallback(
+    (assignmentId: string, orderId: string) => {
+      if (riderCode === null || serviceBusy) return;
+      setServiceBusy(true);
+      setRefusEnvoi(true);
+      setServiceAvis(null);
+      void shiftActs.refuserCourse(riderCode, assignmentId).then((r) => {
+        const fini = (): void => {
+          setServiceBusy(false);
+          setRefusEnvoi(false);
+        };
+        if (r.ok) {
+          fini();
+          laisserCourse(assignmentId, orderId);
+          setServiceAvis('course.refus_recu');
+          void refreshSession();
+          return;
+        }
+        if (r.reason === 'refused') {
+          // The book said no: the course was no longer his to answer — told as
+          // a refused accord is, and the read that follows takes it away.
+          refusAccord.current = { id: assignmentId, refus: r.refus };
+          setServiceAvis(r.refus === 'not_active' ? 'course.repartie' : 'course.plus_pour_vous');
+          void refreshSession().finally(fini);
+          return;
+        }
+        fini();
+        // A 401 is the code's death, never « no answer » (pack R67).
+        if (r.reason === 'unauthorized') {
+          codeMort(riderCode);
+          return;
+        }
+        if (r.reason === 'offline') {
+          setServiceAvis('course.refus_hors_reseau');
+          return;
+        }
+        refusIncertain.current = { id: assignmentId, orderId, depuis: lectureSeq.current };
+        setServiceAvis('course.refus_incertain');
+        void refreshSession();
+      });
+    },
+    [shiftActs, riderCode, serviceBusy, refreshSession, codeMort, laisserCourse],
+  );
   // The course Séra took the accord for is open, or gone: the line has said its part.
   useEffect(() => {
     if (liveAssignment !== null && liveAssignment.status !== 'acknowledged') return;
@@ -3363,6 +3483,10 @@ export default function App() {
     const encoreOfferte = liveAssignment !== null && liveAssignment.assignmentId === accordRelu && liveAssignment.status !== 'acknowledged';
     setServiceAvis((avant) => (avant !== 'course.accord_incertain' ? avant : encoreOfferte ? 'course.accord_pas_recu' : null));
   }, [accordRelu, liveAssignment]);
+  /** An answer to the offer is in the air, or Séra's word on it is not read
+   *  back yet: neither answer may go. */
+  const reponseEnVol =
+    serviceBusy || serviceAvis === 'course.accord_incertain' || serviceAvis === 'course.accord_recu' || serviceAvis === 'course.refus_incertain';
   const screen = stack[stack.length - 1] ?? START;
   const active = world.courses.find((c) => c.id === activeId) ?? null;
   const allChecked = POLICY_CHECK_IDS.every((id) => checks[id] === true);
@@ -3426,8 +3550,8 @@ export default function App() {
   const [sosRaison, setSosRaison] = useState<SosRefus | null>(null);
   const sosRefusFinal = sosRaison === 'refusee' || sosRaison === 'plein';
   const reconnectSender = useMemo(() => {
-    const base = process.env.EXPO_PUBLIC_SERA_LOGISTICS_BASE;
-    if (!WIRED || base === undefined) {
+    const base = baseLogistique;
+    if (!WIRED || base === '') {
       return async (): Promise<FlushOutcome> => (WIRED ? 'collision-refused' : 'applied');
     }
     return resolveSosSender({
@@ -3441,7 +3565,7 @@ export default function App() {
         setSosRaison(why);
       },
     });
-  }, [WIRED, signInState, phoneIdStore, codeMort]);
+  }, [WIRED, baseLogistique, signInState, phoneIdStore, codeMort]);
   const refreshBacklog = useCallback(() => {
     // a durable-read failure is itself a durability-health signal → surface it,
     // never an unhandled rejection.
@@ -3525,12 +3649,15 @@ export default function App() {
     }, () => setPersistFailed(true));
   }, [outboxStore]);
   /**
-   * Signed in, every read of his session sends what is owed again (the sender
-   * follows the session). Signed out nothing reads, so an alert Séra did not
+   * Signed in, every read of his session sends what is owed again: the read
+   * itself beats (`refreshSession`), while the outbox holds an alert or the
+   * disk refused one. Signed out nothing reads, so an alert Séra did not
    * take waits on a beat of its own while the phone is online: the same alert,
    * under its command_id, so Séra counts it once.
    */
   const [relanceSos, setRelanceSos] = useState(0);
+  const sosDu = useRef(false);
+  sosDu.current = backlog > 0 || persistFailed;
   const connecteSos = signInState.kind === 'signed_in';
   useEffect(() => {
     if (!WIRED || connectivity !== 'online' || connecteSos || sosRefusFinal || (backlog === 0 && !persistFailed)) return;
@@ -4878,11 +5005,21 @@ export default function App() {
                     />
                   ) : null}
                   {accordEnvoi ? <FasoNotice tone="info" live lines={[t('course.accord_attente')]} /> : null}
+                  {refusEnvoi ? <FasoNotice tone="info" live lines={[t('course.refus_attente')]} /> : null}
                   <FasoPrimaryButton
                     label={t(serviceBusy ? 'acts.sending' : 'course.accepter')}
-                    disabled={serviceBusy || serviceAvis === 'course.accord_incertain' || serviceAvis === 'course.accord_recu'}
+                    disabled={reponseEnVol}
                     onPress={() => accepterCourse(liveAssignment.assignmentId)}
                   />
+                  {/* The second answer whispers under the one primary action,
+                      and is not there while an answer to this offer is
+                      unsettled (the « Rester » rule): never two in the air. */}
+                  {reponseEnVol ? null : (
+                    <FasoSecondaryButton
+                      label={t('course.refuser')}
+                      onPress={() => refuserCourse(liveAssignment.assignmentId, liveAssignment.orderId)}
+                    />
+                  )}
                 </>
               ) : allerAuRamassage ? (
                 /* R16 « Aller au ramassage » (R17 when her repère has not
