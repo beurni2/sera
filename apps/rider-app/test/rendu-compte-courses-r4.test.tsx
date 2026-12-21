@@ -382,8 +382,8 @@ describe('R65 « Mon compte » and R66 « Confidentialité » — his own sessio
     await s.press('Moi');
     await s.press('Confidentialité');
     expect(s.texts(), ecran(s)).toContain('Confidentialité');
-    expect(s.texts()).toContain('Version de la notice : 1');
-    expect(s.texts()).toContain('Séra suit votre position en service seulement, jamais en dehors. Vos livraisons sont enregistrées pour vous protéger.');
+    expect(s.texts()).toContain('Version de la notice : 2');
+    expect(s.texts()).toContain('Séra ne voit pas où vous êtes : l\'appli ne lit pas votre position. Si vous avez un souci, dites à Séra où vous êtes. Vos livraisons sont enregistrées pour vous protéger.');
     expect(s.shows("D'accord ?"), 'the question was his, and he answered it').toBe(false);
     expect(s.canPress('Accepter les conditions')).toBe(false);
     expect(s.canPress('SOS')).toBe(true);
@@ -446,12 +446,12 @@ describe('pack 02 — Android Back closes the account sheet a page at a time, an
     await s.press('Mes courses');
     await s.press('Moi');
     await s.press('Confidentialité');
-    expect(s.texts(), ecran(s)).toContain('Version de la notice : 1');
+    expect(s.texts(), ecran(s)).toContain('Version de la notice : 2');
 
     let back = await s.back();
     expect(back.reached, 'nobody listens for Back').toBeGreaterThan(0);
     expect(back.handled).toBe(true);
-    expect(s.texts(), 'the privacy page stayed on top').not.toContain('Version de la notice : 1');
+    expect(s.texts(), 'the privacy page stayed on top').not.toContain('Version de la notice : 2');
     expect(s.canPress('Actualiser mon accès'), 'Back went past his account').toBe(true);
 
     back = await s.back();
@@ -580,7 +580,7 @@ describe('Before access is complete — no destination, no account', () => {
     await s.press('Actualiser');
     for (let i = 0; i < 2; i += 1) await s.settle();
     expect(s.texts(), ecran(s)).toContain('Vos données pendant le service');
-    expect(s.texts()).toContain('Séra suit votre position en service seulement, jamais en dehors. Vos livraisons sont enregistrées pour vous protéger.');
+    expect(s.texts()).toContain('Séra ne voit pas où vous êtes : l\'appli ne lit pas votre position. Si vous avez un souci, dites à Séra où vous êtes. Vos livraisons sont enregistrées pour vous protéger.');
     expect(s.texts()).toContain("D'accord ?");
     expect(s.canPress('Accepter les conditions')).toBe(true);
     expect(s.canPress('Moi')).toBe(false);

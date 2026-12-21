@@ -222,6 +222,12 @@
     "screenClass": "general"
   },
   {
+    "key": "drop.effacer",
+    "fr": "Effacer",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
     "key": "delivered.status",
     "fr": "Colis remis.",
     "register": "neutral",
@@ -571,7 +577,7 @@
   },
   {
     "key": "service.location_note",
-    "fr": "Votre position est suivie en ligne seulement. Jamais en dehors.",
+    "fr": "Séra ne voit pas où vous êtes, en ligne ou non.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -601,7 +607,7 @@
   },
   {
     "key": "service.on_note",
-    "fr": "Position suivie, en ligne seulement. Les courses peuvent arriver.",
+    "fr": "Vous êtes en ligne. Les courses peuvent arriver.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -619,7 +625,7 @@
   },
   {
     "key": "service.refus_privacy",
-    "fr": "Acceptez d'abord la note sur votre position.",
+    "fr": "Acceptez d'abord la note sur vos données.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -841,7 +847,7 @@
   },
   {
     "key": "service.fin_consequence",
-    "fr": "Vous ne recevrez plus de course. Votre position ne sera plus suivie.",
+    "fr": "Vous ne recevrez plus de course.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -865,7 +871,7 @@
   },
   {
     "key": "service.fin_ok",
-    "fr": "Vous êtes hors ligne. Votre position n'est plus suivie.",
+    "fr": "Service terminé. Vous êtes hors ligne.",
     "register": "neutral",
     "screenClass": "status"
   },
@@ -1783,7 +1789,7 @@
   },
   {
     "key": "privacy.body",
-    "fr": "Séra suit votre position en service seulement, jamais en dehors. Vos livraisons sont enregistrées pour vous protéger.",
+    "fr": "Séra ne voit pas où vous êtes : l'appli ne lit pas votre position. Si vous avez un souci, dites à Séra où vous êtes. Vos livraisons sont enregistrées pour vous protéger.",
     "register": "neutral",
     "screenClass": "instruction"
   },
@@ -2858,6 +2864,42 @@
   {
     "key": "course.plus_pour_vous",
     "fr": "Cette course n'est plus pour vous.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.refuser",
+    "fr": "Je ne peux pas",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "course.refus_attente",
+    "fr": "Séra reçoit votre réponse.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.refus_recu",
+    "fr": "Séra a reçu votre réponse. La course repart dans la file.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.refus_hors_reseau",
+    "fr": "Pas de réseau. Votre réponse n'est pas envoyée. Réessayez quand le réseau revient.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.refus_incertain",
+    "fr": "Votre réponse n'est pas confirmée. Séra relit la course.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "course.refus_pas_recu",
+    "fr": "Séra n'a pas encore votre réponse. Vous pouvez répondre encore.",
     "register": "neutral",
     "screenClass": "status"
   },

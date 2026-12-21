@@ -8,7 +8,9 @@
  * notice version → shift start refuses closed.
  */
 
-export const PRIVACY_NOTICE_VERSION = 'privacy-notice.v1';
+// v2 (2026-12-21): the note no longer says Séra follows the rider's position —
+// nothing on the phone reads one — so every rider accepts the true words once.
+export const PRIVACY_NOTICE_VERSION = 'privacy-notice.v2';
 
 export interface PrivacyAck {
   noticeVersion: string;

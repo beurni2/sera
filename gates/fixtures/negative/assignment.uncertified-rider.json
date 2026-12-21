@@ -4,7 +4,7 @@
     "displayName": "Issa",
     "phoneAlias": "alias-77",
     "certified": false,
-    "privacyAckVersion": "privacy-notice.v1"
+    "privacyAckVersion": "privacy-notice.v2"
   },
   "shift": {
     "state": "on_shift_server_confirmed",

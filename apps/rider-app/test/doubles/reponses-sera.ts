@@ -22,7 +22,7 @@ type Json = Record<string, unknown>;
 export type Answer = { status: number; json: Json };
 
 /** The notice version logistics answers on every read (`PRIVACY_NOTICE_VERSION`). */
-export const NOTICE = 'privacy-notice.v1';
+export const NOTICE = 'privacy-notice.v2';
 const DEBUT_SERVICE = '2026-08-10T07:00:00.000Z';
 
 /** The relay number the real door carries on an accepted course: masked, never dialled from here. */
