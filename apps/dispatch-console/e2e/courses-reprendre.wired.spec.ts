@@ -30,6 +30,12 @@ import { expect, test } from '@playwright/test';
  * AND pressable AND wired — and does NOTHING leave the desk before he answers
  * · does a refused act leave a way out · can he reach the next step.
  *
+ * While « Non, reprendre la course » is on the wire the desk holds still: the
+ * window coming back does not read the board under it, its « Relire » waits,
+ * and the take-back's own read follows it. The window's return is the
+ * browser's own two events, dispatched on the page; the clock is the page's,
+ * moved by the test.
+ *
  * The Worker half is proven where it lives:
  * `services/logistics-service/test/reprendre.e2e.test.ts` drives this
  * console's own port against the REAL Workers.
@@ -133,10 +139,23 @@ function monde() {
     courses.splice(courses.indexOf(c), 1);
     return { status: 200, json: { ok: true, duplicate: false, leaseReleased: true, assignment } };
   };
-  return { courses, board, retirer, reprendre, retraits, reprises };
+  return {
+    courses, board, retirer, reprendre, retraits, reprises,
+    /** Board reads that reached the wire. */
+    lectures: 0,
+    /** Take-backs that reached the wire; while `tenir`, each waits there for `relacher()` before the door acts. */
+    reprisesRecues: 0,
+    tenir: false,
+    relacher: () => {},
+  };
 }
 
-async function brancher(page: import('@playwright/test').Page, m: ReturnType<typeof monde>): Promise<void> {
+async function brancher(
+  page: import('@playwright/test').Page,
+  m: ReturnType<typeof monde>,
+  /** Runs once the page is up, before the key opens the desks. */
+  avantCle?: () => Promise<void>,
+): Promise<void> {
   await page.route(`**${BASE}/**`, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname.slice(BASE.length);
@@ -148,18 +167,24 @@ async function brancher(page: import('@playwright/test').Page, m: ReturnType<typ
       return route.fulfill({ json: { ok: true, riders: [{ riderId: 'rider-boss', displayName: 'Boss', certified: true }, { riderId: 'rider-awa', displayName: 'Awa', certified: true }] } });
     }
     if (path === '/ops/rider-codes') return route.fulfill({ json: { ok: true, codes: [] } });
-    if (path === '/ops/board') return route.fulfill({ json: { ok: true, board: m.board() } });
+    if (path === '/ops/board') {
+      m.lectures += 1;
+      return route.fulfill({ json: { ok: true, board: m.board() } });
+    }
     if (path === '/ops/order/retirer' && request.method() === 'POST') {
       const answer = m.retirer(request.postDataJSON() as Json);
       return route.fulfill({ status: answer.status, json: answer.json });
     }
     if (path === '/ops/assignment/take-back' && request.method() === 'POST') {
+      m.reprisesRecues += 1;
+      if (m.tenir) await new Promise<void>((resolve) => { m.relacher = resolve; });
       const answer = m.reprendre(request.postDataJSON() as Json);
       return route.fulfill({ status: answer.status, json: answer.json });
     }
     return route.fulfill({ status: 404, json: { ok: false, reason: 'not_found' } });
   });
   await page.goto('/');
+  await avantCle?.();
   await page.locator('.codes-key').fill(KEY);
   await page.locator('button.codes-key-open').click();
 }
@@ -343,4 +368,68 @@ test('« Tout retirer » over paid and unpaid courses: one call per order, the u
   await expect(ligne(page, 'ord-tenu').locator('.courses-notice-aide')).toHaveText('Le coursier a le colis : il doit le livrer ou le rapporter au vendeur.');
   await expect(ligne(page, 'ord-veut').locator('.courses-notice')).toHaveText(PAYEE);
   await expect(ligne(page, 'ord-veut').locator('.courses-notice-aide')).toHaveText('Elle attend un coursier : confiez-la depuis Boutik+.');
+});
+
+/** The window comes back to the front, as the browser says it: a real return fires both events. */
+async function retour(page: import('@playwright/test').Page): Promise<void> {
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new FocusEvent('focus'));
+  });
+}
+
+const T0 = Date.parse('2026-12-21T09:00:00.000Z');
+
+test.describe('the window comes back while a take-back is on the wire', () => {
+  // His machine is in Ouagadougou, whose time is UTC — whatever box runs this.
+  test.use({ timezoneId: 'Africa/Ouagadougou' });
+
+  test('the courses desk is not read under « Non, reprendre la course » and its « Relire » waits; the take-back’s own read follows, once, and the row leaves', async ({ page }) => {
+    const m = monde();
+    m.tenir = true;
+    // The page opens a minute before nine; the clock stops at nine before the key opens the desks.
+    await page.clock.install({ time: T0 - 60_000 });
+    await brancher(page, m, () => page.clock.pauseAt(T0));
+    const desk = page.locator('.courses-desk');
+    const luA = (d: string) => page.locator(d).getByText(/^Lu à /);
+    await expect(desk.locator('.courses-row')).toHaveCount(4);
+    // Every desk that follows the board read it once: the courses, the two next-passage lists, the blocked codes, the manifests.
+    await expect.poll(() => m.lectures).toBe(5);
+    await expect(luA('.courses-desk')).toHaveText(['Lu à 09:00']);
+
+    // 09:00:50 — « Non, reprendre la course » on Boss's course, and the take-back is held on the wire.
+    // The port gives up on a call after 15 s, so the clock moves less than that while it is held:
+    // past it, the act would have ended on its own.
+    await page.clock.fastForward(50_000);
+    await ligne(page, 'ord-paye').locator('button.courses-reprendre').click();
+    await desk.locator('.courses-reprise button.courses-reprise-non').click();
+    await expect.poll(() => m.reprisesRecues).toBe(1);
+    await expect(ligne(page, 'ord-paye').locator('button.courses-reprendre'), 'the take-back is on the wire').toHaveText('Reprise en cours');
+
+    // 09:01:01 — he comes back more than a minute after the last read: the other
+    // desks that follow the board read again; the courses desk, whose take-back
+    // has not answered, does not.
+    await page.clock.fastForward(11_000);
+    await retour(page);
+    await expect.poll(() => m.lectures, 'the three other desks read the board again; the courses desk, under its take-back, does not').toBe(9);
+    for (const autre of ['.manifeste-desk', '.reprog-desk', '.remise-desk']) await expect(luA(autre)).toHaveText(['Lu à 09:01']);
+    // Once the other desks show 09:01 their reads have landed, so a courses read that only passed by is caught here.
+    expect(m.lectures, 'no board read left the courses desk while its take-back was on the wire').toBe(9);
+    await expect(luA('.courses-desk'), 'its take-back is still on the wire').toHaveText(['Lu à 09:00']);
+    await expect(desk.getByRole('button', { name: 'Relire le tableau' }), 'its « Relire » waits for the take-back').toBeDisabled();
+    await expect(ligne(page, 'ord-paye').locator('button.courses-reprendre'), 'and the take-back is still on the wire').toHaveText('Reprise en cours');
+    expect(m.reprises, 'the door has not acted yet').toHaveLength(0);
+
+    // The take-back answers: the desk's own read follows, once — the row leaves, and « Lu à » moves.
+    m.relacher();
+    await expect(ligne(page, 'ord-paye')).toHaveCount(0);
+    await expect(desk.locator('.courses-reprise-faite')).toContainText('ord-paye');
+    await expect(luA('.courses-desk')).toHaveText(['Lu à 09:01']);
+    expect(m.lectures, 'the take-back read the board once').toBe(10);
+    await expect(desk.locator('.courses-row')).toHaveCount(3);
+    // The way to ask again is back.
+    await expect(desk.getByRole('button', { name: 'Relire le tableau' })).toBeEnabled();
+    // The tree survived.
+    await expect(page.getByRole('heading', { name: 'Courses du tableau' })).toBeVisible();
+  });
 });
