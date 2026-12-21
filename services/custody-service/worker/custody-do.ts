@@ -2229,15 +2229,18 @@ export class CustodyDO {
   /** The at-least-once recovery hook for ONE transit stage — the same law the
    *  eligibility outbox learned from the drop route: a replayed act is the one
    *  moment that can revive a stranded or config-starved row without
-   *  inventing a scheduler. */
+   *  inventing a scheduler. The row is marked to go whatever the alarm holds
+   *  (an alarm already set flushes it at its wake, as for the drop rows); only
+   *  an alarm that is free is set. */
   private async rearmTransitStage(stage: 'en_route' | 'arrivee'): Promise<void> {
     const outbox = (await this.state.storage.get<TransitOutbox>(TRANSIT_OUTBOX_KEY)) ?? {};
     const row = outbox[stage];
     if (row === undefined || row.status === 'delivered') return;
-    if (!(await this.reveilLibre())) return;
     outbox[stage] = { ...row, status: 'pending' };
     await this.state.storage.put(TRANSIT_OUTBOX_KEY, outbox);
-    await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+    if (await this.reveilLibre()) {
+      await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+    }
   }
 
   /**
