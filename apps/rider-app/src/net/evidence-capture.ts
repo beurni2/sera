@@ -29,10 +29,10 @@ import type { ConnectivityPort } from '../offline/connectivity';
  * ═══ HIS OWN CODE, GIVEN FOR EACH PHOTO ═══
  *
  * Founder's choice (2026-12-21): the photo goes through Séra on the rider's
- * own code as Bearer, and no upload key ships in the app. The code is given
- * at each call, as the shift and custody acts take it, so a code Séra
- * replaced since the last photo is never the one sent; with no code, nothing
- * is asked of the camera or of Séra.
+ * own code as Bearer, the code every rider act carries. It is given at each
+ * call, as the shift and custody acts take it, so a code Séra replaced since
+ * the last photo is never the one sent; with no code, nothing is asked of the
+ * camera or of Séra.
  *
  * PURE + PORT-BASED, like every other seam here: the device binding (the
  * camera) is injected, so this file is testable without a phone and carries no
