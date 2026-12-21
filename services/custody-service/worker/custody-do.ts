@@ -1044,6 +1044,9 @@ export class CustodyDO {
   /** True while an alarm pass runs: the slot then reads empty, yet the pass will set the next wake itself. */
   private passeEnCours = false;
   private log: LoggedCommand[] = [];
+  /** The fold of `this.log` (`foldLogHash`), kept beside it so an act hashes
+   *  its own row only; set wherever the log is set. */
+  private logHash = LOG_GENESIS;
   private spine: CustodySpine | null = null;
   /** Non-null once the rebuilt ledger stops matching the head this object
    *  recorded. Every custody route then refuses — a custody file that cannot
@@ -1297,6 +1300,7 @@ export class CustodyDO {
     // Keyed rows, read in key order — which IS arrival order (see logKey).
     const rows = await this.state.storage.list<LoggedCommand>({ prefix: LOG_PREFIX });
     this.log = [...rows.values()];
+    this.logHash = this.log.reduce(foldLogHash, LOG_GENESIS);
     this.spine = this.chain === null ? null : this.replay(this.chain, this.log);
     await this.checkIntegrity();
     this.loaded = true;
@@ -1324,7 +1328,7 @@ export class CustodyDO {
   private async checkIntegrity(): Promise<void> {
     this.integrityFailure = null;
     const head = (await this.state.storage.get<CustodyHead>(HEAD_KEY)) ?? null;
-    const observed = this.currentHeadFor(this.log);
+    const observed = this.currentHeadFor(this.log.length, this.logHash);
     // Commands can only ever exist UNDER a chain. A log without one is a
     // DAMAGED file, never a new one — and never something to re-open over.
     if (this.log.length > 0 && this.chain === null) {
@@ -2409,7 +2413,8 @@ export class CustodyDO {
   private async commit(cmd: CustodyCommand, outcome: RecordedOutcome): Promise<void> {
     const row: LoggedCommand = { cmd, outcome };
     const next = [...this.log, row];
-    const head: CustodyHead = { ...this.currentHeadFor(next) };
+    const logHash = foldLogHash(this.logHash, row);
+    const head: CustodyHead = { ...this.currentHeadFor(next.length, logHash) };
     /**
      * ⚠ VERIFIER MAJOR (round 3) — ONE WRITE, NOT TWO. The row and the head
      * used to be two separate awaited puts, and either landing alone left the
@@ -2556,19 +2561,18 @@ export class CustodyDO {
     }
     await this.state.storage.put(puts);
     this.log = next;
+    this.logHash = logHash;
     if (armRefus || armRetour || armDrop || armLost || armAlerte) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
     if (prendReveil && veille !== undefined) await this.state.storage.setAlarm(veille.due).catch((e) => this.rearmeEchoue(e));
   }
 
-  /** The head implied by a given log, with the CURRENT rebuilt ledger. */
-  private currentHeadFor(log: readonly LoggedCommand[]): CustodyHead {
-    let logHash = LOG_GENESIS;
-    for (const row of log) logHash = foldLogHash(logHash, row);
+  /** The head of a log of `logLength` rows that folds to `logHash`, with the CURRENT rebuilt ledger. */
+  private currentHeadFor(logLength: number, logHash: string): CustodyHead {
     const entries = this.spine === null ? [] : this.spine.ledger.all();
     const last = entries[entries.length - 1] as { hash?: string } | undefined;
     return {
       chainHash: this.chain === null ? LOG_GENESIS : createHash('sha256').update(canonicalJson(this.chain), 'utf8').digest('hex'),
-      logLength: log.length,
+      logLength,
       logHash,
       ledgerLength: entries.length,
       ledgerHash: last?.hash ?? LOG_GENESIS,
@@ -2945,7 +2949,7 @@ export class CustodyDO {
          */
         await this.state.storage.put({
           [CHAIN_KEY]: chain,
-          [HEAD_KEY]: this.currentHeadFor(this.log),
+          [HEAD_KEY]: this.currentHeadFor(this.log.length, this.logHash),
           [CLAIM_HELD_KEY]: won,
         });
         this.claimHeld = true;
