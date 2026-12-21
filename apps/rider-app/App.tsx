@@ -291,7 +291,7 @@ import {
   type ActPhase,
 } from './src/net/act-model';
 import {
-  forgetCourseOfOtherRider, forgetDerniereCourse, forgetVerificationEnVol, loadActMemory, loadDerniereCourse, loadVerificationEnVol,
+  forgetActs, forgetCourseOfOtherRider, forgetDerniereCourse, forgetVerificationEnVol, loadActMemory, loadDerniereCourse, loadVerificationEnVol,
   rememberAct, rememberDerniereCourse, rememberVerificationEnVol, type ActStage, type VerificationEnVol,
 } from './src/net/act-memory';
 import { FasoActCode, FasoCheckAnswer, FasoChoix } from './src/ui/faso-act-code';
@@ -3157,8 +3157,14 @@ export default function App() {
   const fermerCourseQuittee = useCallback(() => {
     setCourseQuittee(null);
     // The phone keeps one course: with a new course live, that record is the new course's, and it stays.
-    if (dwellOrderId === null) void forgetDerniereCourse(derniereCourseStore).catch(() => setPersistFailed(true));
-  }, [dwellOrderId, derniereCourseStore]);
+    // With none, the steps custody answered for the course that left go with its record: the next rider
+    // signing in on this phone finds no record naming this one, so nothing else would forget them.
+    if (dwellOrderId === null) {
+      void forgetDerniereCourse(derniereCourseStore)
+        .then(() => forgetActs(actMemoryStore))
+        .catch(() => setPersistFailed(true));
+    }
+  }, [dwellOrderId, derniereCourseStore, actMemoryStore]);
   // Said with no course on screen, and above a new course that took its place, until he closes it.
   const carteQuittee =
     courseQuittee === null ? null : (
