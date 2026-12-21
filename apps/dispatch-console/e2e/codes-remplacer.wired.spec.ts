@@ -113,6 +113,8 @@ test('« Donner un code » on a rider whose code is live asks first, in his row;
   await issa.getByRole('button', { name: 'Oui, remplacer' }).click();
   await expect.poll(() => mints).toEqual(['rider-awa', 'rider-issa']);
   // While it runs, nothing on the desk can start a second one or call it back.
+  await expect(issa.getByRole('button', { name: 'Oui, remplacer', exact: true }), 'the question stays in his row, locked, while its mint runs').toBeDisabled();
+  await expect(issa.getByRole('button', { name: 'Annuler', exact: true })).toBeDisabled();
   await expect(desk.locator('button:enabled', { hasText: /^Oui, remplacer$/ })).toHaveCount(0);
   await expect(desk.locator('button:enabled', { hasText: /^Annuler$/ })).toHaveCount(0);
   await expect(desk.locator('button:enabled', { hasText: /^Donner un code$/ })).toHaveCount(0);
