@@ -90,6 +90,10 @@ test('« Donner un code » on a rider whose code is live asks first, in his row;
   const annuler = issa.getByRole('button', { name: 'Annuler' });
   await expect(oui).toBeEnabled();
   await expect(annuler).toBeEnabled();
+  // While he is asked, the question is the only thing on the desk that acts:
+  // a mint started elsewhere would be taken for its answer.
+  await expect(awa.getByRole('button', { name: 'Donner un code' }), 'the other rows wait for his answer').toBeDisabled();
+  await expect(desk.getByRole('button', { name: 'Inscrire', exact: true }), 'and so does the sign-up form').toBeDisabled();
   expect(mints, 'the question sent nothing').toEqual(['rider-awa']);
 
   // « Annuler »: nothing minted, the row as it was.

@@ -28,7 +28,9 @@ import {
   CODES_IDLE,
   actSettled,
   actStart,
+  annulerRemplace,
   codesView,
+  demanderRemplace,
   dismissCode,
   mintAvis,
   mintAvisKey,
@@ -318,6 +320,7 @@ style.textContent = `
   word-break: break-all;
 }
 .codes-form { display: grid; gap: var(--space-xs); padding-top: var(--space-sm); }
+.codes-remplace { display: grid; gap: var(--space-xs); }
 .codes-form-title { font-size: var(--type-body); color: var(--ink); margin: 0; }
 .codes-avis { font-size: var(--type-label); color: var(--ink); margin: 0; }
 .codes-desk input {
@@ -1264,6 +1267,15 @@ if (app) {
     if (answer.ok) await refreshCodes();
   };
 
+  /** A rider's new code: the row's « Donner un code » when he has none, its
+   *  « Oui, remplacer » when he has one. */
+  const donner = (riderId: string): void => {
+    void runAct('mint', riderId, async () => {
+      const a = await port().mint(riderId);
+      return { ok: a.kind === 'ok', code: a.kind === 'ok' ? a.value : undefined, badKey: a.kind === 'bad_key', reason: a.kind === 'refused' ? a.reason : undefined };
+    });
+  };
+
   function renderCodes(): void {
     codesSection.replaceChildren();
 
@@ -1370,6 +1382,10 @@ if (app) {
     if (notice !== null) codesSection.appendChild(line('codes-notice', notice));
     if (codesUi.echec !== null) codesSection.appendChild(line('codes-notice', codesUi.porte === true ? t('codes.porte_encore') : t('codes.acte_echoue')));
 
+    // An open « Oui, remplacer » question is the only thing on the desk that
+    // can act: a mint started anywhere else would be taken for its answer.
+    const bloque = codesUi.busy !== null || codesUi.nouveau !== null || codesUi.remplace !== undefined;
+
     const view = codesView(codesRead);
     if (view === null) return;
     if (view.kind !== 'liste') {
@@ -1401,22 +1417,50 @@ if (app) {
               : t('codes.pas_de_code'),
           ),
         );
+        if (codesUi.remplace === r.riderId) {
+          // His two levers give way to the question until it is answered;
+          // while its mint runs, neither answer can be pressed again.
+          const question = document.createElement('div');
+          question.className = 'codes-remplace';
+          const oui = document.createElement('button');
+          oui.className = 'codes-remplacer';
+          oui.textContent = t('codes.remplacer_confirmer');
+          oui.disabled = codesUi.busy !== null;
+          oui.addEventListener('click', () => {
+            donner(r.riderId);
+          });
+          const non = document.createElement('button');
+          non.className = 'codes-remplace-annuler';
+          non.textContent = t('courses.annuler');
+          non.disabled = codesUi.busy !== null;
+          non.addEventListener('click', () => {
+            codesUi = annulerRemplace(codesUi);
+            renderCodes();
+          });
+          question.append(line('codes-avis', t('codes.avis_remplace')), oui, non);
+          row.appendChild(question);
+          codesSection.appendChild(row);
+          continue;
+        }
         const give = document.createElement('button');
         give.className = 'codes-give';
         give.textContent = t('codes.donner');
-        give.disabled = codesUi.busy !== null || codesUi.nouveau !== null;
+        give.disabled = bloque;
         give.addEventListener('click', () => {
-          void runAct('mint', r.riderId, async () => {
-            const a = await port().mint(r.riderId);
-            return { ok: a.kind === 'ok', code: a.kind === 'ok' ? a.value : undefined, badKey: a.kind === 'bad_key', reason: a.kind === 'refused' ? a.reason : undefined };
-          });
+          const question = demanderRemplace(codesUi, r);
+          if (question === null) {
+            donner(r.riderId);
+            return;
+          }
+          codesUi = question;
+          renderCodes();
         });
         row.appendChild(give);
         if (r.hasCode) {
           const take = document.createElement('button');
           take.className = 'codes-revoke';
           take.textContent = t('codes.retirer');
-          take.disabled = codesUi.busy !== null || codesUi.nouveau !== null;
+          take.disabled = bloque;
           take.addEventListener('click', () => {
             void runAct(`revoke:${r.riderId}`, r.riderId, async () => {
               const a = await port().revoke(r.riderId);
@@ -1448,7 +1492,7 @@ if (app) {
     const add = document.createElement('button');
     add.className = 'codes-register';
     add.textContent = t('codes.inscrire');
-    add.disabled = codesUi.busy !== null || codesUi.nouveau !== null;
+    add.disabled = bloque;
     add.addEventListener('click', () => {
       const riderId = idField.value.trim();
       const displayName = nameField.value.trim();
