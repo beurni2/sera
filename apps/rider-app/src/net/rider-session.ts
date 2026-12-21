@@ -433,7 +433,9 @@ export function riderSessionFromBody(body: unknown): RiderSession | null {
         taskId: a['taskId'],
         orderId: a['orderId'],
         status: a['status'],
-        ackDeadline: typeof a['ackDeadline'] === 'string' ? a['ackDeadline'] : null,
+        // A time the phone cannot read is no answer-by time: the offer shows
+        // none rather than an hour made of nothing, and stays answerable.
+        ackDeadline: isoOrNull(a['ackDeadline']),
         window: a['window'] ?? null,
         location: a['location'] ?? null,
         repereAudioRef: mediaRefOrNull(a['repereAudioRef']),
