@@ -218,11 +218,10 @@ describe('« Reprendre » waits on custody while another request fails to save a
     await vivant.ok('/ops/riders', inscription('rider-recharge-c'));
 
     tenue.lacher();
-    const r = await reprise;
-    expect(r.status, `« Reprendre » answered ${JSON.stringify(r.json)} for a change made on the dropped copy`).toBeGreaterThanOrEqual(400);
-    expect(r.json['ok']).toBe(false);
-    expect(typeof r.json['reason'], 'it fails by name').toBe('string');
-    expect(r.json['reason'], 'a name of its own, not the catch-all').not.toBe('internal_error');
+    expect(await reprise, '« Reprendre » fails by name, as a refused save does, for a change made on the dropped copy').toEqual({
+      status: 500,
+      json: { ok: false, reason: 'persist_failed' },
+    });
 
     // What storage holds, read by an object that was never in the race.
     const stocke = await new Objet(coffre, env).tableau();

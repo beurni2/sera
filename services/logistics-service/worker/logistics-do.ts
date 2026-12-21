@@ -980,6 +980,9 @@ function niveauPanne(p: Panne): 'warn' | 'error' {
 
 export class LogisticsDO {
   private loaded = false;
+  /** Times memory was loaded from storage: a request that sees this move while
+   *  it waits made its change on a copy that is gone (see `fetch`). */
+  private chargements = 0;
   private leaseState: LeaseAuthorityState = emptyLeaseState();
   private fundingFacts: Record<string, FundingFact> = {};
   private readinessFacts: Record<string, ReadinessFact> = {};
@@ -1371,6 +1374,7 @@ export class LogisticsDO {
 
   private async ensureLoaded(): Promise<void> {
     if (this.loaded) return;
+    this.chargements += 1;
     // A reload drops whatever a failed request had buffered with its memory.
     this.aEcrire = {};
     const stored = await this.state.storage.get<unknown>([...SNAPSHOT_KEYS]);
@@ -2675,6 +2679,7 @@ export class LogisticsDO {
   async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname.startsWith(PREFIXE_RESTAURATION)) return repondreRestauration(this.state, request);
     await this.ensureLoaded();
+    const chargement = this.chargements;
     let response: Response;
     try {
       response = await this.route(request);
@@ -2695,6 +2700,14 @@ export class LogisticsDO {
     const sansSauvegarde =
       (SANS_SAUVEGARDE.has(new URL(request.url).pathname) || this.inchanges.has(request)) && Object.keys(this.aEcrire).length === 0;
     if (request.method !== 'GET' && !sansSauvegarde) {
+      // Memory was loaded again while this request waited (a save was refused,
+      // then a later request reloaded): its change was made on the copy that
+      // was dropped. It saves nothing over what later requests stored, and
+      // fails by name like a refused save.
+      if (this.chargements !== chargement) {
+        journalService().error('request_failed', { error: 'memory_reloaded' });
+        return Response.json({ ok: false, reason: 'persist_failed' }, { status: 500 });
+      }
       try {
         await this.persist();
       } catch (e) {
