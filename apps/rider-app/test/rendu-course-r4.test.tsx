@@ -162,6 +162,26 @@ function retenirAccord(): { lacher: () => void; envois: () => number } {
   return { lacher, envois: () => n };
 }
 
+/** Holds his decline in the air for good, and records what left the phone.
+ *  The decline door has no recording yet, so no walk may make it answer:
+ *  what is asked here is only that the tap left, once, for that door, on his
+ *  code. A request never answered is never judged. */
+function retenirRefus(): { envois: () => { auth: string | null; corps: unknown }[] } {
+  const dessous = globalThis.fetch;
+  const envois: { auth: string | null; corps: unknown }[] = [];
+  (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+    if (new URL(input, 'http://sera.test').pathname === '/rider/assignment/decline') {
+      envois.push({
+        auth: new Headers(init?.headers).get('Authorization'),
+        corps: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null,
+      });
+      return new Promise<Response>(() => undefined);
+    }
+    return dessous(input, init);
+  };
+  return { envois: () => envois };
+}
+
 /** Holds every read of his session while armed — the read after an answer, on a slow road. */
 function retenirLectures(): { armer: () => void; lacher: () => void } {
   const dessous = globalThis.fetch;
@@ -264,9 +284,21 @@ describe('R13 — « Nouvelle course »: the course, where it goes, and Séra’
     expect(s.shows('Aller au ramassage'), ecran(s)).toBe(true);
     s.unmount();
   });
+
   // Séra always sends an answer-by time today (`manual-assignment.ts`), and the
-  // harness refuses a reply the door never gives: the no-hour branch is held by
-  // its type, not walked.
+  // harness refuses a reply the door never gives: the no-hour branch is walked
+  // only through a time the phone cannot read — a string, as the door sends.
+  it('an answer-by time that is not a time: no « Répondez avant » line, never « NaN », and the offer is answered all the same', async () => {
+    const { s, w } = await ouvrir(monde({ avant: 'bientôt' }));
+    expect(s.shows('Nouvelle course'), ecran(s)).toBe(true);
+    expect(s.shows('NaN'), `no hour made of nothing: ${ecran(s)}`).toBe(false);
+    expect(s.shows('Répondez avant'), `no answer-by line without Séra's hour: ${ecran(s)}`).toBe(false);
+    expect(s.canPress('Accepter la course'), ecran(s)).toBe(true);
+    await s.press('Accepter la course');
+    expect(accords(w), 'the tap reached the ack door, once').toBe(1);
+    expect(s.shows('Aller au ramassage'), ecran(s)).toBe(true);
+    s.unmount();
+  });
 });
 
 describe('R14 — « Acceptation en cours »: the accord on its way, never sent twice, and an unknown answer read back', () => {
@@ -396,6 +428,51 @@ describe('R14 — « Acceptation en cours »: the accord on its way, never sent 
     expect(s.shows('Aller au ramassage'), ecran(s)).toBe(true);
     expect(s.shows('Pas de réseau.'), ecran(s)).toBe(false);
     expect(accords(w)).toBe(1);
+    s.unmount();
+  });
+});
+
+describe('« Je ne peux pas » — the quiet second answer under « Accepter la course »', () => {
+  it('both answers are on the offer and pressable; « Je ne peux pas » sends his answer once, on his code, and nothing says « received » before Séra does', async () => {
+    const w = wire([logistics(monde())]);
+    const refus = retenirRefus();
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    expect(s.shows('Nouvelle course'), ecran(s)).toBe(true);
+    expect(s.canPress('Accepter la course'), ecran(s)).toBe(true);
+    expect(s.canPress('Je ne peux pas'), `the second answer is on the offer: ${ecran(s)}`).toBe(true);
+
+    await s.press('Je ne peux pas');
+    await s.settle();
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(refus.envois(), 'one answer left the phone, for the decline door, on his code').toEqual([
+      { auth: `Bearer ${CODE}`, corps: { assignmentId: 'as-r4-1' } },
+    ]);
+    expect(s.shows('Séra reçoit votre réponse.'), ecran(s)).toBe(true);
+    expect(s.shows('Séra a reçu votre réponse.'), `nothing received before Séra answers: ${ecran(s)}`).toBe(false);
+    expect(s.shows('Je ne peux pas'), `no second answer while the first travels: ${ecran(s)}`).toBe(false);
+    expect(s.canPress('Accepter la course'), `no accord while his answer travels: ${ecran(s)}`).toBe(false);
+    expect(s.canPress('SOS'), ecran(s)).toBe(true);
+    expect(accords(w), 'no accord left the phone').toBe(0);
+    s.unmount();
+  });
+
+  it('while « Accepter » travels, « Je ne peux pas » is not on screen; when the accord does not land, both answers come back', async () => {
+    const { s, w, lacher, envois } = await ouvrir(monde({ accord: 'muet_perdu' }), true);
+    expect(s.canPress('Je ne peux pas'), `the second answer is on the offer: ${ecran(s)}`).toBe(true);
+    await s.press('Accepter la course');
+    await s.settle();
+    expect(envois(), 'the accord is in the air').toBe(1);
+    expect(s.shows('Séra reçoit votre accord.'), ecran(s)).toBe(true);
+    expect(s.shows('Je ne peux pas'), `no second answer while the accord travels: ${ecran(s)}`).toBe(false);
+
+    await act(async () => lacher());
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows("Séra n'a pas encore votre accord. Vous pouvez accepter encore."), ecran(s)).toBe(true);
+    expect(s.canPress('Accepter la course'), ecran(s)).toBe(true);
+    expect(s.canPress('Je ne peux pas'), `the second answer came back with the first: ${ecran(s)}`).toBe(true);
+    expect(accords(w), 'one accord').toBe(1);
     s.unmount();
   });
 });
