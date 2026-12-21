@@ -590,9 +590,9 @@ export default function App() {
   const [signInState, setSignInState] = useState<SignInState>(IDLE);
   /**
    * Séra's two addresses as the build carries them, trimmed ONCE: the sign-in,
-   * the acts, the alert, her voice and the supplier's photos all ask the same
-   * address. A space typed at the end of one cannot be seen, and the alert
-   * must never be the one door that misses it.
+   * the acts, his photo, the alert, her voice and the supplier's photos all
+   * ask the same address. A space typed at the end of one cannot be seen, and
+   * the alert must never be the one door that misses it.
    */
   const baseLogistique = (process.env.EXPO_PUBLIC_SERA_LOGISTICS_BASE ?? '').trim();
   const baseMedia = (process.env.EXPO_PUBLIC_SERA_MEDIA_BASE ?? '').trim();
@@ -841,20 +841,15 @@ export default function App() {
    * when there is no photo there is NO REF, so custody refuses the seal by
    * name instead of recording a fiction.
    */
-  const evidence = useMemo(() => resolveEvidenceCapture(expoPhotoSource, net), [net]);
+  const evidence = useMemo(() => resolveEvidenceCapture(expoPhotoSource, net, baseLogistique), [net, baseLogistique]);
   const [verifyBundleId, setVerifyBundleId] = useState<string | null>(null);
   const [captureIssue, setCaptureIssue] = useState<CaptureOutcome | null>(null);
   const captureIssueKey = (issue: CaptureOutcome | null): string | undefined => {
     if (issue === null || issue.ok) return undefined;
     if (issue.reason === 'offline') return 'photo.offline';
     if (issue.reason === 'rejected') return 'photo.refused';
-    // « Réessayez » would be false advice: this build has no bucket at all.
+    // « Réessayez » would be false advice: this build has nowhere to send a photo.
     if (issue.reason === 'unconfigured') return 'photo.unconfigured';
-    // Nor here — the bucket is there and refused this build's key (401). The
-    // rider cannot fix a key from a stall; only Séra can. Founder report
-    // 2026-08-10: the seal photo never left the phone and the screen kept
-    // saying « Réessayez ».
-    if (issue.reason === 'refused_key') return 'photo.cle_refusee';
     if (issue.reason === 'camera_refusee') return 'photo.camera_refusee';
     return 'photo.lost';
   };
@@ -864,6 +859,9 @@ export default function App() {
   const [capturing, setCapturing] = useState(false);
   const takePhoto = useCallback(
     (keep: (art: { ref: string; sha256: string | null; mimeType: string }) => void) => {
+      // His code as it stands at this tap: a code Séra replaced since an
+      // earlier photo is never the one sent.
+      const code = signInState.kind === 'signed_in' ? signInState.code : null;
       setCaptureIssue(null);
       setCapturing(true);
       /**
@@ -881,12 +879,15 @@ export default function App() {
         setCapturing(false);
         setCaptureIssue({ ok: false, reason: 'unreachable' });
       }, CAPTURE_DEADLINE_MS);
-      void evidence.captureAndUpload().then((outcome) => {
+      void evidence.captureAndUpload(code).then((outcome) => {
         if (settled) return;
         settled = true;
         clearTimeout(giveUp);
         setCapturing(false);
         if (outcome.ok) keep({ ref: outcome.ref, sha256: outcome.sha256, mimeType: outcome.mimeType });
+        // His code refused is every act's 401 (pack R67): back to the code
+        // field, and nothing is said about the photo.
+        else if (outcome.reason === 'unauthorized' && code !== null) codeMort(code);
         // Cancelled is the rider's own decision — say nothing about it.
         else if (outcome.reason !== 'cancelled') setCaptureIssue(outcome);
       }, () => {
@@ -897,7 +898,7 @@ export default function App() {
         setCaptureIssue({ ok: false, reason: 'unreachable' });
       });
     },
-    [evidence],
+    [evidence, signInState, codeMort],
   );
 
   const attempts = useRef(new Map<string, { id: ReturnType<typeof mintActId>; cle: string; dwellSec: number }>());

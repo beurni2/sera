@@ -6,8 +6,8 @@
  * (`jpegMetadataVerdict`, `src/media.ts` l.218-245) once its frame size is
  * read (`ProductMediaService.upload`, l.756-758): a file it cannot walk is a
  * 400 `unsupported_type`, camera metadata a 400 `metadata_present`. Copied
- * here line for line, so that no walk's stand-in of the door is kinder than
- * the service.
+ * here line for line, so that no stand-in of the door — the rider walks', and
+ * custody's `test/rider-path.e2e.test.ts` — is kinder than the service.
  *
  * Metadata: ANY APP1 (Exif, XMP), ANY APP13 (IPTC), an APP2 « MPF », and ANY
  * byte after the end-of-image marker. Unwalkable: a byte between segments that

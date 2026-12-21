@@ -17,13 +17,14 @@ import { armerAppareil } from './doubles/expo-image-picker';
  *
  * Driven through the app's own capture and its own upload port: the camera
  * and the manipulator are the native doubles, and only the network is faked,
- * as a recorder that stores the body and answers as the media service does.
+ * as a recorder that stores the body and answers as Séra's photo door relays
+ * the media service.
  * The capture is wrapped to RECORD what it returns, never to change it.
  */
 
 const SOS = 0xda;
 const EOI = 0xd9;
-const KEY = 'cle-ecriture-essai';
+const CODE = 'SR-ABCD-EFGH-JKMN';
 
 /** A walk of the segments of a JPEG, written for this file alone: markers in order, and what follows EOI. */
 function segmentsDe(b: Uint8Array): { readonly marqueurs: readonly number[]; readonly apresFin: number } {
@@ -57,11 +58,11 @@ function capturer(): { port: ReturnType<typeof httpEvidenceCapture>; rendus: Uin
     },
   };
   const fetchFn = async (input: string, init?: RequestInit): Promise<Response> => {
-    expect(input).toBe('https://media.test/media');
+    expect(input).toBe('https://logistics.test/rider/photo');
     postes.push(init?.body as unknown as Uint8Array);
     return new Response(JSON.stringify({ ref: 'media/00000000-0000-4000-8000-00000000c0de', contentType: 'image/jpeg' }), { status: 201 });
   };
-  return { port: httpEvidenceCapture('https://media.test', KEY, enregistree, createManualConnectivity('online'), fetchFn), rendus, postes };
+  return { port: httpEvidenceCapture('https://logistics.test', enregistree, createManualConnectivity('online'), fetchFn), rendus, postes };
 }
 
 function armer(conteneur: Conteneur): void {
@@ -78,7 +79,7 @@ describe('the proof photo leaves the phone without camera metadata', () => {
   it('saved as a phone writes it, what the capture returns and what is posted is the picture alone: no Exif, no XMP, no IPTC, no ICC, no comment, nothing after its end', async () => {
     armer('telephone');
     const { port, rendus, postes } = capturer();
-    const outcome = await port.captureAndUpload();
+    const outcome = await port.captureAndUpload(CODE);
 
     const sauve = sauvegardesManipulateur()[0]!;
     expect(texte(sauve), 'the phone’s save did carry a GPS block').toContain('Exif\0\0');
@@ -105,14 +106,14 @@ describe('the proof photo leaves the phone without camera metadata', () => {
   it('a save that cannot be walked to its end never leaves: the capture fails and nothing is posted', async () => {
     armer('illisible');
     const { port, postes } = capturer();
-    await expect(port.captureAndUpload()).rejects.toThrow();
+    await expect(port.captureAndUpload(CODE)).rejects.toThrow();
     expect(postes, 'nothing was posted').toEqual([]);
   });
 
   it('a save that carries nothing but the picture leaves byte-identical to it', async () => {
     armer('nu');
     const { port, postes } = capturer();
-    const outcome = await port.captureAndUpload();
+    const outcome = await port.captureAndUpload(CODE);
     expect(outcome.ok, JSON.stringify(outcome)).toBe(true);
     expect(Buffer.from(postes[0]!).equals(Buffer.from(sauvegardesManipulateur()[0]!))).toBe(true);
   });
