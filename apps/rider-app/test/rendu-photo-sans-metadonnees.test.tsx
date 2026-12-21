@@ -6,6 +6,7 @@ import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
 import { armerManipulateur, imagesManipulateur } from './doubles/expo-image-manipulator';
 import { armerAppareil, lancementsAppareil } from './doubles/expo-image-picker';
+import { verdictMetadonnees } from './doubles/metadonnees-photo';
 
 /**
  * ═══ RENDU-RÉEL — the proof photo leaves the stall without camera metadata ═══
@@ -37,12 +38,14 @@ const EOI = 0xd9;
  * The same stand-in `rendu-photo-preuve` certifies: `POST /rider/photo` on the
  * logistics address answers 401 to a Bearer that is not the rider's code, and
  * otherwise hands back the answer of Boutik+ `services/media-service` at
- * d1ecbbe as it came: an empty body, a body over 5 MiB, bytes that are not
- * JPEG or PNG by their magic, a JPEG whose frame size cannot be read, and a
- * side over 2048 or under 200 are each `400 { error: 'rejected', reason }`; a
- * stored photo answers `201 { ref, contentType, width, height, byteLength,
- * thumbToken }`. Like the service, it reads a frame size past an Exif block
- * and does not refuse one.
+ * 1b4d509 as it came: an empty body, a body over 5 MiB, bytes that are not
+ * JPEG or PNG by their magic, a JPEG whose frame size cannot be read, a side
+ * over 2048 or under 200, and a JPEG carrying camera metadata anywhere
+ * (`metadata_present`; one its walk cannot read is `unsupported_type` —
+ * `doubles/metadonnees-photo.ts`) are each `400 { error: 'rejected', reason
+ * }`; a stored photo answers `201 { ref, contentType, width, height,
+ * byteLength, thumbToken }`. Like the service, it reads a frame size past an
+ * Exif block, and then refuses the photo for carrying it.
  */
 interface Media {
   readonly bodies: Uint8Array[];
@@ -85,6 +88,9 @@ function brancherPorte(): Media {
     const dims = sofDe(bytes);
     if (dims === null) return refusee('bad_dimensions');
     if (dims.width > 2048 || dims.height > 2048 || dims.width < 200 || dims.height < 200) return refusee('bad_dimensions');
+    const metadonnees = verdictMetadonnees(bytes);
+    if (metadonnees === null) return refusee('unsupported_type');
+    if (metadonnees === 'metadata') return refusee('metadata_present');
     const ref = `media/0b6f2c1e-3d4a-4b5c-8d9e-${String(m.refs.length).padStart(12, '0')}`;
     m.refs.push(ref);
     return new Response(

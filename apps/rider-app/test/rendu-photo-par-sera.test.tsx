@@ -6,6 +6,7 @@ import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
 import { armerManipulateur, sauvegardesManipulateur } from './doubles/expo-image-manipulator';
 import { armerAppareil, lancementsAppareil } from './doubles/expo-image-picker';
+import { verdictMetadonnees } from './doubles/metadonnees-photo';
 
 /**
  * ═══ RENDU-RÉEL — the pickup photo goes through Séra, on the rider's own code ═══
@@ -53,8 +54,9 @@ const PORTE_PHOTO = `${LOGISTIQUE}/rider/photo`;
  *    'rejected', reason }` (the store's refusal, relayed as it came);
  *  · otherwise it relays what the media service does with the bytes — the
  *    refusals `rendu-photo-preuve` certifies to Boutik+ `services/media-service`
- *    at d1ecbbe, in their order — and a stored photo answers `201 { ref,
- *    contentType, width, height, byteLength, thumbToken }`.
+ *    at 1b4d509, in their order, camera metadata (`metadata_present`) last —
+ *    and a stored photo answers `201 { ref, contentType, width, height,
+ *    byteLength, thumbToken }`.
  * The harness judges every answer given at a Séra address against the door's
  * recording. Its bound: it proves the rider's way through each answer, not
  * which answer the real door gives for a request, nor when.
@@ -115,6 +117,9 @@ function brancherSera(): Sera {
     const dims = sofDe(bytes);
     if (dims === null) return refusee('bad_dimensions');
     if (dims.width > 2048 || dims.height > 2048 || dims.width < 200 || dims.height < 200) return refusee('bad_dimensions');
+    const metadonnees = verdictMetadonnees(bytes);
+    if (metadonnees === null) return refusee('unsupported_type');
+    if (metadonnees === 'metadata') return refusee('metadata_present');
     const ref = `media/7c1e9a2b-5d3f-4e6a-9b8c-${String(sera.refs.length).padStart(12, '0')}`;
     sera.refs.push(ref);
     return reponse(201, { ref, contentType: 'image/jpeg', width: dims.width, height: dims.height, byteLength: bytes.length, thumbToken: `tt-${sera.refs.length}` });

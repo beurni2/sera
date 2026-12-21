@@ -45,10 +45,10 @@ type Reponse = Forme | 'coupe' | 'silence';
  *   the forms that door gives (it relays the media service's answer as it
  *   came): 201 { ref, contentType, width, height, byteLength, thumbToken } ·
  *   400 { error: 'rejected', reason } with reason ∈ empty · unsupported_type ·
- *   too_large · bad_dimensions · 401 { error: 'unauthorized' } · 502 { error:
- *   'media_indisponible' } · 503 { service: 'media-service', status:
- *   'unavailable', reason: 'storage_unbound' }. Each test queues the ones it
- *   gives; the door never looks at the bytes.
+ *   too_large · bad_dimensions · metadata_present · 401 { error:
+ *   'unauthorized' } · 502 { error: 'media_indisponible' } · 503 { service:
+ *   'media-service', status: 'unavailable', reason: 'storage_unbound' }. Each
+ *   test queues the ones it gives; the door never looks at the bytes.
  * · It can drop the connection (a throw, as a phone's fetch does) or stay
  *   silent until the request's own signal aborts it (as a real fetch does).
  * · Any other address — or a call no test queued an answer for — is recorded
@@ -175,7 +175,7 @@ describe('each answer of the door, as the screen needs it', () => {
   });
 
   it('400 — refused by the store: its reason, for each reason it gives', async () => {
-    const raisons = ['empty', 'unsupported_type', 'too_large', 'bad_dimensions'];
+    const raisons = ['empty', 'unsupported_type', 'too_large', 'bad_dimensions', 'metadata_present'];
     const porte = brancher(raisons.map((reason) => ({ status: 400, json: { error: 'rejected', reason } })));
     const port = resolveEvidenceCapture(appareil().source, enLigne());
     const issues: unknown[] = [];

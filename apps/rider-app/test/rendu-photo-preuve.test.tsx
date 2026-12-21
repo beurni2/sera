@@ -6,6 +6,7 @@ import { __modeChargement } from './doubles/expo-audio';
 import { freshCourse, logistiqueCourse } from './doubles/logistique-course';
 import { armerManipulateur, journalManipulateur, octetsBornes, sauvegardesManipulateur } from './doubles/expo-image-manipulator';
 import { armerAppareil, lancementsAppareil, refuserPermission } from './doubles/expo-image-picker';
+import { verdictMetadonnees } from './doubles/metadonnees-photo';
 
 /**
  * ═══ RENDU-RÉEL — the rider's proof photo, taken on the real screen ═══
@@ -42,14 +43,16 @@ const ORDER = 'ord-photo-1';
  * `POST /rider/photo` on the logistics address answers `401 { error:
  * 'unauthorized' }` to a Bearer that is not the rider's code, and otherwise
  * hands back the media service's answer as it came. That answer is certified
- * to Boutik+ `services/media-service` at d1ecbbe: `ProductMediaService.upload`
- * (`src/media.ts` l.596-608) refuses, IN THIS ORDER, an empty body, a body
+ * to Boutik+ `services/media-service` at 1b4d509: `ProductMediaService.upload`
+ * (`src/media.ts` l.741-758) refuses, IN THIS ORDER, an empty body, a body
  * over 5 MiB (l.43), bytes that are not JPEG or PNG by their magic, a JPEG
- * whose frame size cannot be read (`imageDimensions`, l.161-180, copied
- * below), and a side over 2048 or under 200 (l.41-42) — each as `400 {
+ * whose frame size cannot be read (`imageDimensions`, l.172-189, copied
+ * below), a side over 2048 or under 200 (l.41-42), and a JPEG carrying camera
+ * metadata (`metadata_present`; one its walk cannot read is
+ * `unsupported_type` — `doubles/metadonnees-photo.ts`) — each as `400 {
  * error: 'rejected', reason }`; a stored photo answers `201 { ref,
  * contentType, width, height, byteLength, thumbToken }` (`worker/index.ts`
- * l.472-477). It can be HELD, so a walk can look at the screen while the
+ * l.585-589). It can be HELD, so a walk can look at the screen while the
  * upload is in flight, and can drop the connection, as a stall's network
  * does.
  */
@@ -99,6 +102,9 @@ function brancherPorte(): Media {
     const dims = sofDe(bytes);
     if (dims === null) return refusee('bad_dimensions');
     if (dims.width > 2048 || dims.height > 2048 || dims.width < 200 || dims.height < 200) return refusee('bad_dimensions');
+    const metadonnees = verdictMetadonnees(bytes);
+    if (metadonnees === null) return refusee('unsupported_type');
+    if (metadonnees === 'metadata') return refusee('metadata_present');
     const ref = `media/0b6f2c1e-3d4a-4b5c-8d9e-${String(m.refs.length).padStart(12, '0')}`;
     m.refs.push(ref);
     return new Response(
