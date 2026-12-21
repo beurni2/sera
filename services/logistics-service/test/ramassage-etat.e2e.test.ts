@@ -235,7 +235,7 @@ describe('an order the book holds nothing for: 404 inconnue, custody not asked',
     expect((await intake(b, '/intake/readiness', { orderId: W, ready: true, asOf: T, supplierRef: SUPPLIER })).status).toBe(200);
     expect(await demander(b, W), 'held by its readiness').toEqual({ reponse: NON_CONFIRME, lectures: 1 });
     expect((await ops(b, '/ops/order/retirer', { command_id: 'etat-retirer', orderId: W })).json).toMatchObject({ ok: true, status: 'retire' });
-    expect(await demander(b, W), 'withdrawn').toEqual({ reponse: INCONNUE, lectures: 0 });
+    expect(await demander(b, W), 'retirée').toEqual({ reponse: INCONNUE, lectures: 0 });
   }, 60_000);
 });
 
