@@ -291,8 +291,8 @@ import {
   type ActPhase,
 } from './src/net/act-model';
 import {
-  forgetDerniereCourse, forgetVerificationEnVol, loadActMemory, loadDerniereCourse, loadVerificationEnVol, rememberAct,
-  rememberDerniereCourse, rememberVerificationEnVol, type ActStage, type VerificationEnVol,
+  forgetCourseOfOtherRider, forgetDerniereCourse, forgetVerificationEnVol, loadActMemory, loadDerniereCourse, loadVerificationEnVol,
+  rememberAct, rememberDerniereCourse, rememberVerificationEnVol, type ActStage, type VerificationEnVol,
 } from './src/net/act-memory';
 import { FasoActCode, FasoCheckAnswer, FasoChoix } from './src/ui/faso-act-code';
 import { FpIn, FpPulseDot, QuoteRule as FasoQuoteRule, CornerTicks as FasoCornerTicks } from './src/ui/signature';
@@ -1428,7 +1428,11 @@ export default function App() {
     if (riderIdSession === null) return;
     if (riderDuTelephone.current !== null && riderDuTelephone.current !== riderIdSession) setCourseQuittee(null);
     riderDuTelephone.current = riderIdSession;
-  }, [riderIdSession]);
+    // And what the phone kept of another rider's course goes, even after a
+    // kill — queued in the record's lane before this rider's own course is
+    // written to it, by the effects below.
+    void forgetCourseOfOtherRider(derniereCourseStore, actMemoryStore, riderIdSession).catch(() => setPersistFailed(true));
+  }, [riderIdSession, derniereCourseStore, actMemoryStore]);
   // After a kill the memory above is empty: the phone's own record of the
   // course it last carried says the card — for this rider only, by his id.
   useEffect(() => {
