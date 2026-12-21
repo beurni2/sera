@@ -109,6 +109,13 @@ export interface Env {
    * stays open.
    */
   readonly LIMITE_PORTE_LIVREUR?: Limiteur;
+  /**
+   * The media Worker's rider photo door (`PreuveCoursier`), reachable only
+   * through this binding: the rider's photo goes through his own code, here,
+   * never through a key shipped inside the app (`photoCoursier`). Unbound,
+   * that door answers 502 `media_indisponible`.
+   */
+  readonly MEDIA_PREUVE?: { fetch(request: Request): Promise<Response> };
 }
 
 const BEARER_PREFIX = 'Bearer ';
@@ -208,7 +215,7 @@ const ROUTES: ReadonlySet<string> = new Set([
   '/ops/riders', '/ops/riders/certify', '/ops/riders/exclusions', '/ops/riders/remove', '/ops/shift/exception', '/ops/shift/exceptions', '/ops/sos',
   '/ops/sos/ack', '/ops/sos/fausse-alerte', '/ops/stockage', '/ops/task',
   '/produce/alerte', '/produce/course-livree', '/produce/course-retournee', '/produce/reprogrammation', '/produce/retour-ouvert',
-  '/rider/ack-privacy', '/rider/assignment/ack', '/rider/assignment/decline', '/rider/moi', '/rider/repere-audio',
+  '/rider/ack-privacy', '/rider/assignment/ack', '/rider/assignment/decline', '/rider/moi', '/rider/photo', '/rider/repere-audio',
   '/rider/shift/end', '/rider/shift/start', '/rider/sos',
   '/sos/inconnu',
   '/verify/rider-code',
@@ -262,6 +269,64 @@ async function borne(request: Request): Promise<Request | null> {
   return new Request(request.url, { method: request.method, headers, body: bytes });
 }
 const tropGros = (): Response => Response.json({ ok: false, reason: 'body_too_large' }, { status: 413 });
+
+/** The media Worker's own image ceiling (exactly 5 MiB passes). */
+const PHOTO_MAX = 5 * 1024 * 1024;
+/** The media door's time to answer a photo; past it, nothing is known to be stored. */
+const MEDIA_PREUVE_MS = 25_000;
+/** The media door's own answers, passed on as they came; any other means nothing was stored. */
+const REPONSES_MEDIA: ReadonlySet<number> = new Set([201, 400, 503]);
+
+/**
+ * THE RIDER'S PHOTO GOES THROUGH HIS OWN CODE (founder, 2026-12-21, « Yes,
+ * in this batch »), never through a key shipped inside the app. In order:
+ *   · his code, asked of the object with no body: a refused or absent code
+ *     is the object's one uniform 401, before a byte past the headers is
+ *     read and before anything reaches the media Worker;
+ *   · the bytes, read under the media Worker's own ceiling: past it, the
+ *     media door's own refusal, and nothing is relayed;
+ *   · the bytes alone to `POST /media` on `MEDIA_PREUVE` — no key, no name,
+ *     none of his headers — and the media door's 201, 400 or 503 back as it
+ *     came.
+ * No binding, a throw, 25 s without the whole answer, another status, or a
+ * body that is not a JSON object: 502 `media_indisponible`, and one warn line
+ * that names the status or the error's class, never him, his bytes or a ref.
+ * A 401 from there must never reach his phone as « your code is refused ».
+ *
+ * Here and not in the object: the photo is held whole before it is relayed,
+ * and the one object holds the book of every rider, the founder and both
+ * producers.
+ */
+async function photoCoursier(request: Request, env: Env, livre: { fetch(request: Request): Promise<Response> }): Promise<Response> {
+  const qui = await livre.fetch(new Request(request.url, { method: 'POST', headers: { Authorization: request.headers.get('Authorization') ?? '' } }));
+  if (!qui.ok) return qui;
+  const octets = await lireBorne(request, PHOTO_MAX);
+  if (octets === null) return Response.json({ error: 'rejected', reason: 'too_large' }, { status: 400 });
+  const indisponible = (): Response => Response.json({ error: 'media_indisponible' }, { status: 502 });
+  const journal = createLogger({ service: SERVICE_NAME, correlationId: correlationIdFrom(request).slice(0, CORRELATION_ID_MAX) });
+  const media = env.MEDIA_PREUVE;
+  if (media === undefined) {
+    journal.warn('media_write_failed', { reason: 'not_configured' });
+    return indisponible();
+  }
+  // Aborted past the bound; the answer is a few fields, read whole within it.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), MEDIA_PREUVE_MS);
+  try {
+    const reponse = await media.fetch(new Request('https://media/media', { method: 'POST', body: octets, signal: ctl.signal }));
+    const corps: unknown = REPONSES_MEDIA.has(reponse.status) ? await reponse.json().catch(() => null) : null;
+    if (corps === null || typeof corps !== 'object' || Array.isArray(corps)) {
+      journal.warn('media_write_failed', { status: reponse.status });
+      return indisponible();
+    }
+    return Response.json(corps, { status: reponse.status });
+  } catch (e) {
+    journal.warn('media_write_failed', { error: nomErreur(e) });
+    return indisponible();
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /**
  * Every answer of this service but the liveness probe (GET /health) is
  * private: no cache — a browser's, a proxy's, the phone's own — may keep it.
@@ -435,6 +500,7 @@ async function repondre(request: Request, env: Env, resolu: { classe?: string; a
         if (bornee === null) return withCors(tropGros(), request, env);
         return withCors(await stub().fetch(bornee), request, env);
       }
+      if (request.method === 'POST' && url.pathname === '/rider/photo') return withCors(await photoCoursier(request, env, stub()), request, env);
       // Personal codes are resolved inside the DO (the hashes live there);
       // its refusal is the same uniform 401 this router speaks.
       return withCors(await stub().fetch(request), request, env);

@@ -42,6 +42,15 @@ binding = "MEDIA_AUDIO"
 service = "media-service"
 entrypoint = "AudioRead"
 
+# The rider's photo goes through HIS OWN CODE (founder, 2026-12-21), never a
+# key shipped inside the app: the media Worker's photo door, reachable only
+# through this binding (no URL, no key). Logistics relays his bytes to it at
+# /rider/photo once his code is known.
+[[services]]
+binding = "MEDIA_PREUVE"
+service = "media-service"
+entrypoint = "PreuveCoursier"
+
 # COURSE-LIVRÉE (founder, 2026-08-13) — ONE NEW SECRET, no new binding:
 #   · SERA_COURSE_LIVREE_SECRET — the CUSTODY Worker's key to THIS Worker's
 #     /produce/course-livree door (the drop-confirmation wire that closes a

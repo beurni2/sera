@@ -5838,6 +5838,16 @@ export class LogisticsDO {
         return new Response(answer.body, { status: answer.status, headers });
       }
       /**
+       * His photo (founder, 2026-12-21, « Yes, in this batch »): the Worker
+       * asks here, with no body, only whether this code is a rider's — the
+       * uniform 401 above, or this go-ahead. The bytes never come here: the
+       * Worker holds them and relays them to the media Worker (index.ts).
+       */
+      if (request.method === 'POST' && pathname === '/rider/photo') {
+        this.inchanges.add(request);
+        return Response.json({ ok: true });
+      }
+      /**
        * ⚠ SE-LIVE-4d — THE SOS WIRE (founder order, 2026-08-07). Until this
        * route existed the rider app's SOS reached NOTHING: the raise went to
        * the app's own demo store and the screen said « Alerte envoyée ». This
