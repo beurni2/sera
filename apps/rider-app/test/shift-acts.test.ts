@@ -113,6 +113,11 @@ describe('« Je ne peux pas » — the decline reaches the door, and its answer 
     expect(await port.refuserCourse(CODE, 'as-1')).toEqual({ ok: false, reason: 'unauthorized' });
   });
 
+  it('the door’s recorded 400 (it could not read the answer) is unreachable: Séra reads the course again — never « refused », never « received »', async () => {
+    const { port } = porte(async () => json({ ok: false, reason: 'malformed' }, 400));
+    expect(await port.refuserCourse(CODE, 'as-1')).toEqual({ ok: false, reason: 'unreachable' });
+  });
+
   it('a phone with no network sends nothing and says offline — the decline is never queued', async () => {
     const { port, appels } = porte(async () => json({ ok: true, pending: false, status: 'returned_to_queue', leaseReleased: true }), createManualConnectivity('offline'));
     expect(await port.refuserCourse(CODE, 'as-1')).toEqual({ ok: false, reason: 'offline' });

@@ -22,7 +22,8 @@ import { accepte, affectation, declinee, LIEU, moi } from './doubles/reponses-se
  * `prise-en-charge.e2e.test.ts` and `shift-acts.e2e.test.ts` — and every answer
  * judged against the doors' recordings by the harness. The ack door's refusals
  * are its recorded ones (409 `not_active`, 409 `rider_not_assignable`), the
- * decline door's too (409 `not_active`, 404 `unknown_assignment`), and a
+ * decline door's too (409 `not_active`, 404 `unknown_assignment`, 400
+ * `malformed`), and a
  * replaced code hears the recorded 401; a 503 with no reason is the
  * platform's, not the door's. Its bound, like every double here: nothing about
  * appearance.
@@ -49,7 +50,7 @@ afterEach(() => {
 });
 
 type Accord = 'ok' | 'muet_note' | 'muet_perdu' | 'not_active' | 'unknown_assignment' | 'rider_not_assignable';
-type Refus = 'ok' | 'muet_note' | 'muet_perdu' | 'not_active' | 'unknown_assignment';
+type Refus = 'ok' | 'muet_note' | 'muet_perdu' | 'not_active' | 'unknown_assignment' | 'malformed';
 interface Monde {
   status: 'active_unacknowledged' | 'acknowledged';
   course: boolean;
@@ -171,6 +172,9 @@ function logistics(m: Monde): Route {
         case 'unknown_assignment':
           m.course = false;
           return { status: 404, json: { ok: false, reason: 'unknown_assignment' } };
+        // The door could not read his answer: nothing changed in the book.
+        case 'malformed':
+          return { status: 400, json: { ok: false, reason: 'malformed' } };
       }
     }
     return null;
@@ -768,6 +772,30 @@ describe('« Je ne peux pas » — each of Séra’s answers, walked to the next
     expect(s.shows(RECU), ecran(s)).toBe(true);
     expect(s.shows("Séra n'a pas encore votre réponse."), ecran(s)).toBe(false);
     expect(s.shows("En attente d'une course"), ecran(s)).toBe(true);
+    s.unmount();
+  });
+
+  it('Séra could not read his answer (its recorded 400): the doubt is said with neither answer to press, never « received »; the read after it still offers him the course, both answers come back, and nothing goes again by itself', async () => {
+    const m = monde({ refus: 'malformed' });
+    const { s, w } = await ouvrir(m);
+    m.lecturesEnPanne = 1;
+    await s.press('Je ne peux pas');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(declins(w)).toHaveLength(1);
+    expect(s.shows(DOUTE), ecran(s)).toBe(true);
+    expect(s.shows('Je ne peux pas') || s.canPress('Accepter la course'), `neither answer while it is unsettled: ${ecran(s)}`).toBe(false);
+    expect(s.shows(RECU), ecran(s)).toBe(false);
+
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows("Séra n'a pas encore votre réponse. Vous pouvez répondre encore."), ecran(s)).toBe(true);
+    expect(s.shows(DOUTE), ecran(s)).toBe(false);
+    expect(s.shows('Nouvelle course'), ecran(s)).toBe(true);
+    expect(s.canPress('Accepter la course'), ecran(s)).toBe(true);
+    expect(s.canPress('Je ne peux pas'), ecran(s)).toBe(true);
+    await s.poll();
+    expect(declins(w), 'the phone resends nothing by itself').toHaveLength(1);
     s.unmount();
   });
 
