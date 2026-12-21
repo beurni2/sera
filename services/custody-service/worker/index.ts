@@ -400,6 +400,37 @@ function unauthorized(): Response {
 const directoryUnavailable = (): Response =>
   Response.json({ ok: false, reason: 'rider_directory_unavailable' }, { status: 503 });
 
+// A copy of logistics' bounded read (its worker/index.ts), for the one body this door reads before it knows the caller.
+const CORPS_MAX = 64 * 1024;
+
+async function lireBorne(request: Request, max: number): Promise<Uint8Array | null> {
+  const declared = Number(request.headers.get('Content-Length') ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > max) return null;
+  if (request.body === null) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+const tropGros = (): Response => Response.json({ ok: false, reason: 'body_too_large' }, { status: 413 });
+
 /**
  * Does this rider hold THIS order's accepted course, as logistics says it?
  * `null` is yes; every other answer is the response to send, before anything
@@ -611,7 +642,9 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
        */
       const question: { code: string; orderId?: string } = { code };
       if (!PICKUP_ACTS.has(acte)) {
-        corps = await request.text();
+        const octets = await lireBorne(request, CORPS_MAX);
+        if (octets === null) return tropGros();
+        corps = new TextDecoder().decode(octets);
         let lu: unknown = null;
         try {
           lu = corps === '' ? null : JSON.parse(corps);
