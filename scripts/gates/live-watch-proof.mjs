@@ -36,7 +36,9 @@ import { join, resolve } from 'node:path';
  *         compared only in the part the service is built from. Green when
  *         only another app's part changed (the rider app gains a package);
  *         red when a package the service uses changes version, directly or
- *         through another; when the root's own list changes (the services
+ *         through others (one step down, which the package's own entry
+ *         names, and two steps down, which only the walk through the lock
+ *         reaches); when the root's own list changes (the services
  *         still lean on it); when a top-level setting of the lock changes
  *         (settings, overrides, patchedDependencies, catalogs); and, never
  *         OK on doubt, when the lock cannot be read — a version of the lock
@@ -76,6 +78,7 @@ const commit = (file, text, msg) => {
 };
 // The lock as pnpm writes it (lockfile v9) for a small workspace: the root's
 // list, the rider app, and the service — whose direct-a reaches transitive-b,
+// which reaches deep-d,
 // and whose peerful-c is resolved against the root's typescript. The service
 // and the app are workspace folders: each holds a package.json.
 const LOCK = `lockfileVersion: '9.0'
@@ -112,6 +115,9 @@ packages:
   app-only@1.0.0:
     resolution: {integrity: sha512-app}
 
+  deep-d@1.0.0:
+    resolution: {integrity: sha512-d1}
+
   direct-a@1.0.0:
     resolution: {integrity: sha512-a1}
 
@@ -132,6 +138,8 @@ snapshots:
 
   app-only@1.0.0: {}
 
+  deep-d@1.0.0: {}
+
   direct-a@1.0.0:
     dependencies:
       transitive-b: 2.0.0
@@ -140,7 +148,9 @@ snapshots:
     dependencies:
       typescript: 5.9.3
 
-  transitive-b@2.0.0: {}
+  transitive-b@2.0.0:
+    dependencies:
+      deep-d: 1.0.0
 
   typescript@5.9.3: {}
 `;
@@ -249,10 +259,12 @@ await expect('a page whose release.json names no release → red', run(undefined
 const RIDER_GAINS = lock(
   ['      app-only:\n        specifier: ^1.0.0\n        version: 1.0.0\n', '      app-only:\n        specifier: ^1.0.0\n        version: 1.0.0\n      react-native-safe-area-context:\n        specifier: ^5.11.1\n        version: 5.11.1\n'],
   ['  transitive-b@2.0.0:\n    resolution', '  react-native-safe-area-context@5.11.1:\n    resolution: {integrity: sha512-rn}\n\n  transitive-b@2.0.0:\n    resolution'],
-  ['  transitive-b@2.0.0: {}', '  react-native-safe-area-context@5.11.1: {}\n\n  transitive-b@2.0.0: {}'],
+  ['  transitive-b@2.0.0:\n    dependencies', '  react-native-safe-area-context@5.11.1: {}\n\n  transitive-b@2.0.0:\n    dependencies'],
 );
 const DIRECT = lock(['      direct-a:\n        specifier: ^1.0.0\n        version: 1.0.0', '      direct-a:\n        specifier: ^1.0.0\n        version: 1.0.1'], ['direct-a@1.0.0', 'direct-a@1.0.1', 2]);
 const TRANSITIVE = lock(['      transitive-b: 2.0.0', '      transitive-b: 2.0.1'], ['transitive-b@2.0.0', 'transitive-b@2.0.1', 2]);
+// Two steps down, direct-a's own entry is unchanged: only the walk reaches it.
+const DEEP = lock(['      deep-d: 1.0.0', '      deep-d: 1.0.1'], ['deep-d@1.0.0', 'deep-d@1.0.1', 2]);
 const ROOT_LIST = lock(
   ['  .:\n    devDependencies:\n', '  .:\n    devDependencies:\n      turbo:\n        specifier: ^2.5.4\n        version: 2.10.4\n'],
   ['  typescript@5.9.3:\n    resolution', '  turbo@2.10.4:\n    resolution: {integrity: sha512-turbo}\n\n  typescript@5.9.3:\n    resolution'],
@@ -264,6 +276,7 @@ const onMain = (name, text) => branch(`lock-${name}`, tip, { 'pnpm-lock.yaml': t
 await expect("the lock changes only in another app's part (the rider app gains a package) → green", run(tip, { main: onMain('rider', RIDER_GAINS) }), 0, 'OK: live runs main');
 await expect('a package the service uses changes version → red', run(tip, { main: onMain('direct', DIRECT) }), 1, 'a deploy is owed');
 await expect('a package the service reaches only through another changes version → red', run(tip, { main: onMain('transitive', TRANSITIVE) }), 1, 'a deploy is owed');
+await expect('a package the service reaches only through two others changes version → red', run(tip, { main: onMain('deep', DEEP) }), 1, 'a deploy is owed');
 await expect("the root's own list changes (the services still lean on it) → red", run(tip, { main: onMain('root', ROOT_LIST) }), 1, 'a deploy is owed');
 for (const [what, change] of [
   ['settings', ['autoInstallPeers: true', 'autoInstallPeers: false']],
