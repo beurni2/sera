@@ -200,7 +200,7 @@ const CORRELATION_ID_MAX = 64;
 const ROUTES: ReadonlySet<string> = new Set([
   '/health',
   '/authority/dispatch',
-  '/intake/funding', '/intake/ramassage/verify', '/intake/readiness', '/intake/retour/verify', '/intake/task-ready',
+  '/intake/funding', '/intake/ramassage/etat', '/intake/ramassage/verify', '/intake/readiness', '/intake/retour/verify', '/intake/task-ready',
   '/ops/a-preparer', '/ops/alertes', '/ops/alertes/ack', '/ops/assign', '/ops/assignment/take-back', '/ops/board',
   '/ops/colis/perdu', '/ops/course/coursier-absent', '/ops/expire-due', '/ops/flotte', '/ops/flotte/cout', '/ops/flotte/hypotheses', '/ops/flotte/moto',
   '/ops/flotte/moto/confier', '/ops/flotte/moto/entree', '/ops/order/retirer', '/ops/remise/debloquer', '/ops/reprogrammer', '/ops/restauration',

@@ -4,6 +4,7 @@ import {
   DeliveryTaskSchema,
   FaultClassSchema,
   FundingMessageV1Schema,
+  PickupStateAskV1Schema,
   PlatformEventSchema,
   ReadinessMessageV1Schema,
   ReturnCheckAnswerV1Schema,
@@ -2046,6 +2047,43 @@ export class LogisticsDO {
       journalService(orderId).warn('custody_read_failed', { ...idJournal(orderId), error: nomErreur(e) });
       return 'muet';
     }
+  }
+
+  /**
+   * Was a pickup code accepted for this order (`/intake/ramassage/etat`)?
+   * The book first: a course of the order — live or finished, hot or in its
+   * record — whose stall code the supplier confirmed; then the custody word
+   * it holds naming someone other than the supplier, since custody begins
+   * only after the stall. An order the book holds nothing for is `inconnue`,
+   * custody not asked. Otherwise custody's own file, read fresh and kept
+   * nowhere, decides before any « non confirmé »: a book put back by a
+   * restore, or left so by an older release, can lag custody, and must not
+   * say « no » for a parcel a courier holds. Custody's silence is `muet`.
+   * It writes nothing: no memory, no storage, no wire.
+   */
+  private async etatRamassage(orderId: string): Promise<'confirme' | 'non_confirme' | 'inconnue' | 'muet'> {
+    type Courses = { assignments: readonly AssignmentRecord[]; ramassage: Record<string, { confirmeAt?: string }>; colisCourses: Record<string, ColisCourse> };
+    const confirmee = (c: Courses): boolean =>
+      c.assignments.some((a) => (c.colisCourses[a.assignmentId]?.orderIds ?? [a.orderId]).includes(orderId) && c.ramassage[a.assignmentId]?.confirmeAt !== undefined);
+    const affectations = this.book.snapshot().assignments.map(([, r]) => r);
+    const fermee = await this.archiveDeCourse(orderId);
+    if (confirmee({ assignments: affectations, ramassage: this.ramassage, colisCourses: this.colisCourses }) || (fermee !== undefined && confirmee(fermee))) return 'confirme';
+    const propre = await this.archiveDe(orderId);
+    const tenu = (this.custodyFacts[orderId] ?? propre?.custodyFact)?.custodian;
+    if (typeof tenu === 'string' && !tenu.startsWith('seller:')) return 'confirme';
+    const connue =
+      propre !== undefined ||
+      this.fundingFacts[orderId] !== undefined ||
+      this.readinessFacts[orderId] !== undefined ||
+      this.custodyFacts[orderId] !== undefined ||
+      this.queue.snapshot().tasks.some(([, q]) => q.orderId === orderId) ||
+      affectations.some((r) => this.ordresDeCourse(r).includes(orderId)) ||
+      Object.values(this.colisDe).some((c) => c.orderIds.includes(orderId)) ||
+      Object.values(this.colisCourses).some((c) => c.orderIds.includes(orderId));
+    if (!connue) return 'inconnue';
+    const aLEtal = await this.jamaisEnleve(orderId);
+    if (aLEtal === 'muet') return 'muet';
+    return aLEtal ? 'non_confirme' : 'confirme';
   }
 
   /**
@@ -4591,6 +4629,27 @@ export class LogisticsDO {
         // A wrong code, no course, or a code typed again: nothing to save.
         this.inchanges.add(request);
       }
+      return Response.json(reponse);
+    }
+
+    /**
+     * Canon 3.43.0, message 11 (founder, 2026-12-21, « Yes, add it ») — was
+     * the rider's pickup code for this order accepted? Boutik+ asks it when
+     * its own record of the stall check cannot tell. The same keys as the
+     * check itself, the order alone in the ask, and the same answer shape;
+     * an order the book holds nothing for is the door's own refusal, never a
+     * verdict. It reads and changes nothing (`etatRamassage`).
+     */
+    if (request.method === 'POST' && pathname === '/intake/ramassage/etat') {
+      const demande = PickupStateAskV1Schema.safeParse(await request.json().catch(() => null));
+      if (!demande.success) return malformed(champRefuse(demande.error.issues));
+      this.inchanges.add(request);
+      const verdict = await this.etatRamassage(demande.data.orderId);
+      if (verdict === 'inconnue') return Response.json({ ok: false, reason: 'inconnue' }, { status: 404 });
+      // Séra cannot say, so it does not say « no »: the form « Retirer » uses.
+      if (verdict === 'muet') return Response.json({ ok: false, reason: 'custody_unverifiable' }, { status: 503 });
+      const reponse = { ok: true, verdict } as const;
+      if (!CodeCheckAnswerV1Schema.safeParse(reponse).success) throw formeRefusee();
       return Response.json(reponse);
     }
 
