@@ -2,7 +2,7 @@ import { act } from 'react-test-renderer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen, type Wire } from './rendu';
 import { __modeChargement } from './doubles/expo-audio';
-import { accepte, affectation, LIEU, moi } from './doubles/reponses-sera';
+import { accepte, affectation, declinee, LIEU, moi } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU — A NEW COURSE, FROM THE OFFER TO THE WAY TO THE PICKUP (R13–R17) ═══
@@ -16,16 +16,20 @@ import { accepte, affectation, LIEU, moi } from './doubles/reponses-sera';
  * survives the tap, the one primary action is there, pressable and wired,
  * an act that fails leaves a way on, and he reaches the next screen.
  *
- * ⚠ THE STAND-IN: `/rider/moi` and the ack door, answering from the walk's
- * own world in the shapes `affectation()` and `moi()` give — the shapes the
- * real Worker's `riderView` serves, certified by `prise-en-charge.e2e.test.ts`
- * — and every answer judged against the doors' recordings by the harness. The
- * ack door's refusals are its recorded ones (409 `not_active`, 409
- * `rider_not_assignable`); a 503 with no reason is the platform's, not the
- * door's. Its bound, like every double here: nothing about appearance.
+ * ⚠ THE STAND-IN: `/rider/moi`, the ack door and the decline door, answering
+ * from the walk's own world in the shapes `affectation()`, `moi()` and
+ * `declinee()` give — the shapes the real Worker serves, certified by
+ * `prise-en-charge.e2e.test.ts` and `shift-acts.e2e.test.ts` — and every answer
+ * judged against the doors' recordings by the harness. The ack door's refusals
+ * are its recorded ones (409 `not_active`, 409 `rider_not_assignable`), the
+ * decline door's too (409 `not_active`, 404 `unknown_assignment`), and a
+ * replaced code hears the recorded 401; a 503 with no reason is the
+ * platform's, not the door's. Its bound, like every double here: nothing about
+ * appearance.
  */
 
 const CODE = 'SR-ABCD-EFGH-JKMN';
+const NEW_CODE = 'SR-PQRS-TVWX-YZ23';
 const ORDER = 'ord-r4-1';
 const VOIX = 'media/11111111-2222-4333-8444-555555555555';
 const PIN = { lat: 12.371532, lng: -1.519931 };
@@ -45,6 +49,7 @@ afterEach(() => {
 });
 
 type Accord = 'ok' | 'muet_note' | 'muet_perdu' | 'not_active' | 'unknown_assignment' | 'rider_not_assignable';
+type Refus = 'ok' | 'muet_note' | 'muet_perdu' | 'not_active' | 'unknown_assignment';
 interface Monde {
   status: 'active_unacknowledged' | 'acknowledged';
   course: boolean;
@@ -61,6 +66,8 @@ interface Monde {
   passage: number;
   certifie: boolean;
   accord: Accord;
+  /** What the decline door does with « Je ne peux pas ». */
+  refus: Refus;
   /** The next reads of his session fail (the platform's 503, no reason of the door's). */
   lecturesEnPanne: number;
   /** Which course Séra offers: a new number is a new course. */
@@ -76,6 +83,7 @@ const monde = (o: Partial<Monde> = {}): Monde => ({
   passage: 1,
   certifie: true,
   accord: 'ok',
+  refus: 'ok',
   lecturesEnPanne: 0,
   numero: 1,
   ...o,
@@ -139,6 +147,32 @@ function logistics(m: Monde): Route {
           return { status: 409, json: { ok: false, reason: 'rider_not_assignable' } };
       }
     }
+    if (path === '/rider/assignment/decline') {
+      const n = String(m.numero);
+      switch (m.refus) {
+        // The book puts the course back in the queue: it is no longer offered
+        // to him, and a second decline of it is « no longer active ».
+        case 'ok':
+          m.course = false;
+          m.refus = 'not_active';
+          return declinee({ assignmentId: `as-r4-${n}`, taskId: `task-r4-${n}`, orderId: `${ORDER}-${n}` });
+        // No readable answer — the book took the decline, or never had it.
+        case 'muet_note':
+          m.course = false;
+          m.refus = 'not_active';
+          return { status: 503, json: { ok: false } };
+        case 'muet_perdu':
+          m.refus = 'ok';
+          return { status: 503, json: { ok: false } };
+        // The course had already left him: gone back by its lease, or not his.
+        case 'not_active':
+          m.course = false;
+          return { status: 409, json: { ok: false, reason: 'not_active', leaseReleased: false } };
+        case 'unknown_assignment':
+          m.course = false;
+          return { status: 404, json: { ok: false, reason: 'unknown_assignment' } };
+      }
+    }
     return null;
   };
 }
@@ -162,8 +196,7 @@ function retenirAccord(): { lacher: () => void; envois: () => number } {
   return { lacher, envois: () => n };
 }
 
-/** Holds his decline in the air for good, and records what left the phone.
- *  The decline door has no recording yet, so no walk may make it answer:
+/** Holds his decline in the air for good, and records what left the phone:
  *  what is asked here is only that the tap left, once, for that door, on his
  *  code. A request never answered is never judged. */
 function retenirRefus(): { envois: () => { auth: string | null; corps: unknown }[] } {
@@ -206,6 +239,73 @@ function retenirLectures(): { armer: () => void; lacher: () => void } {
   };
 }
 
+/** Holds his decline in the air until the walk lets it go; then Séra's door
+ *  answers it. `envois` counts the declines that left the phone. */
+function suspendreRefus(): { lacher: () => void; envois: () => number } {
+  const dessous = globalThis.fetch;
+  let lacher!: () => void;
+  let n = 0;
+  const porte = new Promise<void>((r) => {
+    lacher = r;
+  });
+  (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+    if (new URL(input, 'http://sera.test').pathname === '/rider/assignment/decline') {
+      n += 1;
+      await porte;
+    }
+    return dessous(input, init);
+  };
+  return { lacher, envois: () => n };
+}
+
+/** Once armed, the next read of his session leaves at once — Séra answers it
+ *  as things stand when it leaves — and reaches the phone only when the walk
+ *  lets it go: older news on a slow road home. */
+function lectureLente(): { armer: () => void; partie: () => boolean; lacher: () => void } {
+  const dessous = globalThis.fetch;
+  let arme = false;
+  const tenue: { lacher: (() => void) | null } = { lacher: null };
+  (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+    const res = await dessous(input, init);
+    if (arme && new URL(input, 'http://sera.test').pathname === '/rider/moi') {
+      arme = false;
+      await new Promise<void>((r) => {
+        tenue.lacher = r;
+      });
+    }
+    return res;
+  };
+  return {
+    armer: () => {
+      arme = true;
+    },
+    partie: () => tenue.lacher !== null,
+    lacher: () => tenue.lacher?.(),
+  };
+}
+
+/** The founder replaces his code: from then on every rider door answers the
+ *  old one with the recorded 401, for ever. `refuses` lists the doors that did. */
+function codeRemplace(): { remplacer: (code: string) => void; refuses: () => string[] } {
+  const dessous = globalThis.fetch;
+  let vivant: string | null = null;
+  const refuses: string[] = [];
+  (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
+    const path = new URL(input, 'http://sera.test').pathname;
+    if (vivant !== null && path.startsWith('/rider/') && new Headers(init?.headers).get('Authorization') !== `Bearer ${vivant}`) {
+      refuses.push(path);
+      return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+    }
+    return dessous(input, init);
+  };
+  return {
+    remplacer: (code) => {
+      vivant = code;
+    },
+    refuses: () => refuses,
+  };
+}
+
 async function ouvrir(m: Monde, retenir = false): Promise<{ s: Screen; w: Wire; lacher: () => void; envois: () => number }> {
   const w = wire([logistics(m)]);
   const { lacher, envois } = retenir ? retenirAccord() : { lacher: () => undefined, envois: () => 0 };
@@ -217,6 +317,11 @@ async function ouvrir(m: Monde, retenir = false): Promise<{ s: Screen; w: Wire; 
 
 const ecran = (s: Screen): string => JSON.stringify(s.texts());
 const accords = (w: Wire): number => w.calls.filter((c) => c.path === '/rider/assignment/ack').length;
+const declins = (w: Wire): Wire['calls'] => w.calls.filter((c) => c.path === '/rider/assignment/decline');
+const champs = (s: Screen): number => s.tree.root.findAllByType('TextInput' as never).length;
+const RECU = 'Séra a reçu votre réponse. La course repart dans la file.';
+const REPRISE = 'Séra a repris cette course.';
+const DOUTE = "Votre réponse n'est pas confirmée. Séra relit la course.";
 const actesDeGarde = (w: Wire): string[] =>
   w.calls.map((c) => c.path).filter((p) => p !== '/rider/moi' && p !== '/rider/assignment/ack');
 const ETAPES = ['Ramassage', 'En route', 'Remise', 'Terminée'];
@@ -473,6 +578,302 @@ describe('« Je ne peux pas » — the quiet second answer under « Accepter la 
     expect(s.canPress('Accepter la course'), ecran(s)).toBe(true);
     expect(s.canPress('Je ne peux pas'), `the second answer came back with the first: ${ecran(s)}`).toBe(true);
     expect(accords(w), 'one accord').toBe(1);
+    s.unmount();
+  });
+});
+
+describe('« Je ne peux pas » — each of Séra’s answers, walked to the next step', () => {
+  it('Séra takes it: while it travels the wait is said and no answer can go; on the 200 the offer leaves at once, though the read after it fails and an older read lands late; a relaunch tells of no course taken back', async () => {
+    const m = monde();
+    const w = wire([logistics(m)]);
+    const lente = lectureLente();
+    const refus = suspendreRefus();
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    expect(s.canPress('Accepter la course'), ecran(s)).toBe(true);
+    expect(s.canPress('Je ne peux pas'), `his second answer is on the offer: ${ecran(s)}`).toBe(true);
+
+    // A read of his session leaves before his answer, and is slow on the road home.
+    lente.armer();
+    await s.poll();
+    expect(lente.partie(), 'a read left before his answer').toBe(true);
+
+    await s.press('Je ne peux pas');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(refus.envois(), 'his answer left once').toBe(1);
+    expect(s.shows('Séra reçoit votre réponse.'), ecran(s)).toBe(true);
+    expect(s.shows('Je ne peux pas'), `no second answer while his travels: ${ecran(s)}`).toBe(false);
+    expect(s.canPress('Accepter la course') || s.canPress('Un instant…'), `no accord while his answer travels: ${ecran(s)}`).toBe(false);
+    expect(s.shows(RECU), `nothing received before Séra answers: ${ecran(s)}`).toBe(false);
+    expect(s.canPress('SOS'), ecran(s)).toBe(true);
+
+    // Séra's 200 — and the read the phone sends after it fails.
+    m.lecturesEnPanne = 1;
+    await act(async () => refus.lacher());
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(declins(w).map((c) => c.body), 'the door heard his answer once, for his course').toEqual([{ assignmentId: 'as-r4-1' }]);
+    expect(s.shows('Nouvelle course'), `the offer left at once, with no read to wait for: ${ecran(s)}`).toBe(false);
+    expect(s.shows('Accepter la course'), ecran(s)).toBe(false);
+    expect(s.shows('Je ne peux pas'), ecran(s)).toBe(false);
+    expect(s.shows(RECU), ecran(s)).toBe(true);
+    expect(s.shows('Séra reçoit votre réponse.'), ecran(s)).toBe(false);
+    expect(s.shows("En attente d'une course"), `he waits for his next course: ${ecran(s)}`).toBe(true);
+    expect(s.shows(REPRISE) || s.shows('Course non disponible'), `his own answer is never told as Séra's: ${ecran(s)}`).toBe(false);
+
+    // The read that left before his answer lands now: it still carries the offer, and draws none of it.
+    await act(async () => lente.lacher());
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Nouvelle course'), `an older read does not put the offer back: ${ecran(s)}`).toBe(false);
+    expect(s.canPress('Accepter la course') || s.canPress('Je ne peux pas'), ecran(s)).toBe(false);
+    expect(s.shows(REPRISE) || s.shows('Course non disponible'), ecran(s)).toBe(false);
+
+    await s.poll();
+    expect(s.shows("En attente d'une course"), ecran(s)).toBe(true);
+    expect(s.shows(REPRISE) || s.shows('Course non disponible'), ecran(s)).toBe(false);
+    expect(declins(w), 'nothing resent').toHaveLength(1);
+
+    // Killed and launched again: no card says Séra took a course back.
+    s.unmount();
+    wire([logistics(m)]);
+    const s2 = await mountRider();
+    await s2.type(CODE);
+    await s2.press('Me connecter');
+    expect(s2.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
+    expect(s2.shows("En attente d'une course"), ecran(s2)).toBe(true);
+    expect(s2.shows(REPRISE) || s2.shows('Course non disponible'), `his own answer is never told as Séra's: ${ecran(s2)}`).toBe(false);
+    s2.unmount();
+  });
+
+  it('Séra refuses it, the course no longer active: « Cette course est repartie dans la file. » until the read lands, then the read takes the offer away; nothing ever says Séra received it', async () => {
+    const m = monde({ refus: 'not_active' });
+    const w = wire([logistics(m)]);
+    const lectures = retenirLectures();
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    expect(s.canPress('Je ne peux pas'), `his second answer is on the offer: ${ecran(s)}`).toBe(true);
+
+    lectures.armer();
+    await s.press('Je ne peux pas');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.texts().length, 'the tree survived the refusal').toBeGreaterThan(0);
+    expect(declins(w), 'his answer reached the door once').toHaveLength(1);
+    expect(s.shows('Cette course est repartie dans la file.'), ecran(s)).toBe(true);
+    expect(s.shows(RECU), ecran(s)).toBe(false);
+    expect(s.shows('Je ne peux pas') || s.canPress('Accepter la course'), `no answer goes while the read is on its way: ${ecran(s)}`).toBe(false);
+
+    await act(async () => lectures.lacher());
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Nouvelle course'), `the read took the offer away: ${ecran(s)}`).toBe(false);
+    expect(s.shows('Accepter la course') || s.shows('Je ne peux pas'), ecran(s)).toBe(false);
+    // As for a refused accord (R15): the course left before he held it, before its hour.
+    expect(s.shows('Course non disponible'), ecran(s)).toBe(true);
+    expect(s.shows(REPRISE), ecran(s)).toBe(true);
+    expect(s.shows(RECU), ecran(s)).toBe(false);
+    expect(declins(w), 'nothing resent').toHaveLength(1);
+
+    await s.press('Actualiser');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows("En attente d'une course"), ecran(s)).toBe(true);
+    expect(s.shows(RECU), ecran(s)).toBe(false);
+    s.unmount();
+  });
+
+  it('Séra refuses it, the course not his: « Cette course n’est plus pour vous. », and the read that takes the offer away says the same; nothing ever says Séra received it', async () => {
+    const m = monde({ refus: 'unknown_assignment' });
+    const w = wire([logistics(m)]);
+    const lectures = retenirLectures();
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    expect(s.canPress('Je ne peux pas'), `his second answer is on the offer: ${ecran(s)}`).toBe(true);
+
+    lectures.armer();
+    await s.press('Je ne peux pas');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.texts().length, 'the tree survived the refusal').toBeGreaterThan(0);
+    expect(s.shows("Cette course n'est plus pour vous."), ecran(s)).toBe(true);
+    expect(s.shows(RECU), ecran(s)).toBe(false);
+    expect(s.shows('Je ne peux pas') || s.canPress('Accepter la course'), `no answer goes while the read is on its way: ${ecran(s)}`).toBe(false);
+
+    await act(async () => lectures.lacher());
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Nouvelle course'), `the read took the offer away: ${ecran(s)}`).toBe(false);
+    expect(s.shows('Accepter la course') || s.shows('Je ne peux pas'), ecran(s)).toBe(false);
+    expect(s.shows('Course non disponible'), ecran(s)).toBe(true);
+    expect(s.shows("Cette course n'est plus pour vous."), ecran(s)).toBe(true);
+    expect(s.shows(REPRISE) || s.shows('Le temps pour accepter est passé.'), ecran(s)).toBe(false);
+    expect(s.shows(RECU), ecran(s)).toBe(false);
+    expect(s.canPress('Actualiser'), 'one way on').toBe(true);
+    expect(declins(w), 'nothing resent').toHaveLength(1);
+    s.unmount();
+  });
+
+  it('no network: nothing leaves the phone, he is told it was not sent, the offer and its hour stay with both answers — nothing goes by itself when the network is back, and his tap then does', async () => {
+    const m = monde({ avant: '2099-08-10T14:30:00.000Z' });
+    const { s, w } = await ouvrir(m);
+    await act(async () => reseau.__couper());
+    await s.settle();
+    await s.press('Je ne peux pas');
+    await s.settle();
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(declins(w), 'nothing left a phone with no network').toHaveLength(0);
+    expect(s.shows("Pas de réseau. Votre réponse n'est pas envoyée. Réessayez quand le réseau revient."), ecran(s)).toBe(true);
+    expect(s.shows('Nouvelle course'), ecran(s)).toBe(true);
+    expect(s.shows('Répondez avant 14:30'), `his answer-by time stays: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Accepter la course'), ecran(s)).toBe(true);
+    expect(s.canPress('Je ne peux pas'), ecran(s)).toBe(true);
+    expect(s.shows(RECU), ecran(s)).toBe(false);
+
+    await act(async () => reseau.__retablir());
+    await s.poll();
+    expect(declins(w), 'his answer was never queued: nothing goes by itself').toHaveLength(0);
+    await s.press('Je ne peux pas');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(declins(w)).toHaveLength(1);
+    expect(s.shows(RECU), ecran(s)).toBe(true);
+    expect(s.shows('Pas de réseau.'), ecran(s)).toBe(false);
+    expect(s.shows("En attente d'une course"), ecran(s)).toBe(true);
+    s.unmount();
+  });
+
+  it('no readable answer, and Séra never had it: the doubt is said with neither answer to press; the read sent after it still offers him the course — « Séra n’a pas encore votre réponse. », both answers back, and only his tap sends it again', async () => {
+    const m = monde({ refus: 'muet_perdu' });
+    const { s, w } = await ouvrir(m);
+    m.lecturesEnPanne = 1;
+    await s.press('Je ne peux pas');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(declins(w)).toHaveLength(1);
+    expect(s.shows(DOUTE), ecran(s)).toBe(true);
+    expect(s.shows('Je ne peux pas'), `no second answer while the first is unsettled: ${ecran(s)}`).toBe(false);
+    expect(s.canPress('Accepter la course'), `no accord while his answer is unsettled: ${ecran(s)}`).toBe(false);
+    expect(s.shows(RECU), ecran(s)).toBe(false);
+    expect(s.canPress('SOS'), ecran(s)).toBe(true);
+
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows("Séra n'a pas encore votre réponse. Vous pouvez répondre encore."), ecran(s)).toBe(true);
+    expect(s.shows(DOUTE), ecran(s)).toBe(false);
+    expect(s.shows('Nouvelle course'), ecran(s)).toBe(true);
+    expect(s.canPress('Accepter la course'), ecran(s)).toBe(true);
+    expect(s.canPress('Je ne peux pas'), ecran(s)).toBe(true);
+    await s.poll();
+    expect(declins(w), 'the phone resends nothing by itself').toHaveLength(1);
+
+    await s.press('Je ne peux pas');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(declins(w)).toHaveLength(2);
+    expect(s.shows(RECU), ecran(s)).toBe(true);
+    expect(s.shows("Séra n'a pas encore votre réponse."), ecran(s)).toBe(false);
+    expect(s.shows("En attente d'une course"), ecran(s)).toBe(true);
+    s.unmount();
+  });
+
+  it('no readable answer, and Séra took it: the read sent after it no longer offers him the course — the offer leaves as his answer, and no card, now or after a relaunch, says Séra took it back', async () => {
+    const m = monde({ refus: 'muet_note' });
+    const { s, w } = await ouvrir(m);
+    m.lecturesEnPanne = 1;
+    await s.press('Je ne peux pas');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows(DOUTE), ecran(s)).toBe(true);
+    expect(s.shows('Je ne peux pas') || s.canPress('Accepter la course'), `neither answer while it is unsettled: ${ecran(s)}`).toBe(false);
+
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.texts().length, 'the tree survived the read').toBeGreaterThan(0);
+    expect(s.shows('Nouvelle course'), `the offer left as his answer: ${ecran(s)}`).toBe(false);
+    expect(s.shows(DOUTE), ecran(s)).toBe(false);
+    expect(s.shows(REPRISE) || s.shows('Course non disponible'), `his own answer is never told as Séra's: ${ecran(s)}`).toBe(false);
+    expect(s.shows("En attente d'une course"), ecran(s)).toBe(true);
+    expect(declins(w), 'nothing resent').toHaveLength(1);
+
+    s.unmount();
+    wire([logistics(m)]);
+    const s2 = await mountRider();
+    await s2.type(CODE);
+    await s2.press('Me connecter');
+    expect(s2.texts().length, 'the tree survived the launch').toBeGreaterThan(0);
+    expect(s2.shows("En attente d'une course"), ecran(s2)).toBe(true);
+    expect(s2.shows(REPRISE) || s2.shows('Course non disponible'), ecran(s2)).toBe(false);
+    s2.unmount();
+  });
+
+  it('no readable answer, and a read that left BEFORE it lands after: it settles nothing — the doubt stays, neither answer can go — until the read sent after it', async () => {
+    const m = monde({ refus: 'muet_note' });
+    const w = wire([logistics(m)]);
+    const lente = lectureLente();
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    lente.armer();
+    await s.poll();
+    expect(lente.partie(), 'a read left before his answer').toBe(true);
+
+    m.lecturesEnPanne = 1;
+    await s.press('Je ne peux pas');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows(DOUTE), ecran(s)).toBe(true);
+
+    // It left before Séra had his answer, so it still carries the offer: it cannot tell.
+    await act(async () => lente.lacher());
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.texts().length, 'the tree survived the late read').toBeGreaterThan(0);
+    expect(s.shows(DOUTE), `an older read settles nothing: ${ecran(s)}`).toBe(true);
+    expect(s.shows("Séra n'a pas encore votre réponse."), ecran(s)).toBe(false);
+    expect(s.shows('Je ne peux pas') || s.canPress('Accepter la course'), `neither answer while it is unsettled: ${ecran(s)}`).toBe(false);
+
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Nouvelle course'), `the read sent after it settles it: ${ecran(s)}`).toBe(false);
+    expect(s.shows(DOUTE), ecran(s)).toBe(false);
+    expect(s.shows(REPRISE) || s.shows('Course non disponible'), ecran(s)).toBe(false);
+    expect(s.shows("En attente d'une course"), ecran(s)).toBe(true);
+    expect(declins(w), 'nothing resent').toHaveLength(1);
+    s.unmount();
+  });
+
+  it('his code was replaced: the 401 sends him back to the code field as any act does, nothing is said about the course, and his new code finds the offer still his to answer', async () => {
+    const m = monde();
+    const w = wire([logistics(m)]);
+    const porte = codeRemplace();
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    expect(s.canPress('Je ne peux pas'), `his second answer is on the offer: ${ecran(s)}`).toBe(true);
+
+    porte.remplacer(NEW_CODE);
+    await s.press('Je ne peux pas');
+    for (let i = 0; i < 2; i += 1) await s.settle();
+    expect(s.texts().length, 'the tree survived the 401').toBeGreaterThan(0);
+    expect(porte.refuses(), 'his answer reached the door, under the old code').toEqual(['/rider/assignment/decline']);
+    expect(champs(s), `back to the code field: ${ecran(s)}`).toBe(1);
+    expect(s.shows('Accès expiré ou révoqué.'), ecran(s)).toBe(true);
+    for (const phrase of [
+      'Nouvelle course',
+      'Séra reçoit votre réponse.',
+      'Séra a reçu votre réponse.',
+      'repartie dans la file',
+      "n'est plus pour vous",
+      REPRISE,
+      "Votre réponse n'est pas",
+      "Séra n'a pas encore votre réponse.",
+    ]) {
+      expect(s.shows(phrase), `nothing is said about the course: « ${phrase} » in ${ecran(s)}`).toBe(false);
+    }
+    expect(s.canPress('SOS'), ecran(s)).toBe(true);
+    expect(m.course, 'the old code declined nothing').toBe(true);
+
+    await s.type(NEW_CODE);
+    await s.press('Me reconnecter');
+    expect(s.shows('Nouvelle course'), `the offer is still his: ${ecran(s)}`).toBe(true);
+    expect(s.canPress('Accepter la course'), ecran(s)).toBe(true);
+    expect(s.canPress('Je ne peux pas'), ecran(s)).toBe(true);
+    await s.press('Je ne peux pas');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows(RECU), ecran(s)).toBe(true);
+    expect(declins(w), 'the door took one answer, under his new code').toHaveLength(1);
     s.unmount();
   });
 });

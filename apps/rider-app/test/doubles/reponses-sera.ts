@@ -207,6 +207,34 @@ export const accepte = (o: { duplicate?: boolean } = {}): Answer => ({
   json: { ok: true, status: 'acknowledged', pending: false, anchored: true, ...(o.duplicate === true ? { duplicate: true } : {}) },
 });
 
+/** `POST /rider/assignment/decline` — 200: the book put the course back in the queue by his own
+ *  answer (`decline`, server-confirmed: `assignment.declined.v1`, the rider its actor), and the
+ *  lease went with it. */
+export const declinee = (c: { assignmentId: string; taskId: string; orderId: string; riderId?: string }): Answer => {
+  const riderId = c.riderId ?? 'rider-rendu';
+  return {
+    status: 200,
+    json: {
+      ok: true,
+      pending: false,
+      status: 'returned_to_queue',
+      leaseReleased: true,
+      event: {
+        name: 'assignment.declined.v1',
+        envelope: {
+          command_id: `decline-${c.assignmentId}`,
+          correlation_id: `corr-${c.orderId}`,
+          aggregateVersion: 2,
+          actor: `rider:${riderId}`,
+          serverTime: '2026-08-10T10:00:00.000Z',
+          version: '1',
+        },
+        payload: { delivery_task_id: c.taskId, order_id: c.orderId, assignment_id: c.assignmentId, rider_id: riderId, requeued: true },
+      },
+    },
+  };
+};
+
 /** `POST /rider/custody/begin` — 200: custody names the rider and the chain it holds. */
 export const scelle = (o: { riderId?: string; taskId: string; packageId: string; duplicate?: boolean }): Answer => ({
   status: 200,
