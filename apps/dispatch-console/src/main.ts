@@ -39,6 +39,7 @@ import {
   type CodesUi,
 } from './rider-codes';
 import { logisticsBase, resolveRiderCodes } from './rider-codes-port';
+import { relireAuRetour } from './relecture';
 import {
   REPRISE_IDLE,
   RETRAIT_IDLE,
@@ -1206,10 +1207,20 @@ if (app) {
   let codesUi: CodesUi = CODES_IDLE;
   let notice: string | null = null;
 
+  /** When a desk last asked — the once-a-minute rule on his return counts
+   *  from there — and when an answer last came back, its « Lu à ». A read
+   *  that fails never moves the second. */
+  interface Lecture {
+    demandee: number;
+    recue: string | null;
+  }
+  const lectureCodes: Lecture = { demandee: 0, recue: null };
+
   const port = () => resolveRiderCodes(opsKey ?? '');
 
   const refreshCodes = async (): Promise<void> => {
     if (opsKey === null) return;
+    lectureCodes.demandee = Date.now();
     codesRead = { kind: 'loading' };
     renderCodes();
     const answer = await port().list();
@@ -1219,6 +1230,7 @@ if (app) {
         : answer.kind === 'bad_key'
           ? { kind: 'bad_key' }
           : { kind: 'failed' };
+    if (answer.kind === 'ok') lectureCodes.recue = new Date().toISOString();
     renderCodes();
   };
 
@@ -1228,6 +1240,10 @@ if (app) {
     p.textContent = text;
     return p;
   };
+
+  /** « Lu à HH:MM », Ouagadougou time; nothing until a read has come back. */
+  const luA = (lecture: Lecture): HTMLParagraphElement[] =>
+    lecture.recue === null ? [] : [line('reprog-hint', `${t('console.lu_a')} ${hhmm(lecture.recue)}`)];
 
   const field = (cls: string, placeholder: string): HTMLInputElement => {
     const input = document.createElement('input');
@@ -1354,7 +1370,7 @@ if (app) {
       return;
     }
 
-    codesSection.appendChild(line('codes-hint', t('codes.intro')));
+    codesSection.append(line('codes-hint', t('codes.intro')), ...luA(lectureCodes));
 
     // ⚠ THE ONE-TIME CODE, AND IT BLOCKS EVERYTHING. The plaintext exists
     // nowhere else — the server hands it over once and never again.
@@ -1546,6 +1562,7 @@ if (app) {
   let coursesRead: CoursesRead = { kind: 'loading' };
   let retrait: RetraitUi = RETRAIT_IDLE;
   let reprise: RepriseUi = REPRISE_IDLE;
+  const lectureCourses: Lecture = { demandee: 0, recue: null };
 
   const coursesPort = () => resolveCourses(opsKey ?? '');
 
@@ -1554,6 +1571,7 @@ if (app) {
       renderCourses();
       return;
     }
+    lectureCourses.demandee = Date.now();
     coursesRead = { kind: 'loading' };
     renderCourses();
     const answer = await coursesPort().board();
@@ -1563,6 +1581,7 @@ if (app) {
         : answer.kind === 'bad_key'
           ? { kind: 'bad_key' }
           : { kind: 'failed' };
+    if (answer.kind === 'ok') lectureCourses.recue = new Date().toISOString();
     renderCourses();
   }
 
@@ -1634,7 +1653,7 @@ if (app) {
       return;
     }
 
-    coursesSection.appendChild(line('courses-hint', t('courses.intro')));
+    coursesSection.append(line('courses-hint', t('courses.intro')), ...luA(lectureCourses));
 
     // THE CONFIRMATION, and while it is on screen it is the only thing that
     // can act: the row levers below render disabled, so a second tap on the
@@ -1861,6 +1880,7 @@ if (app) {
   type ManifesteRead = { kind: 'loading' } | { kind: 'ok'; rows: readonly ManifesteRow[] } | { kind: 'bad_key' } | { kind: 'failed' };
   let manifesteRead: ManifesteRead = { kind: 'loading' };
   let finService: FinServiceUi = FIN_SERVICE_IDLE;
+  const lectureManifestes: Lecture = { demandee: 0, recue: null };
   // The courier typed on the open card — kept across the desk's re-renders
   // (a refusal redraws the card), cleared when the card closes.
   let coursierReprise = '';
@@ -1870,11 +1890,13 @@ if (app) {
       renderManifestes();
       return;
     }
+    lectureManifestes.demandee = Date.now();
     manifesteRead = { kind: 'loading' };
     renderManifestes();
     const answer = await coursesPort().manifestes();
     manifesteRead =
       answer.kind === 'ok' ? { kind: 'ok', rows: answer.value } : answer.kind === 'bad_key' ? { kind: 'bad_key' } : { kind: 'failed' };
+    if (answer.kind === 'ok') lectureManifestes.recue = new Date().toISOString();
     renderManifestes();
   }
 
@@ -1985,7 +2007,7 @@ if (app) {
       manifesteSection.append(line('reprog-state', t('codes.cle_refusee')), line('reprog-hint', t('codes.cle_refusee_aide')));
       return;
     }
-    manifesteSection.appendChild(line('reprog-hint', t('manifeste.intro')));
+    manifesteSection.append(line('reprog-hint', t('manifeste.intro')), ...luA(lectureManifestes));
     const names = new Map<string, string>();
     if (manifesteRead.kind === 'ok') for (const r of manifesteRead.rows) names.set(r.riderId, r.riderName);
     for (const riderId of finService.faits) {
@@ -2043,6 +2065,7 @@ if (app) {
   let reprogRead: ReprogRead = { kind: 'loading' };
   let fixation: FixationUi = FIXATION_IDLE;
   let renvoi: RenvoiUi = RENVOI_IDLE;
+  const lectureReprog: Lecture = { demandee: 0, recue: null };
   /** What became of each article of a package sent home, by the order he
    *  pressed — the decider's own word, shown under the decision. */
   const renvoisColis = new Map<string, RenvoiColis>();
@@ -2055,6 +2078,7 @@ if (app) {
       renderReprog();
       return;
     }
+    lectureReprog.demandee = Date.now();
     reprogRead = { kind: 'loading' };
     renderReprog();
     // The two lists of this desk, off the board: a refused key on either is
@@ -2066,6 +2090,7 @@ if (app) {
         : attente.kind === 'bad_key' || deuxiemes.kind === 'bad_key'
           ? { kind: 'bad_key' }
           : { kind: 'failed' };
+    if (reprogRead.kind === 'ok') lectureReprog.recue = new Date().toISOString();
     renderReprog();
   }
 
@@ -2192,7 +2217,7 @@ if (app) {
       return;
     }
 
-    reprogSection.appendChild(line('reprog-hint', t('reprog.intro')));
+    reprogSection.append(line('reprog-hint', t('reprog.intro')), ...luA(lectureReprog));
 
     // The report of what was fixed this session stays on screen, in his words.
     for (const [orderId, fenetre] of Object.entries(fixation.faits)) {
@@ -2318,17 +2343,22 @@ if (app) {
   remiseSection.className = 'remise-desk';
   let remiseRead: RemiseRead = { kind: 'loading' };
   let remise: RemiseUi = REMISE_IDLE;
+  const lectureRemise: Lecture = { demandee: 0, recue: null };
 
   async function refreshRemise(): Promise<void> {
     if (opsKey === null) {
       renderRemise();
       return;
     }
+    lectureRemise.demandee = Date.now();
     remiseRead = { kind: 'loading' };
     renderRemise();
     const answer = await coursesPort().codesBloques();
     remiseRead = answer.kind === 'ok' ? { kind: 'ok', value: answer.value } : answer.kind === 'bad_key' ? { kind: 'bad_key' } : { kind: 'failed' };
-    if (answer.kind === 'ok') remise = remiseRelue(remise, answer.value.rows);
+    if (answer.kind === 'ok') {
+      remise = remiseRelue(remise, answer.value.rows);
+      lectureRemise.recue = new Date().toISOString();
+    }
     renderRemise();
   }
 
@@ -2370,6 +2400,7 @@ if (app) {
       remiseSection.append(line('remise-state', t('codes.cle_refusee')), line('remise-hint', t('codes.cle_refusee_aide')));
       return;
     }
+    remiseSection.append(...luA(lectureRemise));
     for (const [cle, orderIds] of Object.entries(remise.faits)) {
       remiseSection.appendChild(line('remise-fait', `${orderIds.join(' · ')} — ${t(remiseMots(verrouDeCle(cle)).fait)}`));
     }
@@ -2491,6 +2522,7 @@ if (app) {
   const coutSaisie = { orderId: '', d: '' };
   let couts: Readonly<Record<Scenario, CoutLigne>> | null = null;
   let coutNotice: string | null = null;
+  const lectureFlotte: Lecture = { demandee: 0, recue: null };
   const flottePort = () => resolveFlotte(opsKey ?? '');
 
   async function refreshFlotte(): Promise<void> {
@@ -2498,10 +2530,12 @@ if (app) {
       renderFlotte();
       return;
     }
+    lectureFlotte.demandee = Date.now();
     flotteRead = { kind: 'loading' };
     renderFlotte();
     const answer = await flottePort().lire();
     flotteRead = answer.kind === 'ok' ? { kind: 'ok', vue: answer.value } : answer.kind === 'bad_key' ? { kind: 'bad_key' } : { kind: 'failed' };
+    if (answer.kind === 'ok') lectureFlotte.recue = new Date().toISOString();
     // What he typed comes back to him, once, from the book — never overwriting a draft.
     if (answer.kind === 'ok' && answer.value.hypotheses !== null && !hypSaisieChargee) {
       Object.assign(hypSaisie, saisieDepuisHypotheses(answer.value.hypotheses));
@@ -2552,6 +2586,12 @@ if (app) {
     b.addEventListener('click', onClick);
     return b;
   };
+  /** The way back to the book — after a failed read too, since a read on his
+   *  return fires by itself and must leave him a way to ask again. */
+  const relireFlotte = (): HTMLButtonElement =>
+    bouton('reprog-relire flotte-relire', t('flotte.relire'), () => {
+      void refreshFlotte();
+    });
   const entier = (raw: string): number | undefined => {
     const v = raw.trim();
     return v === '' ? undefined : Number(v);
@@ -2571,7 +2611,7 @@ if (app) {
       flotteSection.append(line('reprog-state', t('codes.cle_refusee')), line('reprog-hint', t('codes.cle_refusee_aide')));
       return;
     }
-    flotteSection.appendChild(line('reprog-hint', t('flotte.intro')));
+    flotteSection.append(line('reprog-hint', t('flotte.intro')), ...luA(lectureFlotte));
     for (const fait of flotteFaits) flotteSection.appendChild(line('reprog-fait', t(fait)));
     if (flotteNotice !== null) flotteSection.appendChild(line('reprog-notice flotte-notice', t(flotteNotice)));
     if (flotteRead.kind === 'loading') {
@@ -2579,7 +2619,7 @@ if (app) {
       return;
     }
     if (flotteRead.kind === 'failed') {
-      flotteSection.append(line('reprog-state', t('flotte.echec_lecture')), line('reprog-hint', t('reprog.echec_aide')));
+      flotteSection.append(line('reprog-state', t('flotte.echec_lecture')), line('reprog-hint', t('reprog.echec_aide')), relireFlotte());
       return;
     }
     const vue = flotteRead.vue;
@@ -2839,10 +2879,7 @@ if (app) {
     }
     flotteSection.appendChild(cout);
 
-    const relire = bouton('reprog-relire flotte-relire', t('flotte.relire'), () => {
-      void refreshFlotte();
-    });
-    flotteSection.appendChild(relire);
+    flotteSection.appendChild(relireFlotte());
   }
 
   renderFlotte();
@@ -2851,6 +2888,43 @@ if (app) {
   // FLOTTE-1 — the fleet desk is administrative and sits with the courses
   // and codes desks (the codes desk stays LAST).
   main.append(manifesteHeading, manifesteSection, reprogHeading, reprogSection, remiseHeading, remiseSection, coursesHeading, coursesSection, flotteHeading, flotteSection, codesHeading, codesSection);
+
+  /**
+   * HIS RETURN — the window focused again, or its tab shown again; a real
+   * return often fires both. The five live desks read again, each at most once
+   * a minute and never under his typing. His return is the only thing that
+   * reads: nothing runs behind his back. The codes desk never reads by itself —
+   * its sign-up form keeps no draft — and its « Relire » stays the way.
+   *
+   * A desk with an act on the wire is not read under it — the same lock its
+   * own « Relire » obeys: a list read before the act landed could come back
+   * after the act's own read and put the old list on screen. The act reads
+   * the desk itself when it answers.
+   */
+  const vivants: readonly {
+    readonly section: HTMLElement;
+    readonly lecture: Lecture;
+    readonly occupe: () => boolean;
+    readonly relire: () => Promise<void>;
+  }[] = [
+    { section: manifesteSection, lecture: lectureManifestes, occupe: () => finService.encours !== null, relire: refreshManifestes },
+    { section: reprogSection, lecture: lectureReprog, occupe: () => fixation.enVol !== null || renvoi.enVol !== null, relire: refreshReprog },
+    { section: remiseSection, lecture: lectureRemise, occupe: () => remise.enVol !== null, relire: refreshRemise },
+    { section: coursesSection, lecture: lectureCourses, occupe: () => enVol(retrait), relire: refreshCourses },
+    { section: flotteSection, lecture: lectureFlotte, occupe: () => flotteBusy !== null, relire: refreshFlotte },
+  ];
+  const auRetour = (): void => {
+    if (opsKey === null || document.visibilityState !== 'visible') return;
+    const maintenant = Date.now();
+    const actif = document.activeElement;
+    const enSaisie = actif instanceof HTMLInputElement || actif instanceof HTMLTextAreaElement || actif instanceof HTMLSelectElement ? actif : null;
+    for (const desk of vivants) {
+      if (desk.occupe()) continue;
+      if (relireAuRetour(desk.lecture.demandee, maintenant, enSaisie !== null && desk.section.contains(enSaisie))) void desk.relire();
+    }
+  };
+  window.addEventListener('focus', auRetour);
+  document.addEventListener('visibilitychange', auRetour);
 
   // The REAL service-side deadline, ONE sweep for BOTH stores (WO-4.3).
   setInterval(() => {
