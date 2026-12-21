@@ -260,6 +260,16 @@ const MEDIA_AUDIO_MS = 30_000;
  */
 const CUSTODY_CALLS_PER_BOARD = 30;
 /**
+ * Custody calls one alarm run may make, the pickup road first, the return
+ * keys with what it leaves, as one board read does (`CUSTODY_CALLS_PER_BOARD`):
+ * the platform allows 32 Worker invocations per request and every
+ * service-binding call counts, later ones throw: 32, minus this Worker's own,
+ * minus one spare. A row is begun only when the run can make all its calls,
+ * the least-tried rows first, so the run after one cut short starts at the
+ * rows it did not reach; a cut run sets the alarm again.
+ */
+const CUSTODY_CALLS_PER_ALARM = 30;
+/**
  * PORTE-TABLEAU-1 — custody's two locks beside the buyer's code: the name its
  * unlock takes as `lock`, and the field its lock read gives each one.
  */
@@ -2311,12 +2321,13 @@ export class LogisticsDO {
    * redelivery, so a retry can never double anything; missing config is the
    * honest `no_config` rest, re-checked every flush).
    */
-  private async flushRetourArm(): Promise<number> {
+  private async flushRetourArm(budget: { appels: number; coupe: boolean }): Promise<number> {
     const custody = this.env.CUSTODY;
     const key = this.env.SERA_PRODUCE_SECRET ?? '';
     let worst = 0;
     let changed = false;
-    for (const [assignmentId, row] of Object.entries(this.retours)) {
+    // Least-tried first: see CUSTODY_CALLS_PER_ALARM.
+    for (const [assignmentId, row] of Object.entries(this.retours).sort(([, a], [, b]) => a.armAttempts - b.armAttempts)) {
       if (row.armPhase === 'done') continue;
       if (custody === undefined || key === '') {
         if (row.armRest !== 'no_config') {
@@ -2328,6 +2339,7 @@ export class LogisticsDO {
       }
       let panne: Panne = { reason: 'no_answer' };
       const arm = async (orderId: string, kind: string, secret: string, suffix: string): Promise<boolean> => {
+        budget.appels -= 1;
         try {
           const res = await custody.fetch(new Request('https://custody/produce/secrets/arm', {
             method: 'POST',
@@ -2354,6 +2366,11 @@ export class LogisticsDO {
       // the bag (each ledger consumes them for itself at the handover); an
       // article already armed is not asked again.
       const armes = new Set(row.armes ?? []);
+      // Both keys of every article left, in this run or the next (a bag holds at most ten).
+      if (budget.appels < 2 * (row.orderIds ?? [row.orderId]).filter((id) => !armes.has(id)).length) {
+        budget.coupe = true;
+        continue;
+      }
       // The article whose arm did not land, if one did not.
       let enEchec: string | undefined;
       for (const orderId of row.orderIds ?? [row.orderId]) {
@@ -2401,13 +2418,14 @@ export class LogisticsDO {
    * wire's own taxonomy). Missing config or a readiness fact that never
    * named its supplier are HONEST rests, re-checked every flush.
    */
-  private async flushCustodyProduce(): Promise<number> {
+  private async flushCustodyProduce(budget: { appels: number; coupe: boolean }): Promise<number> {
     const custody = this.env.CUSTODY;
     const key = this.env.SERA_PRODUCE_SECRET ?? '';
     let worst = 0;
     let changed = false;
     let replaced = false;
-    for (const [orderId, row] of Object.entries(this.custodyOutbox)) {
+    // Least-tried first: see CUSTODY_CALLS_PER_ALARM.
+    for (const [orderId, row] of Object.entries(this.custodyOutbox).sort(([, a], [, b]) => a.attempts - b.attempts)) {
       if (row.phase === 'done') continue;
       if (custody === undefined || key === '') {
         if (row.rest !== 'no_config') {
@@ -2425,10 +2443,16 @@ export class LogisticsDO {
         }
         continue;
       }
+      // An open is followed by its arm: both in this run, or neither.
+      if (budget.appels < (row.phase === 'open' ? 2 : 1)) {
+        budget.coupe = true;
+        continue;
+      }
       const next: CustodyProduceRow = { ...row, rest: 'none' };
       let refus: unknown;
       let panne: Panne = { reason: 'no_answer' };
       const post = async (path: string, body: unknown): Promise<boolean> => {
+        budget.appels -= 1;
         try {
           const res = await custody.fetch(new Request(`https://custody${path}`, {
             method: 'POST',
@@ -2507,7 +2531,7 @@ export class LogisticsDO {
       if (next.phase !== 'done') this.nonLivre(SNAP_CUSTODY_OUTBOX, orderId, next.attempts, panne, next.phase === 'arm' ? 'arm' : 'open');
     }
     if (changed) await this.state.storage.put(SNAP_CUSTODY_OUTBOX, this.custodyOutbox);
-    return replaced ? Math.max(worst, await this.flushCustodyProduce()) : worst;
+    return replaced ? Math.max(worst, await this.flushCustodyProduce(budget)) : worst;
   }
 
   /** Reviving is only ever an alarm: the flush re-judges every rest itself.
@@ -2631,12 +2655,14 @@ export class LogisticsDO {
 
   async alarm(): Promise<void> {
     await this.ensureLoaded();
-    const producePending = await this.flushCustodyProduce();
+    const budget = { appels: CUSTODY_CALLS_PER_ALARM, coupe: false };
+    const producePending = await this.flushCustodyProduce(budget);
     // RETOUR-VIVANT-1 — the return keys' arm, same alarm, own state.
-    const retourPending = await this.flushRetourArm();
+    const retourPending = await this.flushRetourArm(budget);
     const pending = Math.max(producePending, retourPending);
-    if (pending > 0) {
-      const backoffMs = Math.min(30_000 * 2 ** Math.min(pending, 7), 3_600_000);
+    if (pending > 0 || budget.coupe) {
+      // A run its budget cut short with nothing failed goes on at once; a failure keeps its backoff.
+      const backoffMs = pending > 0 ? Math.min(30_000 * 2 ** Math.min(pending, 7), 3_600_000) : 0;
       // An act that set an alarm for now while this one ran (an ending's
       // re-arm, an assign) keeps it: the backoff never pushes it back.
       const deja = await this.state.storage.getAlarm().catch(() => null);
