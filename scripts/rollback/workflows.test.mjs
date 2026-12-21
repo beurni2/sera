@@ -505,7 +505,7 @@ test('the stand-ins answer as the installed wrangler and Cloudflare\'s paged ver
     try {
       const l = spawnSync(join(bin, 'pnpm'), ['exec', 'wrangler', 'versions', 'list', '--json'], { encoding: 'utf8' });
       assert.equal(l.status, 0, l.stderr);
-      assert.deepEqual(ids(JSON.parse(l.stdout)), ids(ancienne.slice(-limite)), 'pnpm: wrangler\'s newest ten, oldest first');
+      assert.deepEqual(ids(JSON.parse(l.stdout)), ids(ancienne.slice(-limite)), `pnpm: wrangler's newest ${limite}, oldest first`);
       assert.ok(JSON.parse(l.stdout).every((v) => !('etag' in v)), 'a list carries no etag');
       const page = (no, par) => {
         const f = join(tmp, `page-${no}`);
