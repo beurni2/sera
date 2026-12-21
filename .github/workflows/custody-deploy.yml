@@ -35,7 +35,8 @@ name: custody-deploy
 #   · SERA_CUSTODY_OPS_SECRET_NEXT / SERA_PRODUCE_SECRET_NEXT / SHOP_ARM_SECRET_NEXT
 #     (optional secrets — only during a key change): the new value of a key
 #     this Worker checks, accepted beside the old one until the change is
-#     finished. Delete it from the repo and re-dispatch to close the window.
+#     finished. Delete it from the « production » environment and re-dispatch to close
+#     the window.
 #
 # FAIL-CLOSED: deployed before the secret is set, every gated route answers the
 # one identical 401. Correct, not broken.
@@ -44,7 +45,7 @@ on:
   workflow_dispatch:
     inputs:
       write_shop_progress_secret:
-        description: "Also write the delivery key (SHOP_PROGRESS_SECRET) onto the live custody Worker. This OVERWRITES the value the Worker holds now with this repository's secret; leave it unticked to keep the live value."
+        description: "Also write the delivery key (SHOP_PROGRESS_SECRET) onto the live custody Worker. This OVERWRITES the value the Worker holds now with the « production » environment's secret; leave it unticked to keep the live value."
         type: boolean
         default: false
 
@@ -243,7 +244,7 @@ jobs:
       # KEY CHANGE WINDOW (batch 8) — every key this Worker CHECKS also opens
       # to its `_NEXT` value while one is set, so a sender can move to a new
       # value before the old one stops working. A production secret X_NEXT is put on
-      # the Worker here; once it is gone from the repo, this run deletes it
+      # the Worker here; once it is gone from the « production » environment, this run deletes it
       # from the Worker too, so a finished change never leaves an old value
       # open. Runs AFTER every key above, so a promotion (X = the new value,
       # X_NEXT deleted) never has a moment where only the old value opens.

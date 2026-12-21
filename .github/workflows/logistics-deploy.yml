@@ -36,8 +36,8 @@ name: logistics-deploy
 #     handover verdicts; /intake/task-ready opens to neither.
 #     The changeover: set both here (and re-dispatch), put each value into
 #     its producer's SERA_INTAKE_SECRET and redeploy that producer, then
-#     delete SERA_INTAKE_SECRET from this repo and re-dispatch: with both
-#     producer keys set and the shared one gone from the repo, this workflow
+#     delete SERA_INTAKE_SECRET from the « production » environment and re-dispatch:
+#     with both producer keys set and the shared one gone from it, this workflow
 #     deletes it from the Worker too — until then the shared key still opens
 #     every intake door, so nothing is refused mid-swap. /health answers
 #     `intakeSplit: true` once the swap is finished.
@@ -45,8 +45,8 @@ name: logistics-deploy
 #     SERA_COURSE_LIVREE_SECRET_NEXT / SERA_INTAKE_SHOP_SECRET_NEXT /
 #     SERA_INTAKE_BOUTIK_SECRET_NEXT (optional secrets — only during a key
 #     change): the new value of a key this Worker checks, accepted beside the
-#     old one until the change is finished. Delete it from the repo and
-#     re-dispatch to close the window. The shared SERA_INTAKE_SECRET has none.
+#     old one until the change is finished. Delete it from the « production »
+#     environment and re-dispatch to close the window. The shared SERA_INTAKE_SECRET has none.
 #   · LOGISTICS_BASE (variable, not secret — a public URL) — the deployed
 #     Worker's base URL (e.g. https://logistics-service.<account>.workers.dev),
 #     used by the provenance assertion below. On the FIRST dispatch this may
@@ -294,7 +294,7 @@ jobs:
       # KEY CHANGE WINDOW (batch 8) — every key this Worker CHECKS also opens
       # to its `_NEXT` value while one is set, so a sender can move to a new
       # value before the old one stops working. A production secret X_NEXT is put on
-      # the Worker here; once it is gone from the repo, this run deletes it
+      # the Worker here; once it is gone from the « production » environment, this run deletes it
       # from the Worker too, so a finished change never leaves an old value
       # open. Runs AFTER every key above, so a promotion (X = the new value,
       # X_NEXT deleted) never has a moment where only the old value opens.
