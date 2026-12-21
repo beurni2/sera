@@ -82,7 +82,9 @@ onlyBuiltDependencies:
 # CANON 3.42.0 (Séra redesign, sha d1665df) — the Séra R4 « Slate & Cobalt »
 # tokens at @platform/ui-tokens/sera-r4 (plus 3.41.0's Shop+/Boutik+ packs and
 # the buyer-site size line in the rule book). Faso Premium unchanged.
+# CANON 3.43.0 (sha dc95104) — the answers Séra recorded for the rider's
+# « Je ne peux pas » door, so the rider app's walks may stand in for it.
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#d1665dfcbc7943366626f3057316eeb78fd5a7b3&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#d1665dfcbc7943366626f3057316eeb78fd5a7b3&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#d1665dfcbc7943366626f3057316eeb78fd5a7b3&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#dc95104faa704ecbeaddd87b720287b5d9c9d1a0&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#dc95104faa704ecbeaddd87b720287b5d9c9d1a0&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#dc95104faa704ecbeaddd87b720287b5d9c9d1a0&path:packages/ui-tokens"
