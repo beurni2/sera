@@ -3184,7 +3184,14 @@ export default function App() {
         // one stands (a slow road must not put back what Séra took away).
         if (numero < lectureMontree.current) return 'lu';
         lectureMontree.current = numero;
-        setSignInState((prev) => (prev.kind === 'signed_in' && prev.code === riderCode ? next : prev));
+        // A read that brings nothing new keeps the session on screen as it is:
+        // read every twenty seconds all day, it draws nothing again.
+        setSignInState((prev) =>
+          prev.kind !== 'signed_in' || prev.code !== riderCode || JSON.stringify(prev.session) === JSON.stringify(next.session) ? prev : next,
+        );
+        // What the alerts' outbox owes goes again on every read, even one that
+        // changes nothing; with nothing owed, no file is read for it.
+        if (sosDu.current) setRelanceSos((n) => n + 1);
         // The server's word is in: an act with no answer is now told by the
         // session itself — if this read left after the act did.
         if (numero > incertainDepuis.current) setServiceIncertain(null);
@@ -3635,12 +3642,15 @@ export default function App() {
     }, () => setPersistFailed(true));
   }, [outboxStore]);
   /**
-   * Signed in, every read of his session sends what is owed again (the sender
-   * follows the session). Signed out nothing reads, so an alert Séra did not
+   * Signed in, every read of his session sends what is owed again: the read
+   * itself beats (`refreshSession`), while the outbox holds an alert or the
+   * disk refused one. Signed out nothing reads, so an alert Séra did not
    * take waits on a beat of its own while the phone is online: the same alert,
    * under its command_id, so Séra counts it once.
    */
   const [relanceSos, setRelanceSos] = useState(0);
+  const sosDu = useRef(false);
+  sosDu.current = backlog > 0 || persistFailed;
   const connecteSos = signInState.kind === 'signed_in';
   useEffect(() => {
     if (!WIRED || connectivity !== 'online' || connecteSos || sosRefusFinal || (backlog === 0 && !persistFailed)) return;
