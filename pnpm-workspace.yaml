@@ -82,10 +82,11 @@ onlyBuiltDependencies:
 # CANON 3.42.0 (Séra redesign, sha d1665df) — the Séra R4 « Slate & Cobalt »
 # tokens at @platform/ui-tokens/sera-r4 (plus 3.41.0's Shop+/Boutik+ packs and
 # the buyer-site size line in the rule book). Faso Premium unchanged.
-# CANON 3.43.0 (sha 6a69988) — the answers Séra recorded for the rider's
-# « Je ne peux pas » door, so the rider app's walks may stand in for it, and
-# door message 11: Boutik+ asking whether an order's pickup code was accepted.
+# CANON 3.43.0 (sha bc1560e) — the answers Séra recorded for the rider's
+# « Je ne peux pas » door and the rider's photo door, so the rider app's walks
+# may stand in for them, and door message 11: Boutik+ asking whether an order's
+# pickup code was accepted.
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#6a69988a75260b9b4e7691b31fff52c514f3ad99&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#6a69988a75260b9b4e7691b31fff52c514f3ad99&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#6a69988a75260b9b4e7691b31fff52c514f3ad99&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#bc1560e01b122967e7b5c00c35f0bd5f279c15ee&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#bc1560e01b122967e7b5c00c35f0bd5f279c15ee&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#bc1560e01b122967e7b5c00c35f0bd5f279c15ee&path:packages/ui-tokens"
