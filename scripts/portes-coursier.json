@@ -112,5 +112,11 @@
     "methode": "POST",
     "chemin": "/rider/return/handover",
     "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
+    "chemin": "/rider/photo",
+    "formes": []
   }
 ]
