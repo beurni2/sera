@@ -757,7 +757,7 @@ export function Keypad({ onKey, onBack }: { onKey: (d: string) => void; onBack: 
         if (k === 'blank') return <View key={i} style={styles.keyBlank} />;
         const isBack = k === 'back';
         return (
-          <Pressable key={i} style={({ pressed }) => [styles.key, pressed && styles.keyPressed]} onPress={() => (isBack ? onBack() : onKey(k))} accessibilityRole="button" accessibilityLabel={isBack ? 'Effacer' : k}>
+          <Pressable key={i} style={({ pressed }) => [styles.key, pressed && styles.keyPressed]} onPress={() => (isBack ? onBack() : onKey(k))} accessibilityRole="button" accessibilityLabel={isBack ? t('drop.effacer') : k}>
             {/* planche R10: « ⌫ ». U+232B is not in the Bricolage subset (nor in
                 Google's Bricolage), so it renders via the platform symbol fallback —
                 identical to the planche's browser fallback. */}
