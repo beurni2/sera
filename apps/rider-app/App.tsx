@@ -956,7 +956,15 @@ export default function App() {
 
   const riderCode = signInState.kind === 'signed_in' ? signInState.code : null;
   const liveSession = signInState.kind === 'signed_in' ? signInState.session : null;
-  const liveAssignment = signInState.kind === 'signed_in' ? signInState.session.assignment : null;
+  /**
+   * « Je ne peux pas » that Séra took — its 200, or a read that no longer
+   * offers him the course after an answer with none: the offer leaves the
+   * screen at once and for good. A read that left before his answer still
+   * carries it, and must not draw it again.
+   */
+  const [courseLaissee, setCourseLaissee] = useState<string | null>(null);
+  const liveAssignment =
+    signInState.kind === 'signed_in' && signInState.session.assignment?.assignmentId !== courseLaissee ? signInState.session.assignment : null;
   /**
    * COLIS-FOURNISSEUR-1 — the package this course carries, or null. The
    * whole-bag gestures (verification, seal, road, door evidence, « Un
@@ -1385,8 +1393,9 @@ export default function App() {
   const derniereCourse = useRef<{ code: string; orderId: string; tenue: boolean; finie: boolean } | null>(null);
   const [courseQuittee, setCourseQuittee] = useState<'fermee' | 'reprise' | null>(null);
   /** R15 — the course offered on screen and its answer-by time (Séra's, never
-   *  a phone timer), and the book's own reason when it refused his accord: a
-   *  course that leaves before he held it is told by its own fact. */
+   *  a phone timer), and the book's own reason when it refused his answer —
+   *  his accord or his « Je ne peux pas »: a course that leaves before he held
+   *  it is told by its own fact. */
   const offreVue = useRef<{ id: string; avant: string | null } | null>(null);
   const refusAccord = useRef<{ id: string; refus: 'unknown_assignment' | 'not_active' | 'autre' } | null>(null);
   const [raisonIndispo, setRaisonIndispo] = useState<'delai' | 'refus' | 'reprise'>('reprise');
@@ -1460,6 +1469,21 @@ export default function App() {
     derniereCourse.current = null;
     if (avant !== null && avant.code === riderCode && !avant.finie) quitter(avant.tenue ? 'fermee' : 'reprise');
   }, [riderCode, connecte, dwellOrderId, courseTenue, courseFinie, riderIdSession, derniereCourseStore, garderEtape, quitter]);
+  /**
+   * The course ends on this phone by his own answer: no card says Séra took it
+   * back, and the phone's record of it is finished, so a relaunch never brings
+   * the card back. The record is marked before the read that takes the course
+   * away is drawn.
+   */
+  const laisserCourse = useCallback((assignmentId: string, orderId: string) => {
+    const avant = derniereCourse.current;
+    if (avant !== null && avant.orderId === orderId && riderIdSession !== null) {
+      derniereCourse.current = { ...avant, finie: true };
+      const riderId = riderIdSession;
+      garderEtape('course', () => rememberDerniereCourse(derniereCourseStore, { orderId, riderId, tenue: avant.tenue, finie: true }));
+    }
+    setCourseLaissee(assignmentId);
+  }, [riderIdSession, derniereCourseStore, garderEtape]);
   const colisGardes = liveSession?.manifest.custodyCount ?? 0;
   useEffect(() => {
     if (liveAssignment === null) return;
@@ -3054,6 +3078,11 @@ export default function App() {
   /** The accord with no readable answer, and the read number it was sent
    *  after: only a read that left later can settle it. */
   const accordIncertain = useRef<{ id: string; depuis: number } | null>(null);
+  // « Je ne peux pas » on its way: said on screen, and no second answer goes.
+  const [refusEnvoi, setRefusEnvoi] = useState(false);
+  /** « Je ne peux pas » with no readable answer, the course it named, and the
+   *  read number it was sent after: only a read that left later settles it. */
+  const refusIncertain = useRef<{ id: string; orderId: string; depuis: number } | null>(null);
   /**
    * Séra R4 (pack R10–R11, R60–R62) — what the service acts left to say,
    * each the server's word or its silence, never a hope:
@@ -3105,6 +3134,8 @@ export default function App() {
   const propositionId = liveAssignment !== null && liveAssignment.status !== 'acknowledged' ? liveAssignment.assignmentId : null;
   useEffect(() => {
     if (propositionId === null) return;
+    // What Séra said of his answer to the last offer is not about this one.
+    setServiceAvis((avant) => (avant === 'course.refus_recu' ? null : avant));
     setFinDemandee(false);
     // Its answer window runs: the offer is shown, not left behind a tab or
     // the account sheet.
@@ -3158,6 +3189,19 @@ export default function App() {
           accordIncertain.current = null;
           setAccordRelu(doute.id);
         }
+        // His « Je ne peux pas » with no answer, read back: still offered to
+        // him, Séra has no answer and he may answer again; gone, it ends as his
+        // decline — decided here, before this read is drawn without it.
+        const refus = refusIncertain.current;
+        if (refus !== null && numero > refus.depuis) {
+          refusIncertain.current = null;
+          if (next.session.assignment?.assignmentId === refus.id) {
+            setServiceAvis((avant) => (avant === 'course.refus_incertain' ? 'course.refus_pas_recu' : avant));
+          } else {
+            laisserCourse(refus.id, refus.orderId);
+            setServiceAvis((avant) => (avant === 'course.refus_incertain' ? null : avant));
+          }
+        }
         return 'lu';
       }
       // …but a 401 is final for this code (see `codeMort`): back to the field.
@@ -3167,7 +3211,7 @@ export default function App() {
       }
       return next.kind === 'refused' && next.why === 'offline' ? 'hors_reseau' : 'echec';
     }, () => 'echec' as const);
-  }, [sessionPort, riderCode, codeMort]);
+  }, [sessionPort, riderCode, codeMort, laisserCourse]);
   /** « Actualiser » (pack R06, R11, R12, R61): the session read again, on his
    *  tap, with the wait said and the failure named — never an act resent. */
   const relireAvec = useCallback((siLu: (() => void) | null) => {
@@ -3357,6 +3401,57 @@ export default function App() {
     },
     [shiftActs, riderCode, serviceBusy, refreshSession, codeMort],
   );
+  /**
+   * « JE NE PEUX PAS » (founder 2026-12-21: « Add a quiet « Je ne peux pas »
+   * under « Accepter ». The course goes back in the queue at once. »). His
+   * answer goes once, on his code, and only Séra's 200 says it was received.
+   * It is never queued: with no network nothing left the phone, he is told so,
+   * and the offer and its answer-by time stay with both answers. With no
+   * readable answer Séra may have it: the next read of his session settles it.
+   */
+  const refuserCourse = useCallback(
+    (assignmentId: string, orderId: string) => {
+      if (riderCode === null || serviceBusy) return;
+      setServiceBusy(true);
+      setRefusEnvoi(true);
+      setServiceAvis(null);
+      void shiftActs.refuserCourse(riderCode, assignmentId).then((r) => {
+        const fini = (): void => {
+          setServiceBusy(false);
+          setRefusEnvoi(false);
+        };
+        if (r.ok) {
+          fini();
+          laisserCourse(assignmentId, orderId);
+          setServiceAvis('course.refus_recu');
+          void refreshSession();
+          return;
+        }
+        if (r.reason === 'refused') {
+          // The book said no: the course was no longer his to answer — told as
+          // a refused accord is, and the read that follows takes it away.
+          refusAccord.current = { id: assignmentId, refus: r.refus };
+          setServiceAvis(r.refus === 'not_active' ? 'course.repartie' : 'course.plus_pour_vous');
+          void refreshSession().finally(fini);
+          return;
+        }
+        fini();
+        // A 401 is the code's death, never « no answer » (pack R67).
+        if (r.reason === 'unauthorized') {
+          codeMort(riderCode);
+          return;
+        }
+        if (r.reason === 'offline') {
+          setServiceAvis('course.refus_hors_reseau');
+          return;
+        }
+        refusIncertain.current = { id: assignmentId, orderId, depuis: lectureSeq.current };
+        setServiceAvis('course.refus_incertain');
+        void refreshSession();
+      });
+    },
+    [shiftActs, riderCode, serviceBusy, refreshSession, codeMort, laisserCourse],
+  );
   // The course Séra took the accord for is open, or gone: the line has said its part.
   useEffect(() => {
     if (liveAssignment !== null && liveAssignment.status !== 'acknowledged') return;
@@ -3370,6 +3465,10 @@ export default function App() {
     const encoreOfferte = liveAssignment !== null && liveAssignment.assignmentId === accordRelu && liveAssignment.status !== 'acknowledged';
     setServiceAvis((avant) => (avant !== 'course.accord_incertain' ? avant : encoreOfferte ? 'course.accord_pas_recu' : null));
   }, [accordRelu, liveAssignment]);
+  /** An answer to the offer is in the air, or Séra's word on it is not read
+   *  back yet: neither answer may go. */
+  const reponseEnVol =
+    serviceBusy || serviceAvis === 'course.accord_incertain' || serviceAvis === 'course.accord_recu' || serviceAvis === 'course.refus_incertain';
   const screen = stack[stack.length - 1] ?? START;
   const active = world.courses.find((c) => c.id === activeId) ?? null;
   const allChecked = POLICY_CHECK_IDS.every((id) => checks[id] === true);
@@ -4885,11 +4984,21 @@ export default function App() {
                     />
                   ) : null}
                   {accordEnvoi ? <FasoNotice tone="info" live lines={[t('course.accord_attente')]} /> : null}
+                  {refusEnvoi ? <FasoNotice tone="info" live lines={[t('course.refus_attente')]} /> : null}
                   <FasoPrimaryButton
                     label={t(serviceBusy ? 'acts.sending' : 'course.accepter')}
-                    disabled={serviceBusy || serviceAvis === 'course.accord_incertain' || serviceAvis === 'course.accord_recu'}
+                    disabled={reponseEnVol}
                     onPress={() => accepterCourse(liveAssignment.assignmentId)}
                   />
+                  {/* The second answer whispers under the one primary action,
+                      and is not there while an answer to this offer is
+                      unsettled (the « Rester » rule): never two in the air. */}
+                  {reponseEnVol ? null : (
+                    <FasoSecondaryButton
+                      label={t('course.refuser')}
+                      onPress={() => refuserCourse(liveAssignment.assignmentId, liveAssignment.orderId)}
+                    />
+                  )}
                 </>
               ) : allerAuRamassage ? (
                 /* R16 « Aller au ramassage » (R17 when her repère has not
