@@ -32,6 +32,12 @@
   {
     "producteur": "sera",
     "methode": "POST",
+    "chemin": "/rider/assignment/decline",
+    "formes": []
+  },
+  {
+    "producteur": "sera",
+    "methode": "POST",
     "chemin": "/rider/sos",
     "formes": []
   },
