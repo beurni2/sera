@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolveEvidenceCapture, type PhotoSource } from '../src/net/evidence-capture';
+import { httpEvidenceCapture, resolveEvidenceCapture, type PhotoSource } from '../src/net/evidence-capture';
 import { createManualConnectivity } from '../src/offline/connectivity';
 
 /**
@@ -23,7 +23,10 @@ import { createManualConnectivity } from '../src/offline/connectivity';
  *    no ref; the store out of reach (502) or without storage (503), a dropped
  *    connection, no answer in time → unreachable;
  *  · no network → offline; no logistics address, or no code to send → this
- *    build cannot store a photo, and the camera stays closed.
+ *    build cannot store a photo, and the camera stays closed;
+ *  · a 201 that does not name the ref AND the type the store derived — the
+ *    door never gives one, something between the phone and Séra can — is not
+ *    a stored photo: unreachable, never a ref for the ledger.
  */
 
 const LOGISTIQUE = 'https://logistics.test';
@@ -233,5 +236,32 @@ describe('each answer of the door, as the screen needs it', () => {
 
     expect(outcome).toEqual({ ok: false, reason: 'offline' });
     expect(adresses(porte), 'nothing was sent').toEqual([]);
+  });
+});
+
+describe('a 201 that does not name what was stored', () => {
+  // Not a form of Séra's door: its 201 always names the ref and the type the
+  // store derived. These answers come from something between the phone and
+  // Séra, handed straight to the port's own fetch; the door stand-in above is
+  // not used, and its bounds stay as written.
+  it('without the store’s ref, or without the type it derived, a 201 is not a stored photo: unreachable, never a ref for the ledger', async () => {
+    const corps: (Record<string, unknown> | string)[] = [
+      { ref: REF },
+      { ref: REF, contentType: '' },
+      { contentType: 'image/jpeg' },
+      { ref: '   ', contentType: 'image/jpeg' },
+      '<html>Bienvenue</html>',
+    ];
+    const lues: string[] = [];
+    const port = httpEvidenceCapture(LOGISTIQUE, appareil().source, enLigne(), async (input, init) => {
+      lues.push(`${init?.method ?? 'GET'} ${input}`);
+      const c = corps[lues.length - 1]!;
+      return typeof c === 'string' ? new Response(c, { status: 201, headers: { 'Content-Type': 'text/html' } }) : Response.json(c, { status: 201 });
+    });
+    const issues: unknown[] = [];
+    for (let i = 0; i < corps.length; i += 1) issues.push(await port.captureAndUpload(CODE));
+
+    expect(lues, 'each answer was asked of the door and read').toEqual(corps.map(() => PORTE));
+    expect(issues).toEqual(corps.map(() => ({ ok: false, reason: 'unreachable' })));
   });
 });
