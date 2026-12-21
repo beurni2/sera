@@ -1,6 +1,6 @@
 import { DoorReferenceMessageV1Schema, DoorSignalMessageV1Schema, DropCodeArmMessageV1Schema } from '@platform/contracts';
 import { CORRELATION_HEADER, correlationIdFrom, createLogger } from '@sera/observability';
-import { CustodyDO, idJournal, nomErreur } from './custody-do.js';
+import { CustodyDO, PREFIXE_DECISION_AUTO, PREFIXE_REJUGE, idJournal, nomErreur } from './custody-do.js';
 import { PackageClaimDO } from './package-claim-do.js';
 import { cheminRestauration, porteRestauration } from './restauration.js';
 import { admis, refusLimite, type Limiteur } from '../src/limite.js';
@@ -713,6 +713,15 @@ async function repondre(request: Request, env: Env, resolu: { orderId?: string; 
     resolu.orderId = orderId;
     if (!isUsableOrderId(orderId)) {
       return Response.json({ ok: false, reason: 'order_id_not_usable' }, { status: 400 });
+    }
+
+    // The object's own two act names (custody-do.ts) are never a caller's: the
+    // object reads an id with its spaces trimmed, so this check does too.
+    const commandId = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)['command_id']
+      : undefined;
+    if (typeof commandId === 'string' && [PREFIXE_DECISION_AUTO, PREFIXE_REJUGE].some((p) => commandId.trim().startsWith(p))) {
+      return Response.json({ ok: false, reason: 'command_id_reserved' }, { status: 400 });
     }
 
     // Asked only once the order is named and bounded: the course question is

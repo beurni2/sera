@@ -96,6 +96,16 @@ import { PREFIXE_RESTAURATION, repondreRestauration } from './restauration.js';
 
 export const CUSTODY_ACTOR = 'ops:sera:fondateur';
 
+/**
+ * The two act names the object builds for its own acts: the decision that
+ * follows a proof (`autoDecideAfterEvidence`) and a door payment judged again
+ * once her accord lands (`rejugerPaiementApresAccord`). Each is logged once,
+ * by its name, so the name must always be free when its moment comes: the
+ * door (index.ts) refuses a caller's act under either, before the object.
+ */
+export const PREFIXE_DECISION_AUTO = 'auto-decide-';
+export const PREFIXE_REJUGE = 'rejuge-';
+
 const CHAIN_KEY = 'custody:chain:v1';
 /** One key PER COMMAND (verifier MAJOR, round 2) — never one array in one
  *  value. `seq` is zero-padded to 12 digits so the lexicographic order
@@ -2257,7 +2267,7 @@ export class CustodyDO {
   private async autoDecideAfterEvidence(evidenceCommandId: string): Promise<void> {
     const cmd: CustodyCommand = {
       kind: 'decide_validation',
-      command_id: `auto-decide-${evidenceCommandId}`,
+      command_id: `${PREFIXE_DECISION_AUTO}${evidenceCommandId}`,
       at: new Date().toISOString(),
     };
     if (this.priorFor(cmd).kind !== 'none') return;
@@ -2320,7 +2330,7 @@ export class CustodyDO {
     if (paiement === undefined) return;
     const cmd: CustodyCommand = {
       kind: 'door_signal',
-      command_id: `rejuge-${paiement.command_id}`,
+      command_id: `${PREFIXE_REJUGE}${paiement.command_id}`,
       event: paiement.event,
       doorRule: 3,
       at: new Date().toISOString(),
