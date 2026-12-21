@@ -85,6 +85,16 @@ export type AccepterCourseResult =
   | { readonly ok: false; readonly reason: 'unauthorized' | 'offline' | 'unreachable' }
   | { readonly ok: false; readonly reason: 'refused'; readonly refus: 'unknown_assignment' | 'not_active' | 'autre' };
 
+/** « Je ne peux pas ». `refused` is the door's own two names only —
+ *  `not_active` (409: answered, expired back to the queue, or settled) and
+ *  `unknown_assignment` (404: not his). Any other answer may hide a decline
+ *  the book took, so it is `unreachable`, settled by the next read of his
+ *  session — never read as a decline, never as a refusal. */
+export type RefuserCourseResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: 'unauthorized' | 'offline' | 'unreachable' }
+  | { readonly ok: false; readonly reason: 'refused'; readonly refus: 'unknown_assignment' | 'not_active' };
+
 export interface ShiftActsPort {
   ackPrivacy(code: string): Promise<AckPrivacyResult>;
   startShift(code: string): Promise<ActeServiceResult>;
@@ -93,6 +103,11 @@ export interface ShiftActsPort {
    *  `/rider/assignment/ack` route existed from SE-LIVE-4b and, like the
    *  shift routes before it, was called by NOTHING. */
   accepterCourse(code: string, assignmentId: string): Promise<AccepterCourseResult>;
+  /** The founder (2026-12-21): « Add a quiet « Je ne peux pas » under
+   *  « Accepter ». The course goes back in the queue at once. » Only Séra's
+   *  200 says his answer was received, and it is never queued: the service
+   *  itself holds that a decline queued offline confers nothing. */
+  refuserCourse(code: string, assignmentId: string): Promise<RefuserCourseResult>;
 }
 
 /** The 200 body → the registry's new shift state, or null when the body is not
@@ -220,6 +235,23 @@ export function httpShiftActs(
       }
       return { ok: false, reason: 'unreachable' };
     },
+    async refuserCourse(code: string, assignmentId: string): Promise<RefuserCourseResult> {
+      if (connectivity.current() === 'offline') return { ok: false, reason: 'offline' };
+      const res = await fetchWithin(fetchFn, `${root}/rider/assignment/decline`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assignmentId }),
+      }, timeoutMs);
+      if (res === null) return { ok: false, reason: 'unreachable' };
+      if (res.status === 401) return { ok: false, reason: 'unauthorized' };
+      const body = (await res.json().catch(() => null)) as unknown;
+      const champ = (nom: string): unknown =>
+        body !== null && typeof body === 'object' ? (body as Record<string, unknown>)[nom] : undefined;
+      if (res.status === 200 && champ('ok') === true) return { ok: true };
+      if (res.status === 409 && champ('reason') === 'not_active') return { ok: false, reason: 'refused', refus: 'not_active' };
+      if (res.status === 404 && champ('reason') === 'unknown_assignment') return { ok: false, reason: 'refused', refus: 'unknown_assignment' };
+      return { ok: false, reason: 'unreachable' };
+    },
   };
 }
 
@@ -237,6 +269,9 @@ export function demoShiftActs(): ShiftActsPort {
       return { ok: false, reason: 'unauthorized' };
     },
     async accepterCourse(): Promise<AccepterCourseResult> {
+      return { ok: false, reason: 'unauthorized' };
+    },
+    async refuserCourse(): Promise<RefuserCourseResult> {
       return { ok: false, reason: 'unauthorized' };
     },
   };
