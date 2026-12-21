@@ -26,28 +26,32 @@ import { armerAppareil, lancementsAppareil, refuserPermission } from './doubles/
  *    reachable, after a failed one the camera comes back with the reason.
  *
  * Only native boundaries are doubled (the camera sheet, the manipulator, each
- * with its bounds at its top) and only `fetch` is faked. The media service is
- * not in this repository; its stand-in below refuses exactly what it refuses.
+ * with its bounds at its top) and only `fetch` is faked. The photo goes to
+ * Séra's door, which hands back the media service's answer as it came; the
+ * media service is not in this repository, and the door's stand-in below
+ * refuses exactly what it refuses.
  */
 
 const BUDGET = 307_200;
 const CODE = 'SR-ABCD-EFGH-JKMN';
 const ORDER = 'ord-photo-1';
-const MEDIA_KEY = 'cle-ecriture-rendu';
 
 /**
- * ═══ THE MEDIA SERVICE'S STAND-IN — never kinder than the service ═══
+ * ═══ SÉRA'S PHOTO DOOR'S STAND-IN — never kinder than the door ═══
  *
- * Certified to Boutik+ `services/media-service` at d1ecbbe: the write gate
- * answers 401 for a wrong key; `ProductMediaService.upload` (`src/media.ts`
- * l.596-608) refuses, IN THIS ORDER, an empty body, a body over 5 MiB
- * (l.43), bytes that are not JPEG or PNG by their magic, a JPEG whose frame
- * size cannot be read (`imageDimensions`, l.161-180, copied below), and a
- * side over 2048 or under 200 (l.41-42) — each as `400 { error: 'rejected',
- * reason }`; a stored photo answers `201 { ref, contentType, width, height,
- * byteLength, thumbToken }` (`worker/index.ts` l.472-477). It can be HELD, so
- * a walk can look at the screen while the upload is in flight, and can drop
- * the connection, as a stall's network does.
+ * `POST /rider/photo` on the logistics address answers `401 { error:
+ * 'unauthorized' }` to a Bearer that is not the rider's code, and otherwise
+ * hands back the media service's answer as it came. That answer is certified
+ * to Boutik+ `services/media-service` at d1ecbbe: `ProductMediaService.upload`
+ * (`src/media.ts` l.596-608) refuses, IN THIS ORDER, an empty body, a body
+ * over 5 MiB (l.43), bytes that are not JPEG or PNG by their magic, a JPEG
+ * whose frame size cannot be read (`imageDimensions`, l.161-180, copied
+ * below), and a side over 2048 or under 200 (l.41-42) — each as `400 {
+ * error: 'rejected', reason }`; a stored photo answers `201 { ref,
+ * contentType, width, height, byteLength, thumbToken }` (`worker/index.ts`
+ * l.472-477). It can be HELD, so a walk can look at the screen while the
+ * upload is in flight, and can drop the connection, as a stall's network
+ * does.
  */
 interface Media {
   readonly bodies: Uint8Array[];
@@ -74,18 +78,18 @@ function refusee(reason: string): Response {
   return new Response(JSON.stringify({ error: 'rejected', reason }), { status: 400, headers: { 'Content-Type': 'application/json' } });
 }
 
-function brancherMedia(): Media {
+function brancherPorte(): Media {
   const m: Media = { bodies: [], refs: [], gate: null, open: () => undefined, coupe: false };
   const inner = globalThis.fetch as (input: string, init?: RequestInit) => Promise<Response>;
   (globalThis as { fetch: unknown }).fetch = async (input: string, init?: RequestInit): Promise<Response> => {
     const url = new URL(input);
-    if (url.host !== 'media.test' || url.pathname !== '/media' || init?.method !== 'POST') return inner(input, init);
+    if (url.host !== 'logistics.test' || url.pathname !== '/rider/photo' || init?.method !== 'POST') return inner(input, init);
     const raw = init.body as unknown;
     const bytes = raw instanceof Uint8Array ? raw : new Uint8Array(0);
     m.bodies.push(bytes);
     if (m.gate !== null) await m.gate;
     if (m.coupe) throw new TypeError('Network request failed');
-    if ((init.headers as Record<string, string> | undefined)?.['X-Write-Key'] !== MEDIA_KEY) {
+    if (new Headers(init.headers).get('Authorization') !== `Bearer ${CODE}`) {
       return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
     }
     if (bytes.length === 0) return refusee('empty');
@@ -150,7 +154,7 @@ async function aLEcart(): Promise<{ s: Screen; w: Wire; m: Media }> {
   state.codeVerification = 'K7M-9PQ';
   state.codeScelle = 'SC-4K7M-9PQR';
   const w = wire([logistiqueCourse(state, ORDER), custody]);
-  const m = brancherMedia();
+  const m = brancherPorte();
   const s = await mountRider();
   await s.type(CODE);
   await s.press('Me connecter');
@@ -178,14 +182,12 @@ beforeEach(() => {
   __resetFiles();
   __modeChargement(null);
   wiredEnv();
-  process.env['EXPO_PUBLIC_SERA_MEDIA_WRITE_KEY'] = MEDIA_KEY;
 });
 afterEach(() => {
   ecran?.unmount();
   ecran = null;
   armerManipulateur(null);
   armerAppareil(null);
-  delete process.env['EXPO_PUBLIC_SERA_MEDIA_WRITE_KEY'];
 });
 
 describe('the camera refused in the phone’s own dialog', () => {
