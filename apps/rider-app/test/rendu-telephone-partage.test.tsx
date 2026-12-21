@@ -59,6 +59,8 @@ interface Monde {
   coursePourB: boolean;
   /** Codes whose course logistics does not count yet at custody's door. */
   nonComptes: Set<string>;
+  /** Custody's pickup check gives no answer: the check stays in the air. */
+  verificationMuette: boolean;
   appels: Appel[];
 }
 
@@ -93,6 +95,7 @@ function brancher(m: Monde): void {
       return json(a.status, a.json);
     }
     if (path === '/rider/verification') {
+      if (m.verificationMuette) throw new TypeError('Network request failed');
       if (m.nonComptes.has(code)) return json(403, { ok: false, reason: 'rider_not_assigned' });
       const checks = body?.['checkResults'] as Record<string, unknown> | undefined;
       const refused = checks === undefined || Object.values(checks).some((v) => v !== true);
@@ -154,7 +157,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const monde = (): Monde => ({ course: freshCourse(), annulee: false, morts: new Set(), sansNomRepond: true, coursePourB: false, nonComptes: new Set(), appels: [] });
+const monde = (): Monde => ({ course: freshCourse(), annulee: false, morts: new Set(), sansNomRepond: true, coursePourB: false, nonComptes: new Set(), verificationMuette: false, appels: [] });
 
 describe('one phone, two riders in a row', () => {
   it('A raises an alert with no network and leaves; B signs in: A\'s alert leaves with no name, never under B or with A\'s course, and B\'s own alert is his', async () => {
@@ -310,6 +313,54 @@ describe('one phone, two riders: what the phone remembers of a course is its own
     expect(m.appels.filter((x) => x.path === '/rider/verification'), 'no second check').toHaveLength(1);
     expect(m.appels.filter((x) => x.path === '/rider/custody/begin').length, 'no second seal').toBe(scellements);
     expect(memoire(), 'the phone kept his course').toContain(ORDER_A);
+    s.unmount();
+  }, 30_000);
+});
+
+/** The steps custody answered, alone (the course's own record is apart). */
+const etapes = (): string => disk.__files()['sera-act-memory.json'] ?? '';
+
+describe('one phone, two riders: a course taken back, its page closed', () => {
+  it('A sends his check at the stall and no answer comes; his course is taken back and he closes its page; his code is taken back and B signs in: the phone keeps nothing of A\'s course', async () => {
+    const m = monde();
+    m.course.ramassageConfirmeAt = '2026-12-08T08:00:00.000Z';
+    m.course.codeVerification = 'K7M-9PQ';
+    m.course.codeScelle = 'SC-4K7M-9PQR';
+    m.verificationMuette = true;
+    brancher(m);
+    const s = await mountRider();
+    await s.type(CODE_A);
+    await s.press('Me connecter');
+    await s.press('Accepter la course');
+    await s.press('Oui', 2);
+    await s.press('Oui', 1);
+    await s.press('Oui', 0);
+    await s.press('Envoyer la vérification');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(etapes(), 'the phone keeps the check that may have reached Séra').toContain(ORDER_A);
+
+    // Shop+ cancels: Séra takes the course back, and A closes its page by
+    // reading his session again — its one way on.
+    m.annulee = true;
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows(REPRISE), ecran(s)).toBe(true);
+    await s.press('Actualiser');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.texts().length, 'the tree survived the close').toBeGreaterThan(0);
+    expect(s.shows(REPRISE), ecran(s)).toBe(false);
+
+    // The founder takes A's code back, and B signs in on the same phone.
+    m.morts.add(CODE_A);
+    await s.poll();
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Me reconnecter'), `back to the sign-in: ${ecran(s)}`).toBe(true);
+    await s.type(CODE_B);
+    await s.press('Me reconnecter');
+    for (let i = 0; i < 6; i += 1) await s.settle();
+    expect(s.shows('En ligne'), `B is in service: ${ecran(s)}`).toBe(true);
+    expect(s.shows(REPRISE), `A's card under B: ${ecran(s)}`).toBe(false);
+    expect(memoire(), 'the phone still keeps A\'s course under B').not.toContain(ORDER_A);
     s.unmount();
   }, 30_000);
 });
