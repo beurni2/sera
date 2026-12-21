@@ -198,6 +198,8 @@ test('the window comes back: each live desk reads again ONCE — not within the 
     .poll(() => lus(fil), 'shown again reads each live desk once; going behind read nothing')
     .toEqual({ plateau: 15, flotte: 3, coursiers: 1, codes: 1 });
   await lusA(page, VIVANTS, '09:04');
+  // Once every desk shows 09:04 all reads have landed, so a count that only passed through 15 is caught here.
+  expect(lus(fil), 'going behind read nothing').toEqual({ plateau: 15, flotte: 3, coursiers: 1, codes: 1 });
 
   // 09:05:15 — a real return fires both events: still one read per desk.
   await page.clock.fastForward(65_000);
