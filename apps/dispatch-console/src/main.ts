@@ -249,6 +249,14 @@ style.textContent = `
     display: grid;
     gap: var(--space-lg);
   }
+  /* The practice part keeps main's rhythm, inside a dashed frame — dashed, as
+     a queued SOS is: shown, and not real. */
+  .entrainement {
+    display: grid;
+    gap: var(--space-lg);
+    padding: var(--space-lg);
+    border: var(--hair-strong) dashed var(--hairline-strong);
+  }
   h2 {
     margin: 0 0 var(--space-sm) 0;
     font-size: var(--type-label);
@@ -651,11 +659,21 @@ if (app) {
 
   const main = document.createElement('main');
 
-  // WO-6.3 — the SOS alert lands at the TOP, ahead of every queue item and
-  // visually the loudest. It is EMPTY until an incident is raised (an always-on
-  // alert would be a fake alarm); the sandbox « (aperçu) » levers below raise
-  // one. Custody stays legible: the rider still holds the package — never
-  // orphaned.
+  // Everything down to the drill line is practice — a made-up rider, a made-up
+  // SOS, a course nobody carries. One section holds it under one heading that
+  // says so, so none of it passes for live work; the live desks come after it.
+  const entrainement = document.createElement('section');
+  entrainement.className = 'entrainement';
+  const entrainementTitre = document.createElement('h2');
+  entrainementTitre.textContent = t('console.entrainement_titre');
+  entrainement.appendChild(entrainementTitre);
+  main.appendChild(entrainement);
+
+  // WO-6.3 — the SOS alert lands at the TOP of the practice part, ahead of
+  // every queue item and visually the loudest. It is EMPTY until an incident is
+  // raised (an always-on alert would be a fake alarm); the sandbox « (aperçu) »
+  // levers below raise one. Custody stays legible: the rider still holds the
+  // package — never orphaned.
   const incidentSection = document.createElement('section');
   incidentSection.className = 'sos-alert';
   incidentSection.hidden = true;
@@ -758,7 +776,7 @@ if (app) {
   heading.textContent = t('console.ready_queue');
   const body = document.createElement('div');
   body.id = 'queue-body';
-  main.append(incidentSection, heading, body);
+  entrainement.append(incidentSection, heading, body);
 
   const render = (status?: { key: string; deadlineIso?: string; doneTaskId?: string }) => {
     body.replaceChildren();
@@ -934,7 +952,7 @@ if (app) {
     renderBoard();
   });
   boardDemo.append(boardNormalBtn, boardIncidentBtn);
-  main.append(boardHeading, boardSection, boardDemo);
+  entrainement.append(boardHeading, boardSection, boardDemo);
 
   // WO-6.9-d — the EXCEPTIONS DESK (D4): every failed delivery lands here with a
   // STRUCTURED reason + evidence, and the dispatcher applies EXACTLY ONE outcome
@@ -1013,7 +1031,7 @@ if (app) {
     renderDesk();
   });
   deskDemo.append(deskRoutineBtn, deskIncidentBtn);
-  main.append(deskHeading, deskSection, deskDemo);
+  entrainement.append(deskHeading, deskSection, deskDemo);
 
   // WO-6.9-e — the BREAK-GLASS honest shell (D5, PART 8 §5, the maker-checker
   // seam). The dispatcher's surface: the HandoffAuthorization state machine
@@ -1084,7 +1102,7 @@ if (app) {
     bgGroundBtn.hidden = true;
   });
   bgControls.append(bgGroundBtn);
-  main.append(bgHeading, bgSection, bgControls);
+  entrainement.append(bgHeading, bgSection, bgControls);
 
   // WO-2.2 — follow-up: the delivery-outcome timeline on the canonical
   // families. The pickup check-up time is custody's, shown per order on the
@@ -1123,7 +1141,7 @@ if (app) {
     row.textContent = `${outcome.at} · ${t(`console.family_${outcome.family}`)} · ${t(`console.reason_${outcome.reason}`)}`;
     followCard.appendChild(row);
   }
-  main.append(followHeading, followCard);
+  entrainement.append(followHeading, followCard);
 
   // WO-6.3 — sandbox « (aperçu) » levers that raise the demo SOS incident into
   // the alert at the top (never faked as a live safety stream), mirroring the
@@ -1146,7 +1164,7 @@ if (app) {
     renderIncident();
   });
   sosDemo.append(raiseBtn, raiseQueuedBtn);
-  main.append(sosDemo);
+  entrainement.append(sosDemo);
 
   // WO-6.9-e — D6 drill status: the SOS raise→ack path above IS the drill
   // mechanism (WO-6.3, verified present). This line is HONEST about the pre-pilot
@@ -1155,7 +1173,7 @@ if (app) {
   const drillStatus = document.createElement('p');
   drillStatus.className = 'drill-status';
   drillStatus.textContent = t('console.drill_status');
-  main.append(drillStatus);
+  entrainement.append(drillStatus);
 
   /* ─────────────────── SE-LIVE-4e — THE RIDER CODE DESK ────────────────────
    *
