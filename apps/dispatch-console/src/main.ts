@@ -1834,7 +1834,7 @@ if (app) {
     const relire = document.createElement('button');
     relire.className = 'courses-relire';
     relire.textContent = t('courses.relire');
-    relire.disabled = enVol(retrait);
+    relire.disabled = enVol(retrait) || reprise.enVol !== null;
     relire.addEventListener('click', () => {
       void refreshCourses();
     });
@@ -2910,7 +2910,7 @@ if (app) {
     { section: manifesteSection, lecture: lectureManifestes, occupe: () => finService.encours !== null, relire: refreshManifestes },
     { section: reprogSection, lecture: lectureReprog, occupe: () => fixation.enVol !== null || renvoi.enVol !== null, relire: refreshReprog },
     { section: remiseSection, lecture: lectureRemise, occupe: () => remise.enVol !== null, relire: refreshRemise },
-    { section: coursesSection, lecture: lectureCourses, occupe: () => enVol(retrait), relire: refreshCourses },
+    { section: coursesSection, lecture: lectureCourses, occupe: () => enVol(retrait) || reprise.enVol !== null, relire: refreshCourses },
     { section: flotteSection, lecture: lectureFlotte, occupe: () => flotteBusy !== null, relire: refreshFlotte },
   ];
   const auRetour = (): void => {
