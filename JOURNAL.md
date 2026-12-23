@@ -3,6 +3,28 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-22 · A delivery-service test that a random task id could fail; the whole-app fixes released
+
+**Why.** The scheduled board on main a7cada1 went red once (ci run 364, 2026-12-22) on the cancelled-order return test, « no fee on what the decision wrote », after three green runs on the same commit. The test looked for the letters « fee » anywhere in the event's text, and the delivery service names each task by a random UUID: that run's task id was task-87270923-c876-4fee-844c-810b3943bcf2. About one random task id in 200 holds those letters (989 of 200 000 drawn). The founder's standing choice is to fix such a test, never to run it again until it passes.
+
+**What changed.**
+- Delivery service tests only (renvoi-annulee.e2e.test.ts): the return event's payload must be exactly its three ids (order, task, package), and no field name anywhere on the event may name a fee. Field names, never the text, as the custody test of the same decision already does. No service, app, rule or shape changed.
+
+**Evidence.**
+- The red, reproduced: a scratch delivery build that named its task with run 364's exact id turned the old line red with the same message; the new lines passed on that build. The source and its bundle were restored byte for byte.
+- Mutations, each anchor matched once, restored byte for byte: a fee field added to custody's cancelled-order return turned the new test red on the exact payload; with that line disabled, the field-name check alone turned it red (« return_fee_xof »).
+- The test file passes on the restored code (5 of 5); the full board runs on the pull request.
+- One fresh-context verifier, given the founder's two cards, the diff and the definition of done: no blocker, no major, two minor points, handled once and not inspected again. It asked for the red reproduced with the real id (done above). It found three older checks in other delivery-service tests that read a wall-clock time as text and could match « 11.500 » about once in 60 000 runs each; each already pins its object exactly; written under Still open.
+
+**Released (the whole-app fixes of 2026-12-21), each deploy on the founder's tap.** Canon 3.43.0 merged (platform-contracts main 169588e). Custody service live 255e50c (custody-deploy 56, provenance OK); Boutik+ media Worker live 34ab3a0 with its PreuveCoursier entrypoint (media-deploy 35); delivery service live 255e50c with that binding (logistics-deploy 69, provenance OK, intake key swap finished); the pull request merged (main a7cada1); the rider app published main@a7cada1 (expo-preview 245); the live check green for custody, delivery and the rider app (live-watch 40). The production environment now lists this branch, so a service can go live from it before the merge, as the release guard expects.
+
+**Also checked.** The library warnings published 2026-12-22 on domutils (through react-native-svg and css-select) sit only under the rider app, in react-native-svg's CSS part, which the app never imports: it uses only Svg, Path, Circle, Rect, Defs, Pattern, Line, LinearGradient, Stop and G from the main entry, which never loads it. The library-warnings gate counts the servers' libraries (the founder's card of 2026-12-03) and passed. No change.
+
+**Still open.**
+- Three checks read a wall-clock time as text with /11.?500/ (porte-payee-alerte.e2e.test.ts at two places, alerte-acteur-inconnu.e2e.test.ts at one): a time ending « :11.500Z » would turn one red, about once in 60 000 runs each.
+
+---
+
 ## 2026-12-21 · Séra whole-app fixes: services, rider app, console, release tools; two doors for Boutik+
 
 **Why.** A read-through of the whole Séra app (main 84fef7e: both services, the rider app, the console, the release, rollback and watch tools) listed 24 points: none that loses money, hands a parcel to the wrong person or lets a stranger act; four that matter for the founder's own tools and for what riders are told. He chose « Fix all 24 as recommended » (2026-12-21 00:12:59 UTC): riders are told the truth about their position (note version 2, accepted once); a quiet « Je ne peux pas » under « Accepter »; a stop switch planned for all three apps before real money (not built here); the live check narrowed, with a no-change release of both services after merge; the package warnings in build and test tools left for the next Expo update. The same night his two Boutik+ cards (00:13 UTC, « Yes, add it » and « Yes, in this batch ») added two doors to this batch: Boutik+ asks Séra whether an order's pickup code was accepted (canon message 11), and the rider's photo goes through Séra on his own code, so the rider app carries no upload key. One canon release, 3.43.0, carries the new shape and the recordings. No money, rule, migration or dependency change; one new shared shape (message 11).

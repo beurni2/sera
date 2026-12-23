@@ -100,7 +100,10 @@ describe('the founder sends a cancelled order\'s sealed parcel home — both rea
     const ev = await evenements(b, O);
     expect(ev.map((e) => e.name), 'no refusal is told to Shop+').not.toContain('delivery.refused.v1');
     expect(ev.at(-1)).toMatchObject({ name: 'return.logistics_requested.v1', payload: { order_id: O } });
-    expect(JSON.stringify(ev.at(-1)), 'no fee on what the decision wrote').not.toMatch(/fee/i);
+    // Field names, never the text: the delivery service names a task by a random UUID, whose hex can spell « fee ».
+    expect(ev.at(-1)!.payload, 'the decision wrote its ids, nothing else').toEqual({ order_id: O, task_id: expect.any(String), package_id: expect.any(String) });
+    const noms = (v: unknown): string[] => (v === null || typeof v !== 'object' ? [] : Array.isArray(v) ? v.flatMap(noms) : Object.entries(v).flatMap(([k, x]) => [k, ...noms(x)]));
+    expect(noms(ev.at(-1)).filter((k) => /fee/i.test(k)), 'no fee on what the decision wrote').toEqual([]);
     expect(await lu(b, '/ops/ledger/verify', O)).toMatchObject({ ok: true, valid: true, headMatches: true });
     expect(await gardien(b, O), 'the decision moves nothing: the parcel is still his').toBe(`courier:${R}`);
 
