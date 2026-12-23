@@ -3,6 +3,29 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-23 · A custody test that stopped the service before its saved count reached the disk; the delivery-service test fix released
+
+**Why.** The scheduled board on main 84fef7e went red once (ci run 360, 2026-12-21) in custody's block « a stored message that is no longer its canon shape never leaves custody ». After the refused send's error line, the stored eligibility row read « attempts: 0 » where 1 was expected. The service writes the row and then says the line (the transit wire says it before writing the row at all), and the write reaches the disk a moment later. The test stopped the service 250 ms after the line, and a stop kills the process, so on a busy runner the new count could be lost. The founder's standing choice is to fix such a test, never to run it again until it passes; the coordinator asked for this fix on 2026-12-23.
+
+**What changed.**
+- Custody tests only (messages-partages.e2e.test.ts): before each of the six stops in that block, the test waits (up to 15 s) until the stored row itself holds what it is about to read. The wait reads the file read-only and waits out a brief lock, as the other live readers in these tests do. The eligibility test and its two twins (transit, refused course) had the same pattern and get the same wait. No assertion changed; no service, app, rule or shape changed.
+
+**Evidence.**
+- The red, reproduced: a scratch custody build that said the line one second before writing the row turned the old test red with run 360's exact message (« attempts: 0 »); the new test passed on that build, before and after the read-only change. The source was restored byte for byte, and the bundle hash returned to its original value.
+- Mutations, each anchor matched once, restored byte for byte: the eligibility row keeping its old count, the refused-course row keeping its old count, and a transit stage never marked delivered each turned its test red once the wait ran out.
+- The file passes 16 of 16, three times; the three tests pass eight runs at once on four cores, before and after the read-only change. The full board runs on the pull request.
+- One fresh-context verifier, given the founder's card, the coordinator's ask, the CI failure, the diff and the claims: no blocker, no major. It confirmed the cause (a written row is committed after the line, and a stop kills the process, so an uncommitted row is lost) and ruled out the revival and replayed-drop paths. Handled once, not inspected again: the live reads now open the file read-only with a two-second wait for a lock (its minor point); the helper's comment now says the transit line comes before its row (a nit). Kept as they are: the earlier fixed 1.5 s pauses (now redundant, harmless).
+
+**Release.** No Worker code changed, but the live check compares the custody service's whole folder, tests included, so this change goes live as a no-change custody release from this branch before the merge, on the founder's tap.
+
+**Released (the delivery-service test fix of 2026-12-22), on the founder's card « Go: release, then merge » and his tap.** Delivery service live 14bd122 with no code change (logistics-deploy 70, provenance OK, canon 3.43.0); the pull request merged (main 0039879); main ci green (run 366); the rider app published main@0039879 with no app change (expo-preview 249); the live check green for custody, delivery and the rider app (live-watch 44).
+
+**Still open.**
+- Other service test files read stored rows a fixed time after a line or a send, then stop the service (arrivee-tenue, alertes-reveillees, message-non-livre, detecteurs). None has been seen failing; the same wait is the remedy if one does.
+- The three rare wall-clock checks noted on 2026-12-22.
+
+---
+
 ## 2026-12-22 · A delivery-service test that a random task id could fail; the whole-app fixes released
 
 **Why.** The scheduled board on main a7cada1 went red once (ci run 364, 2026-12-22) on the cancelled-order return test, « no fee on what the decision wrote », after three green runs on the same commit. The test looked for the letters « fee » anywhere in the event's text, and the delivery service names each task by a random UUID: that run's task id was task-87270923-c876-4fee-844c-810b3943bcf2. About one random task id in 200 holds those letters (989 of 200 000 drawn). The founder's standing choice is to fix such a test, never to run it again until it passes.
