@@ -288,9 +288,10 @@ function filesUnder(dir: string): string[] {
 
 const stores = (dir: string): string[] => filesUnder(dir).filter((f) => f.endsWith('.sqlite') && !f.includes('metadata'));
 
-function readRow(dir: string, key: string): Json | undefined {
+function readRow(dir: string, key: string, vivant = false): Json | undefined {
   for (const file of stores(dir)) {
-    const db = new DatabaseSync(file);
+    // While the Worker runs, read as the other live readers do: read-only, waiting out a brief lock.
+    const db = vivant ? new DatabaseSync(file, { readOnly: true, timeout: 2_000 }) : new DatabaseSync(file);
     try {
       const rows = db.prepare('select key, value from _cf_KV').all() as unknown as { key: Uint8Array; value: Uint8Array }[];
       for (const row of rows) {
@@ -302,6 +303,16 @@ function readRow(dir: string, key: string): Json | undefined {
   }
   return undefined;
 }
+
+/** A send's line can come out before its row is on the disk: the transit wire
+ *  says it before writing the row at all, and a written row lands a moment
+ *  later — on a busy machine, later than any fixed pause. So the Worker is
+ *  stopped only once its file holds what the test is about to read. */
+const surLeDisque = (dir: string, key: string, tenu: (row: Json) => boolean): Promise<void> =>
+  attendreQue(() => {
+    const row = readRow(dir, key, true);
+    return row !== undefined && tenu(row);
+  }, 15_000);
 
 /** Rewrite ONE stored row (only the row under `key`), equal length so the
  *  serialized value stays valid; returns how many times `from` was found
@@ -498,6 +509,7 @@ describe('a stored message that is no longer its canon shape never leaves custod
     await scelle(mf, O, 'PICKUP-FT', 'SEAL-FT');
     expect((await call(mf, 'POST', '/rider/transit/depart', RIDER_CODE, { orderId: O, command_id: 'dep-1' })).status).toBe(200);
     await pause(1_500);
+    await surLeDisque(dir, TRANSIT_OUTBOX_KEY, (r) => (r['en_route'] as Json | undefined)?.['status'] === 'unsendable_no_config');
     await stop(mf);
     expect(readRow(dir, TRANSIT_OUTBOX_KEY)).toMatchObject({ en_route: { status: 'unsendable_no_config', attempts: 0, body: { orderId: O, stage: 'en_route' } } });
 
@@ -527,6 +539,7 @@ describe('a stored message that is no longer its canon shape never leaves custod
       ligne(TRANSIT_OUTBOX_KEY, O, 'en_route'),
       { ...ligne(TRANSIT_OUTBOX_KEY, O, 'en_route'), attempts: 2 },
     ]);
+    await surLeDisque(dir, TRANSIT_OUTBOX_KEY, (r) => (r['en_route'] as Json | undefined)?.['attempts'] === 2 && (r['arrivee'] as Json | undefined)?.['status'] === 'delivered');
     await stop(mf);
     expect(readRow(dir, TRANSIT_OUTBOX_KEY)).toMatchObject({
       en_route: { status: 'pending', attempts: 2 },
@@ -547,6 +560,7 @@ describe('a stored message that is no longer its canon shape never leaves custod
     const drop = { orderId: O, command_id: 'drop-1', dropCode: 'DROP-FE' };
     expect((await call(mf, 'POST', '/rider/delivery/drop', RIDER_CODE, drop)).json).toMatchObject({ status: 'custody_with_customer' });
     await pause(1_500);
+    await surLeDisque(dir, ELIGIBILITY_OUTBOX_KEY, (r) => r['status'] === 'unsendable_no_config');
     await stop(mf);
     expect(readRow(dir, ELIGIBILITY_OUTBOX_KEY)).toMatchObject({ status: 'unsendable_no_config', attempts: 0, event: { name: 'delivery.validated.v1' } });
 
@@ -562,6 +576,7 @@ describe('a stored message that is no longer its canon shape never leaves custod
     await attendreQue(() => inbox.progress.length > 0 || lignesDans(lignes).some(panne(ELIGIBILITY_OUTBOX_KEY, O)), 15_000);
     expect(inbox.progress, 'a stored event that is not the canon shape must never reach Shop+').toEqual([]);
     expect(lignesDans(lignes).filter(panne(ELIGIBILITY_OUTBOX_KEY, O))).toEqual([ligne(ELIGIBILITY_OUTBOX_KEY, O)]);
+    await surLeDisque(dir, ELIGIBILITY_OUTBOX_KEY, (r) => r['attempts'] === 1);
     await stop(mf);
     expect(readRow(dir, ELIGIBILITY_OUTBOX_KEY)).toMatchObject({ status: 'pending', attempts: 1 });
   }, 90_000);
@@ -577,6 +592,7 @@ describe('a stored message that is no longer its canon shape never leaves custod
       checkResults: { ...ALL_PASS, emballage_intact: false }, dwellSec: 150, evidenceBundleId: 'ev-fr',
     })).json).toMatchObject({ kind: 'refused' });
     await pause(1_500);
+    await surLeDisque(dir, REFUS_OUTBOX_KEY, (r) => r['status'] === 'unsendable_no_config');
     await stop(mf);
     expect(readRow(dir, REFUS_OUTBOX_KEY)).toMatchObject({ status: 'unsendable_no_config', attempts: 0, event: { name: 'delivery.refused.v1' } });
 
@@ -592,6 +608,7 @@ describe('a stored message that is no longer its canon shape never leaves custod
     await attendreQue(() => inbox.progress.length > 0 || lignesDans(lignes).some(panne(REFUS_OUTBOX_KEY, O)), 15_000);
     expect(inbox.progress, 'a stored event that is not the canon shape must never reach Shop+').toEqual([]);
     expect(lignesDans(lignes).filter(panne(REFUS_OUTBOX_KEY, O))).toEqual([ligne(REFUS_OUTBOX_KEY, O)]);
+    await surLeDisque(dir, REFUS_OUTBOX_KEY, (r) => r['attempts'] === 1);
     await stop(mf);
     expect(readRow(dir, REFUS_OUTBOX_KEY)).toMatchObject({ status: 'pending', attempts: 1 });
   }, 90_000);
