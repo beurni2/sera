@@ -3,6 +3,34 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-24 · The rider sees where the supplier's shop is, and can call it; the custody test fix released
+
+**Why.** The founder's card (2026-12-24 09:36:05 UTC): « Show the rider where the supplier's shop is? » → « Yes, before the first customer » (each shop's landmark, map point and phone entered once on the Boutik+ console; the rider sees them with the course). Until now the rider app said « Ramassage chez le fournisseur » and nothing more: the rider had to ask Séra where to go. This is Séra's half; Boutik+ sends the place in its own pull request, after this one is live.
+
+**What changed.**
+- Delivery service. POST /ops/task takes one optional field, `ramassage: { location, telephone }`: the location in the shape and with the checks of the buyer's place, the phone empty or 6 to 32 characters (digits, spaces, dots, dashes, brackets, one leading +) with at least six digits. Anything else is refused whole, 400 `ramassage_malformed`; a course without the field is composed as before. The copy is taken when the course is made and does not move after. GET /rider/moi gives the rider `ramassage`: null when none, the area alone while the course is offered, the whole place and the phone once accepted. The 30-day clean-up that removes the buyer's place removes the shop's with it.
+- Rider app. The offer says « Ramassage à » and the area. « Aller au ramassage » shows the shop first (area, landmark, directions, « Itinéraire vers la boutique » when there is a map point), « Appeler la boutique » and the number in words, then the buyer's place; the code page keeps the call, and once it has no way back (the supplier has not confirmed yet) it carries the place too. On a return, « Rendre au vendeur » shows the same place, map and call, and the return-code page the call. When no place was sent, the pickup says so in plain words (« Le lieu de la boutique n'est pas encore indiqué. Demandez-le à Séra avant de partir. ») and is never blocked by it. Eight new strings.
+- The rule « the app never dials » is now « the app dials the supplier's shop only »: the buyer's number stays behind Séra, as before, and the test counts exactly the two outgoing acts.
+- Canon 3.44.0 pinned everywhere (Séra's answers recorded again: the rider's course with the shop's place, the new refusal, and the pickup-state door served since 3.43.0). No money, custody, permission or migration change; no new dependency; the supplier's name is not sent.
+
+**Evidence.**
+- Red first on both sides, then green. Delivery service: `ramassage-lieu.e2e` (both shipped Workers, the rider app's own ports): offered, accepted, taken back, sealed, on its way home, two map points, no place sent, 23 malformed places each refused with nothing composed; the 30-day clean-up and a course moved to another day carry the place as the rule says.
+- Screen walks on the real app (`rendu-boutique` 8, `rendu-retour`): the offer, the pickup, the code page, the waiting page, the return and the return code, with and without a place, a phone or a map point; what the phone was asked to open is checked to the character. Looked at in a browser at 320, 360 and 412 px wide: nothing leaves the screen; a phone number no longer breaks in two at 320 px.
+- One green run of both services' suites gave the recording: delivery 106 files / 759 tests, custody 58 / 526. On the pinned canon: rider app 112 files / 1071 tests, console 165, the other packages, typecheck and every gate green (the recorded-answers gate on that run's own answers). The full board runs on the pull request.
+- Mutations, each anchor matched once and restored byte for byte: 30 (9 delivery service, 14 screens, 7 parser). Four stayed green at first (his row leading to her place, too few digits, the area untrimmed, a blank area); each got its test and then turned red.
+- One fresh-context verifier, given the card, the wire, the rules, the diffs and the definition of done: no blocker, no major, three minor, four nits. No leak, no malformed place stored, the buyer's number never dialled. Handled once, not inspected again: the waiting page now carries the place (its walk written first, red); the rollback note and the clean-up's comment now say how long a place can stay after a rollback; the phone rule (at least six digits) is written to Boutik+ word for word; a comment and a test title softened to what they prove. Left as it is: a country code written without its + (« (226) 70 00 11 22 ») is accepted and dialled as written; the number is on the screen beside the button.
+
+**Release order.** Canon first, then this merge; once main's board is green, the delivery service, then the custody service with no code change (its folder moves with the canon pin, and the live check compares whole folders), each on the founder's tap. The merge publishes the rider app by itself: until the delivery service is live, the new app reads no place and says it is not given yet. Boutik+ sends the place only once the delivery service is live. An older rider app ignores the new field.
+
+**Released (the custody test fix of 2026-12-23), on the founder's card « Go: release, then merge » and his tap.** Custody live 65f1334 with no code change (custody-deploy 57, provenance OK, canon 3.43.0); the pull request merged (main bd450e3); main ci green (run 369); the rider app published main@bd450e3 with no app change (expo-preview 251); the live check green for custody, delivery and the rider app (live-watch 46).
+
+**Still open.**
+- The founder's word on the rollback floor: kept at logistics-deploy 60, because an older release never misreads the new field, it only does not show it; the rollback notes list what waits.
+- Boutik+'s half: the shop's landmark, map point and phone on each supplier's card, sent with the course. Until a card is filled, the rider reads that the place is not given yet.
+- His eyes on a real phone: the call and the map leave the app for the phone's own dialler and GPS, which no test here opens.
+
+---
+
 ## 2026-12-23 · A custody test that stopped the service before its saved count reached the disk; the delivery-service test fix released
 
 **Why.** The scheduled board on main 84fef7e went red once (ci run 360, 2026-12-21) in custody's block « a stored message that is no longer its canon shape never leaves custody ». After the refused send's error line, the stored eligibility row read « attempts: 0 » where 1 was expected. The service writes the row and then says the line (the transit wire says it before writing the row at all), and the write reaches the disk a moment later. The test stopped the service 250 ms after the line, and a stop kills the process, so on a busy runner the new count could be lost. The founder's standing choice is to fix such a test, never to run it again until it passes; the coordinator asked for this fix on 2026-12-23.
