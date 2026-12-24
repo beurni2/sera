@@ -321,6 +321,9 @@ test('the codes desk says when it last read its list, keeps that time when a rea
   await page.clock.fastForward(120_000);
   fil.enPanne.add('/ops/riders');
   await codes.getByRole('button', { name: 'Retirer le code' }).click();
+  // Read, then answered: the question takes no answer in its first second.
+  await page.clock.fastForward(1_000);
+  await codes.getByRole('button', { name: 'Oui, retirer' }).click();
   await expect(codes.locator('.codes-state')).toHaveText("La liste n'est pas arrivée.");
   expect(lus(fil).coursiers).toBe(2);
   await expect(luA(page, '.codes-desk'), 'a failed read never moves it').toHaveText(['Lu à 09:00']);

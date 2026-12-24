@@ -3,6 +3,7 @@ import { AccessibilityInfo, Platform, Pressable, StatusBar, StyleSheet, Text, Vi
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { C, DARK, GEO, L, rad, TAILLE, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
+import { useGardeTape } from './garde-tape';
 import { FpBar, FpPop } from './signature';
 import { IconRepere, IconEcouter, IconPause, IconScelle, IconCoche, IconMoto, IconChevron, type IconProps } from './icons';
 import { t } from '../i18n';
@@ -167,8 +168,9 @@ export function SecondaryButton({
   label, onPress, ref,
 }: { label: string; onPress: () => void; ref?: React.Ref<React.ComponentRef<typeof Pressable>> | undefined }) {
   const attente = useAttenteDite(label);
+  const garde = useGardeTape(label);
   return (
-    <Pressable ref={ref} style={({ pressed }) => [styles.secondary, pressed && styles.pressed]} onPress={onPress} accessibilityRole="button" accessibilityState={{ busy: attente }}>
+    <Pressable ref={ref} style={({ pressed }) => [styles.secondary, pressed && styles.pressed]} pointerEvents={garde ? 'none' : 'auto'} onPress={onPress} accessibilityRole="button" accessibilityState={{ busy: attente }}>
       <Text style={styles.secondaryText}>{label}</Text>
     </Pressable>
   );
@@ -178,8 +180,9 @@ export function SecondaryButton({
  * part pas » : 2px danger border, transparent, Bricolage-800 danger text). Never a
  * grey whisper of shame (charter: the refusal path as dignified as the purchase). */
 export function DangerButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const garde = useGardeTape(label);
   return (
-    <Pressable style={({ pressed }) => [styles.danger, pressed && styles.pressed]} onPress={onPress} accessibilityRole="button">
+    <Pressable style={({ pressed }) => [styles.danger, pressed && styles.pressed]} pointerEvents={garde ? 'none' : 'auto'} onPress={onPress} accessibilityRole="button">
       <Text style={styles.dangerText}>{label}</Text>
     </Pressable>
   );
@@ -326,6 +329,7 @@ export function LandmarkCard({
    *  tap does and what stays the guide. Absent pin, absent row. */
   itineraire?: { label: string; nom: string; aide: string; onPress: () => void } | undefined;
 }) {
+  const garde = useGardeTape(itineraire?.label ?? '');
   return (
     <View style={styles.landmark}>
       <View style={styles.landmarkHead}>
@@ -348,6 +352,7 @@ export function LandmarkCard({
         {itineraire !== undefined && (
           <>
             <Pressable
+              pointerEvents={garde ? 'none' : 'auto'}
               style={({ pressed }) => [styles.voiceRow, pressed && styles.pressed]}
               onPress={itineraire.onPress}
               accessibilityRole="button"
@@ -479,7 +484,7 @@ export function SealMark({ code, label }: { code: string; label: string }) {
   return (
     <View style={styles.sealCard}>
       <IconScelle size={ty('view').fontSize} color={C.accent} />
-      <Text style={styles.sealCode} numberOfLines={1}>{code}</Text>
+      <Text style={styles.sealCode}>{code}</Text>
       <Text style={styles.sealLabel}>{label}</Text>
     </View>
   );
@@ -708,8 +713,10 @@ export function Body({ children, style }: { children: React.ReactNode; style?: S
  * primaire = or, texte sombre). One per screen; the shadow is the README's CTA glow. */
 export function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
   const attente = useAttenteDite(label);
+  const garde = useGardeTape(label);
   return (
     <Pressable
+      pointerEvents={garde ? 'none' : 'auto'}
       style={({ pressed }) => [styles.primary, disabled === true && styles.primaryDisabled, pressed && styles.pressed]}
       onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityState={{ disabled: disabled === true, busy: attente }}
     >
@@ -722,8 +729,10 @@ export function PrimaryButton({ label, onPress, disabled }: { label: string; onP
  *  primary's own convention: the same disabled text token, nothing else. */
 export function GhostButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean | undefined }) {
   const attente = useAttenteDite(label);
+  const garde = useGardeTape(label);
   return (
     <Pressable
+      pointerEvents={garde ? 'none' : 'auto'}
       style={({ pressed }) => [styles.ghost, pressed && disabled !== true && styles.pressed]}
       onPress={onPress}
       disabled={disabled === true}
@@ -821,8 +830,9 @@ const styles = StyleSheet.create({
   checkBtn: { width: 40, height: 40, borderRadius: rad('button'), alignItems: 'center', justifyContent: 'center' },
   checkBtnOff: { borderWidth: 1, borderColor: C.hairlineInput, backgroundColor: C.card },
   checkBtnOn: { borderWidth: 2, borderColor: C.accent, backgroundColor: C.accentSoft },
-  sealCard: { flexDirection: 'row', alignItems: 'center', gap: 11, backgroundColor: C.card, borderRadius: rad('card'), borderWidth: 1.5, borderColor: C.accent, paddingVertical: 14, paddingHorizontal: 16 },
-  sealCode: { fontFamily: displayFace(800), fontSize: 21, fontWeight: '800', letterSpacing: 21 * 0.1, color: C.ink, fontVariant: ['tabular-nums'], flex: 1 },
+  // The code is read out loud, so it is never cut: on a narrow phone its caption goes under it.
+  sealCard: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 11, backgroundColor: C.card, borderRadius: rad('card'), borderWidth: 1.5, borderColor: C.accent, paddingVertical: 14, paddingHorizontal: 16 },
+  sealCode: { fontFamily: displayFace(800), fontSize: 21, fontWeight: '800', letterSpacing: 21 * 0.1, color: C.ink, fontVariant: ['tabular-nums'], flexGrow: 1 },
   sealLabel: { ...ty('caps'), color: C.sub, textTransform: 'none' },
   codeCarte: { backgroundColor: C.tintCard, borderRadius: rad('card'), paddingVertical: 14, paddingHorizontal: L.outerInsetDp, gap: 8 },
   codeCarteNom: { ...ty('row'), color: C.ink },
@@ -914,7 +924,8 @@ const styles = StyleSheet.create({
   factTitle: { ...ty('body', 'max'), fontFamily: textFace(700), fontWeight: '700', color: C.ink },
   factLine: { ...ty('body', 'max'), color: C.sub },
   stages: { flexDirection: 'row', gap: 8 },
-  stage: { flex: 1, gap: 6 },
+  // Each column starts from its own word, never from a quarter of the row: at 320 dp « Ramassage » is wider than that.
+  stage: { flexGrow: 1, flexShrink: 1, gap: 6 },
   stageBar: { height: 4, borderRadius: 2, backgroundColor: C.hairline },
   stageBarOn: { backgroundColor: C.accent },
   // 14 sp and wrapping (pack 08): a long name grows the row, never shrinks.

@@ -5,7 +5,8 @@ import { PackageClaimDO } from '../worker/package-claim-do.js';
 
 /**
  * ═══ THE ALARM NEVER SETS A LATER WAKE OVER ONE ALREADY SET, AND A DAMAGED
- *     FILE'S ALERT IS NEVER LEFT WITH NO WAKE ═══
+ *     FILE'S ALERT IS NEVER LEFT WITH NO WAKE; EACH NEIGHBOUR HAS ITS OWN
+ *     LINE OF MESSAGES (DEUX-FILES-1) ═══
  *
  * The REAL custody and package-claim objects, in Node, on a STORAGE DOUBLE:
  * an act landing while the alarm waits on a send, and an alarm the storage
@@ -21,6 +22,8 @@ import { PackageClaimDO } from '../worker/package-claim-do.js';
  *   as the test leaves it — the platform empties it when the alarm fires.
  * · `refuseAlarms` makes that many next `setAlarm` calls throw an `Error`
  *   before anything is set, as a refused write leaves nothing behind.
+ * · `refusePut` names one key whose next writes throw, with the whole write
+ *   it is in, as a refused write leaves nothing behind.
  * · An act landing mid-pass is stood in by its one storage effect, the wake
  *   it sets for its wire (`setAlarm(now)`); the whole act on the real runtime
  *   is driven in `detecteurs.e2e.test.ts`.
@@ -32,15 +35,22 @@ const T0 = new Date('2026-11-28T08:00:00.000Z').getTime();
 const FIRST_BACKOFF_MS = 60_000;
 const ALL_PASS = { produit_conforme: true, quantite_complete: true, emballage_intact: true };
 const HEAD_KEY = 'custody:ledger-head:v1';
+const CHAIN_KEY = 'custody:chain:v1';
 const ELIGIBILITY_OUTBOX_KEY = 'custody:eligibility-outbox:v1';
 const ALERTE_GARDE_KEY = 'custody:alerte-garde-outbox:v1';
 const ALERTE_PREUVE_KEY = 'custody:alerte-preuve-outbox:v1';
 const REVEIL_DETECTEUR_KEY = 'custody:reveil-detecteur:v1';
+const TRANSIT_OUTBOX_KEY = 'custody:transit-outbox:v1';
+const LOST_OUTBOX_KEY = 'custody:lost-outbox:v1';
+const COURSE_LIVREE_OUTBOX_KEY = 'custody:course-livree-outbox:v1';
+const REPOS_FILE_KEY = 'custody:repos-file:v1';
+const COURSE_RETOURNEE_OUTBOX_KEY = 'custody:course-retournee-outbox:v1';
 
 class Stockage {
   readonly map = new Map<string, unknown>();
   alarm: number | null = null;
   refuseAlarms = 0;
+  refusePut: string | null = null;
 
   async get(key: string | string[]): Promise<unknown> {
     if (Array.isArray(key)) {
@@ -53,6 +63,7 @@ class Stockage {
 
   async put(key: string | Record<string, unknown>, value?: unknown): Promise<void> {
     const entries = typeof key === 'string' ? [[key, value] as const] : Object.entries(key);
+    if (entries.some(([k]) => k === this.refusePut)) throw new Error('write refused');
     for (const [k, v] of entries) this.map.set(k, structuredClone(v));
   }
 
@@ -108,6 +119,9 @@ const enPanne = (pendant: () => Promise<void> = async () => {}) => ({
     return new Response('unavailable', { status: 503 });
   },
 });
+
+/** Everything that can run without an answer has run. */
+const repos = () => new Promise<void>((r) => setTimeout(r, 20));
 
 const pending = (attempts: number, extra: Record<string, unknown>) => ({ status: 'pending', attempts, ...extra });
 
@@ -250,6 +264,29 @@ describe('a damaged file’s alert is never left with no wake', () => {
     expect(f.storage.alarm, 'its retry keeps its backoff').toBe(T0 + FIRST_BACKOFF_MS);
   });
 
+  it('first seen while Shop+ holds the pass, and its wake refused: the next request has it leave in that very pass', async () => {
+    const chemins: string[] = [];
+    let repondre = (): void => {};
+    const f = await endommage({
+      SHOP_PROGRESS: { fetch: () => new Promise<Response>((r) => { repondre = () => r(Response.json({ ok: true })); }) },
+      SHOP_PROGRESS_SECRET: 'cle-shop',
+      LOGISTICS: { fetch: async (request: Request) => { chemins.push(new URL(request.url).pathname); return Response.json({ ok: true }); } },
+      SERA_COURSE_LIVREE_SECRET: 'cle-livree',
+    });
+    f.storage.map.set(LOST_OUTBOX_KEY, pending(0, { event: { name: 'package.lost.v1' } }));
+    const passe = f.objet.alarm();
+    await repos();
+    f.storage.refuseAlarms = 1;
+    await f.verifier();
+    expect(f.storage.map.get(ALERTE_GARDE_KEY)).toMatchObject({ status: 'pending', attempts: 0 });
+    await f.verifier();
+    await repos();
+    expect(chemins, 'the founder is told, Shop+ still silent').toEqual(['/produce/alerte']);
+    repondre();
+    await passe;
+    expect(f.storage.map.get(ALERTE_GARDE_KEY)).toMatchObject({ status: 'delivered', attempts: 1 });
+  });
+
   it('a delivered alert asks for nothing', async () => {
     const f = await endommage();
     await f.verifier();
@@ -258,5 +295,170 @@ describe('a damaged file’s alert is never left with no wake', () => {
     f.storage.alarm = null;
     await f.verifier();
     expect(f.storage.alarm).toBeNull();
+  });
+});
+
+describe('each neighbour has its own line of messages', () => {
+  const O = 'ord-deux-files';
+  const AT = new Date(T0).toISOString();
+
+  /** Three messages wait for Shop+ and one for logistics; Shop+ answers when the test says. */
+  function monde(logistiquePrete: Promise<void> = Promise.resolve()) {
+    const storage = new Stockage();
+    storage.map.set(TRANSIT_OUTBOX_KEY, {
+      en_route: pending(0, { body: { orderId: O, stage: 'en_route', asOf: AT } }),
+      arrivee: pending(0, { body: { orderId: O, stage: 'arrivee', asOf: AT } }),
+    });
+    storage.map.set(LOST_OUTBOX_KEY, pending(0, { event: { name: 'package.lost.v1' } }));
+    storage.map.set(COURSE_LIVREE_OUTBOX_KEY, pending(0, { body: { orderId: O, command_id: `livree-${O}`, at: AT } }));
+    const shop: string[] = [];
+    const logistique: string[] = [];
+    const attentes: (() => void)[] = [];
+    const objet = new CustodyDO(etat(storage), {
+      PACKAGE_CLAIM: espaceDesColis(),
+      SHOP_PROGRESS: {
+        fetch: async (request: Request): Promise<Response> => {
+          const body = (await request.json()) as { stage?: string; name?: string };
+          shop.push(body.stage ?? body.name ?? '?');
+          await new Promise<void>((r) => attentes.push(r));
+          return Response.json({ ok: true });
+        },
+      },
+      SHOP_PROGRESS_SECRET: 'cle-shop',
+      LOGISTICS: {
+        fetch: async (request: Request): Promise<Response> => {
+          logistique.push(new URL(request.url).pathname);
+          await logistiquePrete;
+          return Response.json({ ok: true, status: 'livree' });
+        },
+      },
+      SERA_COURSE_LIVREE_SECRET: 'cle-livree',
+    } as never);
+    return { storage, objet, shop, logistique, attentes };
+  }
+  const statuts = (storage: Stockage) => {
+    const transit = storage.map.get(TRANSIT_OUTBOX_KEY) as Record<string, { status: string }>;
+    const statut = (key: string) => (storage.map.get(key) as { status: string }).status;
+    return [transit['en_route']!.status, transit['arrivee']!.status, statut(LOST_OUTBOX_KEY), statut(COURSE_LIVREE_OUTBOX_KEY)];
+  };
+
+  it('Shop+ gets one message at a time, in order; logistics hears its own while the first is still unanswered', async () => {
+    const { storage, objet, shop, logistique, attentes } = monde();
+    const passe = objet.alarm();
+    for (const [i, attendu] of ['en_route', 'arrivee', 'package.lost.v1'].entries()) {
+      await repos();
+      expect(shop, 'never two at once').toHaveLength(i + 1);
+      expect(shop[i]).toBe(attendu);
+      expect(logistique, 'logistics was told once, and at once').toEqual(['/produce/course-livree']);
+      attentes[i]!();
+    }
+    await passe;
+    expect(statuts(storage)).toEqual(['delivered', 'delivered', 'delivered', 'delivered']);
+    expect(storage.alarm, 'nothing left to send').toBeNull();
+  });
+
+  it('each line keeps its own retry: a long outage at one never holds the other\'s, and the sooner wake leaves the slow line alone — unless it holds a message never tried', async () => {
+    const MINUTE = 60_000;
+    for (const [lente, prompte, autre] of [
+      [TRANSIT_OUTBOX_KEY, COURSE_LIVREE_OUTBOX_KEY, { [LOST_OUTBOX_KEY]: pending(0, { event: { name: 'package.lost.v1' } }) }],
+      [COURSE_LIVREE_OUTBOX_KEY, TRANSIT_OUTBOX_KEY, { [COURSE_RETOURNEE_OUTBOX_KEY]: pending(0, { body: { orderId: O } }) }],
+    ] as const) {
+      vi.setSystemTime(T0);
+      const storage = new Stockage();
+      const transit = (attempts: number) => ({ en_route: pending(attempts, { body: { orderId: O, stage: 'en_route', asOf: AT } }) });
+      const livree = (attempts: number) => pending(attempts, { body: { orderId: O, command_id: `livree-${O}`, at: AT } });
+      storage.map.set(lente, lente === TRANSIT_OUTBOX_KEY ? transit(3) : livree(3));
+      storage.map.set(prompte, prompte === TRANSIT_OUTBOX_KEY ? transit(0) : livree(0));
+      const essais = (key: string): number => {
+        const row = storage.map.get(key) as { attempts: number; en_route?: { attempts: number } };
+        return row.en_route?.attempts ?? row.attempts;
+      };
+      let statut = 503;
+      const repond = { fetch: async () => Response.json({}, { status: statut }) };
+      const objet = new CustodyDO(etat(storage), {
+        PACKAGE_CLAIM: espaceDesColis(), SHOP_PROGRESS: repond, SHOP_PROGRESS_SECRET: 'cle-shop', LOGISTICS: repond, SERA_COURSE_LIVREE_SECRET: 'cle-livree',
+      } as never);
+      const passeA = async (at: number): Promise<number | null> => {
+        vi.setSystemTime(at);
+        storage.alarm = null;
+        await objet.alarm();
+        return storage.alarm;
+      };
+      expect(await passeA(T0), 'the first failure waits its own minute').toBe(T0 + MINUTE);
+      expect([essais(lente), essais(prompte)]).toEqual([4, 1]);
+      expect(await passeA(T0 + MINUTE)).toBe(T0 + 3 * MINUTE);
+      expect([essais(lente), essais(prompte)], 'the slow line was left alone').toEqual([4, 2]);
+
+      // An act adds a message to the slow line: that line goes at once.
+      for (const [k, v] of Object.entries(autre)) storage.map.set(k, v);
+      await passeA(T0 + 2 * MINUTE);
+      expect(Object.keys(autre).map(essais)).toEqual([1]);
+      expect([essais(lente), essais(prompte)]).toEqual([5, 3]);
+
+      statut = 200;
+      expect(await passeA(T0 + 6 * MINUTE), 'the slow line keeps its own time').toBe(T0 + 18 * MINUTE);
+      expect([essais(lente), essais(prompte)]).toEqual([5, 4]);
+      expect(await passeA(T0 + 18 * MINUTE), 'everything has left').toBeNull();
+      expect(essais(lente)).toBe(6);
+    }
+  });
+
+  it('a rest whose reason is gone is forgotten: a new message to a line that had been resting retries after its own minute', async () => {
+    const storage = new Stockage();
+    storage.map.set(REPOS_FILE_KEY, { file: 'shop', jusqua: T0 + 30 * 60_000 });
+    storage.map.set(LOST_OUTBOX_KEY, pending(0, { event: { name: 'package.lost.v1' } }));
+    const objet = new CustodyDO(etat(storage), { PACKAGE_CLAIM: espaceDesColis(), SHOP_PROGRESS: enPanne(), SHOP_PROGRESS_SECRET: 'cle-shop' } as never);
+    await objet.alarm();
+    expect(storage.alarm).toBe(T0 + FIRST_BACKOFF_MS);
+    vi.setSystemTime(T0 + FIRST_BACKOFF_MS);
+    storage.alarm = null;
+    await objet.alarm();
+    expect(storage.map.get(LOST_OUTBOX_KEY)).toMatchObject({ status: 'pending', attempts: 2 });
+  });
+
+  it('the hour of a message is judged once Shop+\'s line is home: a late one that Shop+ takes in this very pass alerts nobody', async () => {
+    const passe = async (statut: number) => {
+      const storage = new Stockage();
+      storage.map.set(CHAIN_KEY, { order_id: O, package_id: 'pkg-1', task_id: 'task-1', correlation_id: 'corr-1' });
+      storage.map.set(LOST_OUTBOX_KEY, pending(3, { event: { name: 'package.lost.v1' }, firstTriedAt: T0 - 2 * 3_600_000 }));
+      const objet = new CustodyDO(etat(storage), {
+        PACKAGE_CLAIM: espaceDesColis(),
+        SHOP_PROGRESS: { fetch: async () => Response.json({ ok: statut === 200 }, { status: statut }) },
+        SHOP_PROGRESS_SECRET: 'cle-shop',
+      } as never);
+      await objet.alarm();
+      return [...storage.map.keys()].filter((k) => k.includes('alerte'));
+    };
+    expect(await passe(503), 'the hour has run and Shop+ still refuses it: the founder is told').toHaveLength(1);
+    expect(await passe(200)).toEqual([]);
+  });
+
+  it('a write that fails in one line: the other ends its work first, then the pass fails so that the platform runs it again', async () => {
+    const logistiqueCasse = monde();
+    logistiqueCasse.storage.refusePut = COURSE_LIVREE_OUTBOX_KEY;
+    let echec: unknown = null;
+    const passe = logistiqueCasse.objet.alarm().catch((e: unknown) => { echec = e; });
+    for (let i = 0; i < 3; i += 1) {
+      await repos();
+      expect(echec, 'the pass still waits for Shop+\'s line').toBeNull();
+      logistiqueCasse.attentes[i]!();
+    }
+    await passe;
+    expect(String(echec)).toContain('write refused');
+    expect(statuts(logistiqueCasse.storage)).toEqual(['delivered', 'delivered', 'delivered', 'pending']);
+
+    // The other way round, logistics the slower one: the failure waits for it, handled.
+    let repondre = (): void => {};
+    const shopCasse = monde(new Promise((r) => { repondre = r; }));
+    shopCasse.storage.refusePut = TRANSIT_OUTBOX_KEY;
+    const autre = expect(shopCasse.objet.alarm()).rejects.toThrow('write refused');
+    for (let i = 0; i < 2; i += 1) {
+      await repos();
+      shopCasse.attentes[i]!();
+    }
+    await repos();
+    repondre();
+    await autre;
+    expect(statuts(shopCasse.storage)).toEqual(['pending', 'pending', 'pending', 'delivered']);
   });
 });

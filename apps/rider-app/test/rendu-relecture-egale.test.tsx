@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen } from './rendu';
 import { __modeChargement } from './doubles/expo-audio';
 import { affectation, alerte, moi } from './doubles/reponses-sera';
+import { GARDE_MS } from '../src/ui/garde-tape';
 
 /**
  * ═══ RENDU — A READ OF HIS SESSION THAT BRINGS NOTHING NEW CHANGES NOTHING ═══
@@ -80,6 +81,11 @@ async function connecte(m: Monde): Promise<{ s: Screen; calls: { path: string }[
   await s.type(CODE);
   await s.press('Me connecter');
   for (let i = 0; i < 3; i += 1) await s.settle();
+  // The buttons of the page he lands on have stood their second (SECOND-TAP-1):
+  // it is drawn once more when it ends, and that is not a read's doing.
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(GARDE_MS);
+  });
   return { s, calls: w.calls };
 }
 
@@ -124,7 +130,7 @@ describe('a read of his session that brings nothing new changes nothing', () => 
     const lectures = calls.filter((c) => c.path === '/rider/moi').length;
     const avant = empreinte(s);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(19_000);
+      await vi.advanceTimersByTimeAsync(18_000);
     });
     expect(calls.filter((c) => c.path === '/rider/moi').length, 'no read in that time').toBe(lectures);
     expect(redessines(avant, empreinte(s)), 'nothing happened, nothing was drawn again').toBe(0);

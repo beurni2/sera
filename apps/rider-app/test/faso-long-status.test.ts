@@ -67,6 +67,18 @@ describe('WO-FP-SERA — a long honest status never clips (safety-copy law)', ()
     expect(kit).toMatch(/statusLine:\s*\{\s*marginTop:\s*8/);
   });
 
+  it('on a narrow phone a stage name keeps its own width, and the return seal is written whole', () => {
+    const kit = read('src/ui/faso-kit.tsx');
+    // Four equal columns are narrower than « Ramassage » at 320 dp: each starts from its own word.
+    expect(kit).toMatch(/\n  stage: \{ flexGrow: 1, flexShrink: 1, gap: 6 \},/);
+    // He reads the seal's code out loud: it is never cut; its caption goes under it instead.
+    const sceau = kit.slice(kit.indexOf('export function SealMark('), kit.indexOf('/** A code he shows or reads out'));
+    expect(sceau).toContain('styles.sealCode');
+    expect(sceau).not.toMatch(/numberOfLines|ellipsizeMode/);
+    expect(kit).toMatch(/sealCard: \{ flexDirection: 'row', flexWrap: 'wrap',/);
+    expect(kit).toMatch(/sealCode: \{[^}]*flexGrow: 1 \},/);
+  });
+
   it('App routes the long (non-proposed) statuses through the full-width line, not the inline pill', () => {
     const app = read('App.tsx');
     // the sentence statuses are NOT forced into the short inline caps pill

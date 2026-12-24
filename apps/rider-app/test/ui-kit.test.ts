@@ -65,6 +65,22 @@ describe('WO-6.1 Grand Teint visual layer (rider-app)', () => {
     }
   });
 
+  it('SECOND-TAP-1: a control\'s `pointerEvents` is the one-second pause and nothing else, on the four buttons, the two kinds of answers and « Itinéraire » — the walks\' harness counts on it', () => {
+    const poses = ['App.tsx', ...VISUAL_LAYER].flatMap((f) => [...read(f).matchAll(/pointerEvents=\S+(?: \? [^}]*\})?/g)].map((m) => `${f} ${m[0]}`));
+    expect(poses.sort()).toEqual([
+      ...Array.from({ length: 2 }, () => "src/ui/faso-act-code.tsx pointerEvents={garde ? 'none' : 'auto'}"),
+      ...Array.from({ length: 5 }, () => "src/ui/faso-kit.tsx pointerEvents={garde ? 'none' : 'auto'}"),
+      'src/ui/faso-sos.tsx pointerEvents="none"',
+    ]);
+    const kit = read('src/ui/faso-kit.tsx');
+    for (const nom of ['PrimaryButton', 'SecondaryButton', 'DangerButton', 'GhostButton']) {
+      const debut = kit.indexOf(`export function ${nom}(`);
+      const corps = kit.slice(debut, kit.indexOf('\n}\n', debut));
+      expect(corps, nom).toContain('const garde = useGardeTape(label);');
+      expect(corps, nom).toContain("pointerEvents={garde ? 'none' : 'auto'}");
+    }
+  });
+
   it('LandmarkCard — the signature — the repère ladder descends on the card that ships, on affectation AND at the door', () => {
     // KIT-SWEEP: the rendered repère card is the Faso one; the Grand Teint
     // LandmarkCard + its illustrated scene went with the deleted kit.

@@ -684,6 +684,18 @@
     "screenClass": "label"
   },
   {
+    "key": "codes.avis_retrait",
+    "fr": "Attention : sans code, ce coursier ne peut plus entrer dans Séra. Vous pourrez lui en donner un nouveau.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "codes.retirer_confirmer",
+    "fr": "Oui, retirer",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
     "key": "codes.avis_inconnu",
     "fr": "Ce coursier n'est pas inscrit. Inscrivez-le d'abord.",
     "register": "neutral",

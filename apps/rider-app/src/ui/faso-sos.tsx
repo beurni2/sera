@@ -2,6 +2,7 @@ import { AccessibilityInfo, Animated, Easing, Pressable, ScrollView, StyleSheet,
 import { useEffect, useRef, useState } from 'react';
 import { alpha, C, GEO, L, motionOf, rad, TAILLE, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
+import { DessusTape } from './garde-tape';
 import { useReducedMotion } from './reduced-motion';
 import { IconSos } from './icons';
 import { FasoHeader, HAUT_SYSTEME, Notice, PrimaryButton, ScreenTitle, SecondaryButton, useBasSysteme, type NoticeTone } from './faso-kit';
@@ -114,6 +115,8 @@ export function SosSheet({
   const tone: NoticeTone = state === 'confirm' || state === 'over' ? 'info' : 'warn';
   const awaited = state === 'raised' || state === 'escalated';
   return (
+    // SECOND-TAP-1: on this page no button ever makes him wait.
+    <DessusTape.Provider value={null}>
     <Animated.View style={[styles.page, { transform: [{ translateY }] }]} accessibilityViewIsModal>
       <FasoHeader title={strings.brand} />
       {/* The page reflows with large text: the words and the actions scroll
@@ -158,6 +161,7 @@ export function SosSheet({
         <Text style={styles.footerText}>{strings.footer}</Text>
       </View>
     </Animated.View>
+    </DessusTape.Provider>
   );
 }
 

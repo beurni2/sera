@@ -746,3 +746,101 @@ describe('R54 — the road home is not hers: her place and her voice leave', () 
     expect(s.canPress('SOS')).toBe(true);
   });
 });
+
+/**
+ * SECOND-TAP-1 — the second tap of one gesture never answers what the next
+ * screen asks. `tapeAveugle` is that tap: it comes at once and does not look.
+ */
+describe('a double tap does one thing', () => {
+  it("« Continuer l'inspection » twice: her accord is hers to give, never the end of a double tap; a person who has read the page gives it", async () => {
+    const { s, w } = await aLaPorte(monde({ paymentMode: PORTE }));
+    await s.press("Continuer l'inspection");
+    expect(await s.tapeAveugle('Enregistrer son accord'), 'the second tap fell on nothing').toBe(false);
+    expect(appels(w, '/rider/door/inspection'), 'nothing recorded in her name').toHaveLength(0);
+    expect(s.canPress('La cliente refuse le colis'), `her refusal is still open: ${ecran(s)}`).toBe(true);
+    await s.press('Enregistrer son accord');
+    expect(appels(w, '/rider/door/inspection')).toHaveLength(1);
+    expect(s.shows('Code de remise'), ecran(s)).toBe(true);
+  });
+
+  it('« Envoyer la vérification » twice, then « Confirmer le départ » twice: he has neither left nor arrived before he says so', async () => {
+    const m = monde();
+    const w = wire([logistics(m), custody(m)]);
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    await s.press('Accepter la course');
+    for (const i of [2, 1, 0]) await s.press('Oui', i);
+    await s.press('Envoyer la vérification');
+    expect(s.shows('Prêt à partir'), ecran(s)).toBe(true);
+    expect(await s.tapeAveugle('Confirmer le départ')).toBe(false);
+    expect(m.parti).toBe(false);
+
+    await s.press('Confirmer le départ');
+    expect(m.parti).toBe(true);
+    expect(await s.tapeAveugle('Je suis arrivé')).toBe(false);
+    expect(appels(w, '/rider/transit/arrive'), 'never arrived from the stall').toHaveLength(0);
+    await s.press('Je suis arrivé');
+    expect(m.arrivee).toBe(true);
+    expect(s.shows('Arrivée chez la cliente'), ecran(s)).toBe(true);
+  });
+
+  it('« Fermer » twice on his account, on the road: the page closes and he has not arrived', async () => {
+    const m = monde();
+    const { s, w } = await pretAPartir(m);
+    await s.press('Confirmer le départ');
+    await s.press('Moi');
+    await s.press('Fermer');
+    expect(s.shows('En route vers la cliente'), ecran(s)).toBe(true);
+    expect(await s.tapeAveugle('Je suis arrivé')).toBe(false);
+    expect(appels(w, '/rider/transit/arrive')).toHaveLength(0);
+    await s.press('Je suis arrivé');
+    expect(m.arrivee).toBe(true);
+  });
+
+  it('« Fermer » twice on the SOS page, on the road: what it uncovers waits too, though it never left; the SOS page itself never waits', async () => {
+    const m = monde();
+    const { s, w } = await pretAPartir(m);
+    await s.press('Confirmer le départ');
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    await s.press('SOS');
+    expect(await s.tapeAveugle('Fermer'), 'on the SOS page a tap answers at once').toBe(true);
+    expect(s.shows('Votre sécurité passe avant la livraison.'), ecran(s)).toBe(false);
+    expect(await s.tapeAveugle('Je suis arrivé')).toBe(false);
+    expect(appels(w, '/rider/transit/arrive')).toHaveLength(0);
+    await s.press('Je suis arrivé');
+    expect(m.arrivee).toBe(true);
+  });
+
+  it('the answers of a page he has not read are not chosen for him: the three questions of the pickup, the state of the seal', async () => {
+    const m = monde();
+    wire([logistics(m), custody(m)]);
+    const s = await mountRider();
+    await s.type(CODE);
+    await s.press('Me connecter');
+    await s.press('Accepter la course');
+    expect(await s.tapeAveugle('Oui')).toBe(false);
+    for (const i of [2, 1, 0]) await s.press('Oui', i);
+    await s.press('Envoyer la vérification');
+    await s.press('Confirmer le départ');
+    await s.press('Je suis arrivé');
+    await s.press("Continuer l'inspection");
+    await s.press('La cliente refuse le colis');
+    expect(await s.tapeAveugle('Oui, intact')).toBe(false);
+    await s.press('Oui, intact');
+    expect(s.canPress('Enregistrer le constat'), ecran(s)).toBe(true);
+  });
+
+  it('a departure that did not go: a quick second tap on the « Réessayer » it brings sends nothing', async () => {
+    const m = monde();
+    const { s, w } = await pretAPartir(m);
+    await act(async () => reseau.__couper());
+    await s.press('Confirmer le départ');
+    expect(s.canPress('Réessayer'), ecran(s)).toBe(true);
+    await act(async () => reseau.__retablir());
+    expect(await s.tapeAveugle('Réessayer')).toBe(false);
+    expect(appels(w, '/rider/transit/depart')).toHaveLength(0);
+    await s.press('Réessayer');
+    expect(m.parti).toBe(true);
+  });
+});

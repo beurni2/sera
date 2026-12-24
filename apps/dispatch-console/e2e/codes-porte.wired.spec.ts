@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test';
  * new code mid-course would lock him out of his own custody acts. The desk
  * says that reason in words, instead of « Ça n'a pas marché. Réessayez. »,
  * which sent the founder into retries that could never pass. His code is
- * live, so « Donner un code » first asks in his row, and it is « Oui,
+ * live, so both first ask in his row, and it is « Oui, retirer » or « Oui,
  * remplacer » that reaches the door.
  *
  * The REAL built page (logistics base a same-origin path); only the wire is
@@ -60,6 +60,8 @@ test('a rider who still carries: « Retirer le code » and « Donner un code » 
   const retirer = desk.getByRole('button', { name: 'Retirer le code' });
   await expect(retirer).toBeEnabled();
   await retirer.click();
+  expect(actes, 'cutting his access asks first').toEqual([]);
+  await desk.getByRole('button', { name: 'Oui, retirer' }).click();
   await expect(desk.locator('.codes-notice')).toHaveText(PORTE);
   expect(actes, 'the tap reached the door').toEqual(['/ops/rider-code/revoke']);
   await expect(desk.getByText("Ça n'a pas marché. Réessayez.")).toHaveCount(0);

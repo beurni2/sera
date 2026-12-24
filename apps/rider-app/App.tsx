@@ -345,6 +345,7 @@ import {
   IconCoche,
   type IconProps,
 } from './src/ui/icons';
+import { DessusTape } from './src/ui/garde-tape';
 
 /**
  * WO-6.1 — LE VISAGE, Grand Teint (sera theme), over WO-4.1/4.3's walkable
@@ -4647,6 +4648,7 @@ export default function App() {
         * keyboard its own space back; the focus handler below scrolls the field
         * into what is left.
         */}
+      <DessusTape.Provider value={sos === 'closed' ? '' : 'sos'}>
       <KeyboardAvoidingView
         style={styles.screen}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -7069,6 +7071,7 @@ export default function App() {
         masque={sos !== 'closed'}
       />
       </KeyboardAvoidingView>
+      </DessusTape.Provider>
       <SosSheet
         state={sos}
         strings={{
