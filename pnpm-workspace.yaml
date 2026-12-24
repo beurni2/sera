@@ -86,7 +86,9 @@ onlyBuiltDependencies:
 # « Je ne peux pas » door and the rider's photo door, so the rider app's walks
 # may stand in for them, and door message 11: Boutik+ asking whether an order's
 # pickup code was accepted.
+# CANON 3.44.0 (sha 4707531) — the answers Séra recorded again with the
+# supplier's shop place on the rider's course, and the pickup-state door's.
 overrides:
-  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#bc1560e01b122967e7b5c00c35f0bd5f279c15ee&path:packages/kernel-types"
-  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#bc1560e01b122967e7b5c00c35f0bd5f279c15ee&path:packages/contracts"
-  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#bc1560e01b122967e7b5c00c35f0bd5f279c15ee&path:packages/ui-tokens"
+  "@platform/kernel-types": "git+https://github.com/beurni2/platform-contracts.git#4707531b0dd9b899c63c22059c1c96d1ec4535ad&path:packages/kernel-types"
+  "@platform/contracts": "git+https://github.com/beurni2/platform-contracts.git#4707531b0dd9b899c63c22059c1c96d1ec4535ad&path:packages/contracts"
+  "@platform/ui-tokens": "git+https://github.com/beurni2/platform-contracts.git#4707531b0dd9b899c63c22059c1c96d1ec4535ad&path:packages/ui-tokens"
