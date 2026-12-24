@@ -21,9 +21,11 @@ import { useGardeTape } from './garde-tape';
  * code does not work ». These two fields carry values with no known shape at
  * all (the dispatcher speaks the pickup code aloud; the seal is whatever is
  * printed on it), so masking would be even more dangerous here. The field
- * shows exactly what was typed. The only normalisation is `trim()`, applied at
- * SUBMIT, because a trailing space from a phone keyboard would burn a
- * single-use secret against a mismatch the rider cannot see.
+ * shows exactly what was typed. The only normalisation is applied at SUBMIT:
+ * `trim()`, because a trailing space from a phone keyboard would burn a
+ * single-use secret against a mismatch the rider cannot see; and for a code of
+ * digits only (`chiffres`, the buyer's), every space, because her page writes
+ * it in two groups (« 799 818 ») and the space costs one of its five tries.
  *
  * ⚠ AND IT NEVER SHOWS THE VALUE BACK AS « CONFIRMED ». The sign-in screen
  * can echo a canonical form because it knows the shape; here there is nothing
@@ -44,6 +46,7 @@ export function FasoActCode({
   photo,
   champ,
   note,
+  chiffres,
 }: {
   readonly strings: {
     readonly title: string;
@@ -117,10 +120,13 @@ export function FasoActCode({
   /** One standing line under the field (pack R39): what the code does not
    *  settle by itself. */
   readonly note?: string | undefined;
+  /** The code is digits only: the number pad, and no space goes with it. */
+  readonly chiffres?: boolean | undefined;
 }) {
   const [typed, setTyped] = useState('');
+  const code = chiffres === true ? typed.replace(/\s/g, '') : typed.trim();
   const photoReady = photo === undefined || photo.optional === true || photo.taken;
-  const ready = typed.trim() !== '' && !working && canSend !== false && photoReady && photo?.busy !== true;
+  const ready = code !== '' && !working && canSend !== false && photoReady && photo?.busy !== true;
   // Pack 08/09: a code Séra did not take (or did not answer) takes the reader
   // to the answer under the field, once per answer. The answer already there
   // when this page comes back (after « Moi », after SOS) is not news.
@@ -176,6 +182,7 @@ export function FasoActCode({
           placeholder={strings.placeholder}
           placeholderTextColor={C.sub}
           autoCapitalize="characters"
+          keyboardType={chiffres === true ? 'number-pad' : 'default'}
           // A keyboard that rewrites a single-use custody secret burns it, and
           // the rider cannot see why.
           autoCorrect={false}
@@ -185,7 +192,7 @@ export function FasoActCode({
           onFocus={onFocus}
           accessibilityLabel={strings.title}
           returnKeyType="go"
-          onSubmitEditing={() => ready && onSubmit(typed.trim())}
+          onSubmitEditing={() => ready && onSubmit(code)}
         />
       </Card>
 
@@ -210,7 +217,7 @@ export function FasoActCode({
       {photo !== undefined && !photo.taken ? <Body>{photo.neededLabel}</Body> : null}
       <PrimaryButton
         label={working ? strings.working : strings.action}
-        onPress={() => onSubmit(typed.trim())}
+        onPress={() => onSubmit(code)}
         // Locked while in flight: a second tap on a slow network must not send
         // a second act, and an empty field must not send at all. Locked too
         // until the bucket holds the photo — no ref, no act.

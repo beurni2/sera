@@ -179,6 +179,12 @@ const TITRE_PORTE: Record<EtatPorte, string> = {
   interrompue: 'reschedule.titre',
 };
 
+/** The end of a course this phone saw, by Séra's own word: handed to the
+ *  buyer, given back to its supplier, or a package with nothing left in hand. */
+type FinDeCourse = 'livree' | 'rendue' | 'reglee';
+type CourseQuittee = 'fermee' | 'reprise' | FinDeCourse | null;
+const finDite = (c: CourseQuittee): c is FinDeCourse => c === 'livree' || c === 'rendue' || c === 'reglee';
+
 /** Phase 7b (pack R54–R59, R68): the road home and the order cancelled after
  *  the seal, each its own page. */
 type EtatRetour = 'preparer' | 'non_enregistre' | 'rendre' | 'chez_vendeur' | 'pret_valider' | 'bloque' | 'terminee' | 'annulee';
@@ -1408,9 +1414,15 @@ export default function App() {
    * taken back, closed, or forgotten by the book — is said, never silent:
    * « Séra a repris cette course » when the ledger never placed the package
    * with him, « Séra a fermé cette course » when it did. A course this phone
-   * saw end (handed to the buyer, home with its supplier, refused at the
-   * stall) leaves without a word. Kept per course, because the celebration's
+   * saw end needs neither. Kept per course, because the celebration's
    * « Revenir en service » clears the drop's phase before the course leaves.
+   *
+   * Its end is said until HE closes it (FIN-DITE-1): the book closes the
+   * course within seconds of « Livré. Merci. » or « Colis rendu au vendeur. »,
+   * and the next read takes the page away. That word then stands on the card
+   * of the course that left. Pressing « Revenir en service » is having read it.
+   * With the next parcel in his hands it goes by itself: at the next door it
+   * would read as said of that one.
    */
   /**
    * Is the parcel his? The seal's own answer, or Séra's read. A seal whose
@@ -1427,14 +1439,28 @@ export default function App() {
     (colis === null &&
       rememberedWithSession('none', liveSession?.manifest.currentStop ?? null, dwellOrderId) === 'custody_taken');
   const courseTenue = colisTenu;
+  // A package is not at its end while an article of it is still his: one
+  // riding home after her code, or one cancelled after the seal.
+  const finAffichee: FinDeCourse | null =
+    annuleesIds.length > 0
+      ? null
+      : dropDone(dropPhase)
+        ? enRetourIds.length > 0
+          ? null
+          : 'livree'
+        : returnDone(handoverPhase)
+          ? colis === null
+            ? 'rendue'
+            : 'reglee'
+          : null;
   const courseFinie =
-    dropDone(dropPhase) ||
-    returnDone(handoverPhase) ||
+    finAffichee !== null ||
     (verifyPhase.kind === 'answered' && verifyPhase.answer.kind === 'recorded' && !maySeal(verifyPhase));
+  const finLue = useRef<FinDeCourse | null>(null);
   const connecte = liveSession !== null;
   const riderIdSession = liveSession?.riderId ?? null;
-  const derniereCourse = useRef<{ code: string; orderId: string; tenue: boolean; finie: boolean } | null>(null);
-  const [courseQuittee, setCourseQuittee] = useState<'fermee' | 'reprise' | null>(null);
+  const derniereCourse = useRef<{ code: string; orderId: string; tenue: boolean; finie: boolean; fin: FinDeCourse | null } | null>(null);
+  const [courseQuittee, setCourseQuittee] = useState<CourseQuittee>(null);
   /** R15 — the course offered on screen and its answer-by time (Séra's, never
    *  a phone timer), and the book's own reason when it refused his answer —
    *  his accord or his « Je ne peux pas »: a course that leaves before he held
@@ -1448,7 +1474,7 @@ export default function App() {
    *  longer active » means the course is not his to take; past Séra's
    *  answer-by time (by the phone's clock), it went back by the clock;
    *  anything else is Séra taking it back. */
-  const quitter = useCallback((k: 'fermee' | 'reprise' | null) => {
+  const quitter = useCallback((k: CourseQuittee) => {
     if (k === 'reprise') {
       const o = offreVue.current;
       const r = refusAccord.current;
@@ -1460,7 +1486,8 @@ export default function App() {
             : 'reprise',
       );
     }
-    setCourseQuittee(k);
+    // An end he has not closed outlives the read that brings the next course.
+    setCourseQuittee((c) => k ?? (finDite(c) ? c : null));
   }, []);
   const ligneIndispo = t(raisonIndispo === 'refus' ? 'course.plus_pour_vous' : raisonIndispo === 'delai' ? 'course.delai_passe' : 'service.course_reprise');
   // One phone, riders in turn: the card about a course is said to its own
@@ -1496,26 +1523,39 @@ export default function App() {
     // A sign-in under way empties the course for a moment: not the course leaving.
     if (riderCode === null || !connecte) return;
     const avant = derniereCourse.current;
+    const dite =
+      avant === null || avant.code !== riderCode
+        ? null
+        : !avant.finie
+          ? avant.tenue ? 'fermee' : 'reprise'
+          : avant.fin === finLue.current ? null : avant.fin;
     if (dwellOrderId !== null) {
       const meme = avant !== null && avant.code === riderCode && avant.orderId === dwellOrderId;
+      // A course that comes in the read where the last one left still stands
+      // over that one's phases for one render: it takes neither its parcel nor its end.
       const course = {
         code: riderCode,
         orderId: dwellOrderId,
-        tenue: courseTenue || (meme && avant.tenue),
-        finie: courseFinie || (meme && avant.finie),
+        tenue: (phasesDeCetteCourse && courseTenue) || (meme && avant.tenue),
+        finie: (phasesDeCetteCourse && courseFinie) || (meme && avant.finie),
+        fin: phasesDeCetteCourse ? finAffichee : null,
       };
       derniereCourse.current = course;
       if (riderIdSession !== null) {
         const riderId = riderIdSession;
         garderEtape('course', () => rememberDerniereCourse(derniereCourseStore, { orderId: course.orderId, riderId, tenue: course.tenue, finie: course.finie }));
       }
-      // Another course in the same read: the one that left unfinished is still said, above the new one.
-      if (!meme) quitter(avant !== null && avant.code === riderCode && !avant.finie ? (avant.tenue ? 'fermee' : 'reprise') : null);
+      // Another course in the same read: what the one that left has to say is still said, above the new one.
+      if (!meme) {
+        finLue.current = null;
+        quitter(dite);
+      } else if (course.tenue) setCourseQuittee((c) => (finDite(c) ? null : c));
       return;
     }
     derniereCourse.current = null;
-    if (avant !== null && avant.code === riderCode && !avant.finie) quitter(avant.tenue ? 'fermee' : 'reprise');
-  }, [riderCode, connecte, dwellOrderId, courseTenue, courseFinie, riderIdSession, derniereCourseStore, garderEtape, quitter]);
+    finLue.current = null;
+    if (dite !== null) quitter(dite);
+  }, [riderCode, connecte, dwellOrderId, phasesDeCetteCourse, courseTenue, courseFinie, finAffichee, riderIdSession, derniereCourseStore, garderEtape, quitter]);
   /**
    * The course ends on this phone by his own answer: no card says Séra took it
    * back, and the phone's record of it is finished, so a relaunch never brings
@@ -3063,6 +3103,7 @@ export default function App() {
         ) : null}
         <FasoActCode
           champ
+          chiffres
           note={t('remise.soumise')}
           strings={{
             title: t('remise.code_label'),
@@ -3195,7 +3236,7 @@ export default function App() {
    * card, the card's line is the true one on every road — a cancel sends
    * nothing back to the queue — so the queue sentence goes.
    */
-  const carteReprise = colisGardes === 0 && courseQuittee !== null;
+  const carteReprise = colisGardes === 0 && courseQuittee !== null && !finDite(courseQuittee);
   const fermerCourseQuittee = useCallback(() => {
     setCourseQuittee(null);
     // The phone keeps one course: with a new course live, that record is the new course's, and it stays.
@@ -3211,8 +3252,16 @@ export default function App() {
   const carteQuittee =
     courseQuittee === null ? null : (
       <FasoCard>
-        <FasoBody>{courseQuittee === 'fermee' ? t('service.course_fermee') : ligneIndispo}</FasoBody>
-        <FasoBody>{t('service.course_aide')}</FasoBody>
+        {courseQuittee === 'livree' ? (
+          <FasoNotice tone="ok" lines={[t('delivery.done'), t('remise.sera_confirme')]} />
+        ) : courseQuittee === 'rendue' || courseQuittee === 'reglee' ? (
+          <FasoNotice tone="ok" lines={[t(courseQuittee === 'rendue' ? 'retour.done' : 'retour.tout_regle')]} />
+        ) : (
+          <>
+            <FasoBody>{courseQuittee === 'fermee' ? t('service.course_fermee') : ligneIndispo}</FasoBody>
+            <FasoBody>{t('service.course_aide')}</FasoBody>
+          </>
+        )}
         <FasoGhostButton label={t('sos.close')} onPress={fermerCourseQuittee} />
       </FasoCard>
     );
@@ -5546,7 +5595,10 @@ export default function App() {
                             <FasoPrimaryButton
                               label={t(relecture ? 'acts.sending' : 'delivered.fermer')}
                               disabled={relecture}
-                              onPress={() => relireAvec(() => setDropPhase(ACT_IDLE))}
+                              onPress={() => {
+                                finLue.current = finAffichee;
+                                relireAvec(() => setDropPhase(ACT_IDLE));
+                              }}
                             />
                           </>
                         )}
@@ -5756,7 +5808,10 @@ export default function App() {
                             <FasoPrimaryButton
                               label={t(relecture ? 'acts.sending' : 'delivered.fermer')}
                               disabled={relecture}
-                              onPress={relire}
+                              onPress={() => {
+                                finLue.current = finAffichee;
+                                relire();
+                              }}
                             />
                           </>
                         ) : routeRetour ? (
@@ -6349,6 +6404,7 @@ export default function App() {
                             ) : null}
                             <FasoActCode
                               champ
+                              chiffres
                               note={t('remise.soumise')}
                               strings={{
                                 title: t('remise.code_label'),

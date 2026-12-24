@@ -69,6 +69,8 @@ interface Monde {
   livree: boolean;
   /** Wrong codes custody counted (the fifth locks the code). */
   mauvais: number;
+  /** The code Shop+ armed on custody for her. */
+  code: string;
   /** The next act on these paths is refused by custody with this reason. */
   refus: Map<string, string>;
   /** The next act on these paths meets the door's 503. */
@@ -89,6 +91,7 @@ const monde = (o: Partial<Monde> = {}): Monde => ({
   paye: false,
   livree: false,
   mauvais: 0,
+  code: DROP,
   refus: new Map(),
   panne: new Set(),
   recorded: new Map(),
@@ -186,7 +189,7 @@ function custody(m: Monde): Route {
         if (!m.paye) return commit(id, { status: 409, json: { ok: false, reason: 'door_payment_not_confirmed' } });
       }
       if (m.mauvais >= 5) return commit(id, { status: 409, json: { ok: false, reason: 'drop_code_locked' } });
-      if (body?.['dropCode'] !== DROP) {
+      if (body?.['dropCode'] !== m.code) {
         m.mauvais += 1;
         return commit(id, { status: 409, json: { ok: false, reason: m.mauvais >= 5 ? 'drop_code_locked' : 'drop_code_refused' } });
       }
@@ -672,6 +675,40 @@ describe('R39 « Code de la cliente », R41 « Code refusé », R42 « Code bloq
     await s.type(DROP);
     await s.press('Valider le code');
     expect(appels(w, '/rider/delivery/drop')).toHaveLength(2);
+    expect(s.shows('Remise confirmée'), ecran(s)).toBe(true);
+  });
+
+  it("the code as the buyer's page writes it, in two groups: the field opens the number pad, shows what he typed, and custody gets the six digits; no try is lost", async () => {
+    const m = monde({ code: '799818' });
+    const { s, w } = await aLaPorte(m);
+    await s.press("Continuer l'inspection");
+    await s.press('Continuer la remise');
+    const champ = () => s.tree.root.findByType('TextInput' as never);
+    expect(champ().props['keyboardType'], 'the number pad').toBe('number-pad');
+    await s.type('   ');
+    expect(s.canPress('Valider le code'), 'spaces alone are no code').toBe(false);
+    // The space of the page, then the narrow and the non-breaking ones a copied text can carry.
+    await s.type(' 799 8\u202f1\u00a08 ');
+    expect(champ().props['value'], 'the field shows exactly what was typed').toBe(' 799 8\u202f1\u00a08 ');
+    await s.press('Valider le code');
+    expect(appels(w, '/rider/delivery/drop').map((c) => c.body?.['dropCode'])).toEqual(['799818']);
+    expect(m.mauvais, 'no try was lost').toBe(0);
+    expect(s.shows('Remise confirmée'), ecran(s)).toBe(true);
+  });
+
+  it("the keyboard's own send key carries the same six digits", async () => {
+    const m = monde({ code: '799818' });
+    const { s, w } = await aLaPorte(m);
+    await s.press("Continuer l'inspection");
+    await s.press('Continuer la remise');
+    await s.type('799 818');
+    const { act } = await import('react-test-renderer');
+    await act(async () => {
+      (s.tree.root.findByType('TextInput' as never).props['onSubmitEditing'] as () => void)();
+      await Promise.resolve();
+    });
+    await s.settle();
+    expect(appels(w, '/rider/delivery/drop').map((c) => c.body?.['dropCode'])).toEqual(['799818']);
     expect(s.shows('Remise confirmée'), ecran(s)).toBe(true);
   });
 

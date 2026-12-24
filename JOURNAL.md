@@ -3,6 +3,31 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-24 · Two small repairs on the rider's phone: the buyer's code typed with its space, and the end of a course that stays said
+
+**Why.** A practice delivery walked from Boutik+ to the buyer's door (2026-12-24) met two small things on the rider's phone. The buyer's page writes the code in two groups (« 799 818 »); typed that way it was refused as a wrong code and cost one of its five tries, on a letter keyboard. And « Livré. Merci. » or « Colis rendu au vendeur. » went away by itself within 20 seconds, at the next read, because Séra had closed the course.
+
+**What changed (rider app only).**
+- The buyer's code (`FasoActCode`, `chiffres`): the number pad opens, the field shows exactly what was typed, and every space is dropped when the code is sent, by the button and by the keyboard's own key. The pickup, seal and return codes are untouched.
+- FIN-DITE-1: when a read takes away a course this phone saw end, its word stays on a card (« Livré. Merci. / Séra a confirmé la remise. », « Colis rendu au vendeur. », or « Plus aucun article de cette course n'est avec vous. » for a package) until the rider presses « Fermer ». « Revenir en service » pressed on the page counts as having read it. The card stands above a next course, and goes by itself once the next parcel is in his hands: at the next door it would read as said of that one.
+- A course that arrives in the read where the last one left no longer inherits its end or its parcel: taken back later, it says so.
+- A package that leaves while one of its articles is still his (riding home, or cancelled after the seal) is never told as delivered: « Séra a fermé cette course. », with « gardez-le et appelez Séra ». Before, it left without a word.
+- No new string, no service, money, custody rule, shape, migration or dependency change. Canon stays 3.44.0.
+
+**Evidence.**
+- Red first for each, then green, on the real mounted app: `rendu-course-fermee`, `rendu-course-remplacee`, `rendu-retour`, `rendu-route-porte-r4`, `rendu-colis`.
+- The real app in a browser against both shipped Workers, at 360 and 320 px: the code typed in two groups is taken at the first try and custody names the customer; the parcel given back is on the supplier's name; each word is still there 32 seconds later with nothing pressed, and « Fermer » ends it.
+- Rider app 112 files / 1,094 tests, console 167 and its browser walks 95, typecheck, every gate green. Both services' own suites were not run here (nothing of theirs changed); the full board runs on the pull request.
+- Mutations, each anchor matched once and restored byte for byte: 21 kept. Six stayed green at first (an article still riding home, the queue sentence hidden by the word, the package's own code field, the pad's capitals, the two controls on « fermée »); each got its test and turned red. The capitals line was then taken out with its test.
+- One fresh-context verifier, given the order, the rules, the diff and the definition of done: no blocker, two major, six minor, one nit. Handled once, not inspected again. Corrected, each walk written first and red: a package with a cancelled article still in his hands was told as finished; the word went when the next course came one read later; the card could stand at the next buyer's door; a split package left without a word; the « another rider » walk now signs another rider in. The capitals setting and its comment were not needed on the installed React Native and are gone.
+
+**Left as it is.**
+- A phone killed before « Fermer » does not say the word again: it opens on the waiting page. Never untrue, and the hand-over stays on custody's record.
+- The rider is compared by his code, not by his id, inside one read: one code names one rider.
+- « Revenir en service » pressed in the seconds before Séra closes the course shows the code page again until the next read, as before.
+
+---
+
 ## 2026-12-24 · Five repairs from the whole-app stress test, and two display repairs for narrow phones
 
 **Why.** The founder asked for an intensive stress test of the whole Séra app (2026-12-24 09:10 UTC), run on a private local copy, never on the live services. Custody, payment and records passed every check; five things were worth repairing. His card (17:15 UTC): « Build all five ». Two small display repairs for narrow phones, seen while testing, go with them, announced to him.

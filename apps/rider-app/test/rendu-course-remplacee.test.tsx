@@ -56,6 +56,10 @@ interface Monde {
   partie: boolean;
   arrivee: boolean;
   preuve: boolean;
+  /** The next course is only offered; the book ended the offer before he answers. */
+  offreFinie?: boolean;
+  /** His session's read fails: the platform's 5xx, no reason of the door's. */
+  lectureEnPanne?: boolean;
   readonly vus: Map<string, Answer>;
 }
 const monde = (c: Course): Monde => ({ course: c, verifiees: new Set(), gardien: new Map(), partie: false, arrivee: false, preuve: false, vus: new Map() });
@@ -63,6 +67,7 @@ const monde = (c: Course): Monde => ({ course: c, verifiees: new Set(), gardien:
 function logistics(m: Monde): Route {
   return (path) => {
     if (path === '/rider/moi') {
+      if (m.lectureEnPanne === true) return { status: 503, json: { ok: false } };
       const c = m.course;
       const tenu = c !== null && m.gardien.get(c.orderId) === `courier:${RIDER}`;
       const stops = c === null
@@ -90,9 +95,9 @@ function logistics(m: Monde): Route {
           assignmentId: c.assignmentId,
           taskId: c.taskId,
           orderId: c.orderId,
-          status: 'acknowledged',
+          status: m.offreFinie === true ? 'active_unacknowledged' : 'acknowledged',
           codeRamassage: 'ABC-DEF',
-          ramassageConfirmeAt: '2026-12-03T08:00:00.000Z',
+          ramassageConfirmeAt: m.offreFinie === true ? null : '2026-12-03T08:00:00.000Z',
           codeVerification: c.pickup,
           codeScelle: c.seal,
           paymentMode: 'FULL_PREPAY',
@@ -100,6 +105,8 @@ function logistics(m: Monde): Route {
         }),
       });
     }
+    // `annulee-en-attente.e2e`: his accept of an offer that ended.
+    if (path === '/rider/assignment/ack' && m.offreFinie === true) return { status: 409, json: { ok: false, reason: 'not_active', anchored: false } };
     if (path === '/rider/assignment/ack') return { status: 200, json: { ok: true, status: 'acknowledged', pending: false, anchored: true, duplicate: true } };
     if (path === '/rider/shift/end') return { status: 200, json: { ok: true, state: { status: 'off_shift' }, pending: false } };
     return null;
@@ -305,6 +312,141 @@ describe('a course taken back and replaced before the phone reads again', () => 
     await s.press('Oui', 0);
     await s.press('Envoyer la vérification');
     expect(m.gardien.get(seconde.orderId), `the new course reached its own seal: ${ecran(s)}`).toBe(`courier:${RIDER}`);
+    s.unmount();
+  });
+
+  it('delivered, and another course in the same read before he pressed anything: « Livré. Merci. » above the new course until « Fermer »; the new one, taken back before its seal, is told by its own fact', async () => {
+    const [premiere, seconde] = [course(5), course(6)];
+    const m = monde(premiere);
+    const { s } = await ouvrir(m);
+    await s.press('Oui', 2);
+    await s.press('Oui', 1);
+    await s.press('Oui', 0);
+    await s.press('Envoyer la vérification');
+    await s.press('Confirmer le départ');
+    await s.press('Je suis arrivé');
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
+    await s.type(DROP);
+    await s.press('Valider le code');
+    expect(s.shows('Livré. Merci.'), ecran(s)).toBe(true);
+
+    m.course = seconde;
+    m.partie = false;
+    m.arrivee = false;
+    m.preuve = false;
+    await s.poll();
+    expect(s.texts().length, 'the tree survived the poll').toBeGreaterThan(0);
+    expect(s.shows('Livré. Merci.'), `his delivery is still said: ${ecran(s)}`).toBe(true);
+    expect(s.shows('Vérifier le colis'), `above the new course: ${ecran(s)}`).toBe(true);
+    expect(s.shows(REPRISE) || s.shows(FERMEE), 'one card, the one that is true').toBe(false);
+    await s.press('Fermer');
+    expect(s.shows('Livré. Merci.'), 'the card closed').toBe(false);
+    expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
+
+    // The first course's end is not the second's: taken back at the stall, it says so.
+    m.course = null;
+    await s.poll();
+    expect(s.shows(REPRISE), `the second course left before its seal: ${ecran(s)}`).toBe(true);
+    expect(s.shows('Livré. Merci.') || s.shows(FERMEE), 'one card, the one that is true').toBe(false);
+    s.unmount();
+  });
+
+  it('delivered, the course gone in one read and another one in the next: « Livré. Merci. » stays above it, and goes once the new parcel is in his hands, before he reaches her door', async () => {
+    const [premiere, seconde] = [course(5), course(6)];
+    const m = monde(premiere);
+    const { s } = await ouvrir(m);
+    const verifier = async (): Promise<void> => {
+      await s.press('Oui', 2);
+      await s.press('Oui', 1);
+      await s.press('Oui', 0);
+      await s.press('Envoyer la vérification');
+      expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
+    };
+    await verifier();
+    await s.press('Confirmer le départ');
+    await s.press('Je suis arrivé');
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
+    await s.type(DROP);
+    await s.press('Valider le code');
+    m.course = null;
+    await s.poll();
+    expect(s.shows('Livré. Merci.'), ecran(s)).toBe(true);
+
+    m.course = seconde;
+    m.partie = false;
+    m.arrivee = false;
+    m.preuve = false;
+    await s.poll();
+    expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
+    expect(s.shows('Livré. Merci.') && s.canPress('Fermer'), `he has not closed it: ${ecran(s)}`).toBe(true);
+    await s.poll(3);
+    expect(s.shows('Livré. Merci.'), ecran(s)).toBe(true);
+
+    await verifier();
+    expect(m.gardien.get(seconde.orderId)).toBe(`courier:${RIDER}`);
+    expect(s.shows('Livré. Merci.'), `never over the parcel he now holds: ${ecran(s)}`).toBe(false);
+    await s.press('Confirmer le départ');
+    await s.press('Je suis arrivé');
+    await s.press("Continuer l'inspection");
+    expect(s.shows('Livré. Merci.') || s.shows('Séra a confirmé la remise.'), ecran(s)).toBe(false);
+    s.unmount();
+  });
+
+  it('delivered, then a new offer in the same read that Séra ended before he took it, and the read after it fails: « Livré. Merci. » above never hides the answer he is waiting for', async () => {
+    const [premiere, seconde] = [course(5), course(6)];
+    const m = monde(premiere);
+    const { s } = await ouvrir(m);
+    await s.press('Oui', 2);
+    await s.press('Oui', 1);
+    await s.press('Oui', 0);
+    await s.press('Envoyer la vérification');
+    await s.press('Confirmer le départ');
+    await s.press('Je suis arrivé');
+    await s.press("Continuer l'inspection");
+    if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
+    await s.type(DROP);
+    await s.press('Valider le code');
+    m.course = seconde;
+    m.offreFinie = true;
+    await s.poll();
+    expect(s.shows('Livré. Merci.') && s.canPress('Accepter la course'), ecran(s)).toBe(true);
+
+    m.lectureEnPanne = true;
+    await s.press('Accepter la course');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Cette course est repartie dans la file.'), `his tap is answered: ${ecran(s)}`).toBe(true);
+    expect(s.shows('Livré. Merci.'), ecran(s)).toBe(true);
+    expect(s.canPress('Accepter la course'), `a way on stays pressable: ${ecran(s)}`).toBe(true);
+    s.unmount();
+  });
+
+  it('control — a course closed with its parcel in his hands: « Séra a fermé cette course. » stays above the new course, even once he holds the new parcel; in a later read, the new course takes its place as before', async () => {
+    const [premiere, seconde] = [course(1), course(2)];
+    const m = monde(premiere);
+    const { s } = await ouvrir(m);
+    const verifier = async (): Promise<void> => {
+      await s.press('Oui', 2);
+      await s.press('Oui', 1);
+      await s.press('Oui', 0);
+      await s.press('Envoyer la vérification');
+      expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
+    };
+    await verifier();
+    m.course = seconde;
+    await s.poll();
+    expect(s.shows(FERMEE), ecran(s)).toBe(true);
+    await verifier();
+    expect(s.shows(FERMEE) && s.shows(AIDE), `the first parcel may still be with him: ${ecran(s)}`).toBe(true);
+
+    m.course = null;
+    await s.poll();
+    expect(s.shows(FERMEE), ecran(s)).toBe(true);
+    m.course = course(3);
+    await s.poll();
+    expect(s.shows('Vérifier le colis'), ecran(s)).toBe(true);
+    expect(s.shows(FERMEE), ecran(s)).toBe(false);
     s.unmount();
   });
 
