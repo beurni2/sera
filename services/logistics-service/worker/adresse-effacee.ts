@@ -13,6 +13,10 @@
  * every id, time, outcome, code, custody fact, proof photo ref and money fact
  * stay as they were.
  *
+ * The copy of the supplier's shop place and phone a course carried since
+ * 2026-12-24 (`ramassage`, in the brief) leaves with them: the course is over
+ * and Boutik+ keeps the original.
+ *
  * WHAT FINDS A RECORD WHEN IT IS DUE. Each record that holds any of the five
  * gets one finder key, `course-efface:v1:<due instant>:<orderId>`, written in
  * the same save as the record — every save of a record does this, and one
@@ -24,7 +28,8 @@
  * `course-efface-reprise:v1`, and when it ends, the instant it ended. The
  * pass runs again 30 days after it last ended, so a record an older version
  * wrote without a finder (a release rolled back, then forward) is reached
- * by its own thirtieth day.
+ * by its own thirtieth day; one it had already erased, leaving a shop's place
+ * it did not know, is reached by the next pass.
  *
  * HOW MUCH ONE RUN DOES. Each write is held to the storage's own 128 keys
  * per write: a due erase puts the record and deletes its finder — two keys —
@@ -44,7 +49,8 @@ export const CLE_REPRISE = 'course-efface-reprise:v1';
 export const CLE_REVEIL = 'course-efface-reveil:v1';
 
 const CHAMPS_LIEU = ['pin', 'landmark', 'directions', 'maskedRelay'] as const;
-const CHAMP_VOIX = 'repereAudioRef';
+/** In a brief: her voice note, and the shop's place and phone (top of file). */
+const CHAMPS_BRIEF = ['repereAudioRef', 'ramassage'] as const;
 
 /** The part of a closed course's record that can hold her place and voice. */
 export interface FicheAvecLieux {
@@ -65,11 +71,11 @@ function echeance(cle: string): number {
   return Date.parse(cle.slice(PREFIXE_TROUVEUR.length, PREFIXE_TROUVEUR.length + 24));
 }
 
-/** Whether a record still holds any of the five. */
+/** Whether a record still holds any of the five, or the shop's place. */
 export function porteSesDonnees(fiche: FicheAvecLieux): boolean {
   return (
     fiche.tasks.some(([, q]) => CHAMPS_LIEU.some((c) => Object.hasOwn(q.task.location, c))) ||
-    Object.values(fiche.briefs).some((b) => Object.hasOwn(b, CHAMP_VOIX))
+    Object.values(fiche.briefs).some((b) => CHAMPS_BRIEF.some((c) => Object.hasOwn(b, c)))
   );
 }
 
@@ -79,12 +85,12 @@ function sans<T extends object>(objet: T, champs: readonly string[]): T {
   return copie as T;
 }
 
-/** The same record without the five: every other field, in its place, as it was. */
+/** The same record without them: every other field, in its place, as it was. */
 export function sansSesDonnees<T extends FicheAvecLieux>(fiche: T): T {
   return {
     ...fiche,
     tasks: fiche.tasks.map(([id, q]) => [id, { ...q, task: { ...q.task, location: sans(q.task.location, CHAMPS_LIEU) } }]),
-    briefs: Object.fromEntries(Object.entries(fiche.briefs).map(([id, b]) => [id, sans(b, [CHAMP_VOIX])])),
+    briefs: Object.fromEntries(Object.entries(fiche.briefs).map(([id, b]) => [id, sans(b, CHAMPS_BRIEF)])),
   };
 }
 

@@ -3724,5 +3724,53 @@
     "fr": "Retour au service",
     "register": "neutral",
     "screenClass": "label"
+  },
+  {
+    "key": "course.ramassage_a",
+    "fr": "Ramassage à",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "boutique.repere",
+    "fr": "Repère de la boutique",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "boutique.itineraire",
+    "fr": "Itinéraire vers la boutique",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "boutique.itineraire_ouvrir",
+    "fr": "Ouvrir l'itinéraire vers la boutique",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "boutique.itineraire_aide",
+    "fr": "Le GPS mène au point exact de la boutique. Le repère reste votre guide.",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "boutique.appeler",
+    "fr": "Appeler la boutique",
+    "register": "neutral",
+    "screenClass": "label"
+  },
+  {
+    "key": "boutique.telephone",
+    "fr": "Téléphone de la boutique :",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "boutique.lieu_absent",
+    "fr": "Le lieu de la boutique n'est pas encore indiqué. Demandez-le à Séra avant de partir.",
+    "register": "neutral",
+    "screenClass": "instruction"
   }
 ]

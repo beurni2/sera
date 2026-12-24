@@ -10,6 +10,7 @@ import {
   ReturnCheckAnswerV1Schema,
   SupplierRefSchema,
 } from '@platform/contracts';
+import { LocationSchema, type Location } from '@platform/kernel-types';
 import { createLogger, type Logger } from '@sera/observability';
 import {
   archiveLeaseTasks,
@@ -860,6 +861,19 @@ interface CourseBrief {
    * product name, never a price (riders never see money).
    */
   readonly articles?: readonly { orderId: string; libelle: string }[];
+  /**
+   * The supplier's shop (founder, 2026-12-24, « Yes, before the first
+   * customer »): where the rider goes first, and the phone he may call there.
+   * A copy taken when the course is composed; absent when Boutik+ holds no
+   * place for that supplier. Never the supplier's name.
+   */
+  readonly ramassage?: LieuDeRamassage;
+}
+
+interface LieuDeRamassage {
+  readonly location: Location;
+  /** '' when the supplier's card has none. */
+  readonly telephone: string;
 }
 
 /** A media pointer, and nothing else: no scheme, no host, no traversal. The
@@ -885,6 +899,29 @@ function isLibelle(v: unknown): v is string {
     if (c < 0x20 || c === 0x7f) return false;
   }
   return true;
+}
+
+/** A phone the rider's button can dial: '' for none, else digits and the marks
+ *  people write between them, one leading +. */
+function isTelephone(v: unknown): v is string {
+  if (v === '') return true;
+  return typeof v === 'string' && v.length >= 6 && v.length <= 32 && /^\+?[0-9 .()-]+$/.test(v) && v.replace(/\D/g, '').length >= 6;
+}
+
+/** The shop's place on a compose, in the canon's own Location shape, its map
+ *  point on the globe as the buyer's is. `undefined` when none was sent. */
+function lireRamassage(raw: unknown): LieuDeRamassage | 'malformed' | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || typeof raw !== 'object') return 'malformed';
+  const { location, telephone, ...reste } = raw as Record<string, unknown>;
+  if (Object.keys(reste).length > 0 || !isTelephone(telephone) || location === null || typeof location !== 'object') return 'malformed';
+  const l = location as Record<string, unknown>;
+  const rogne = (v: unknown): unknown => (typeof v === 'string' ? v.trim() : v);
+  const lieu = LocationSchema.safeParse({ ...l, zone: rogne(l['zone']), landmark: rogne(l['landmark']), directions: rogne(l['directions']), maskedRelay: rogne(l['maskedRelay']) });
+  if (!lieu.success) return 'malformed';
+  const pin = lieu.data.pin;
+  if (pin !== undefined && !(Math.abs(pin.lat) <= 90 && Math.abs(pin.lng) <= 180)) return 'malformed';
+  return { location: lieu.data, telephone };
 }
 
 /** COLIS-FOURNISSEUR-1 — the article names of a package's brief, each naming
@@ -4443,6 +4480,13 @@ export class LogisticsDO {
         return Response.json({ ok: false, reason: 'articles_malformed' }, { status: 400 });
       }
       const articles = articlesLus?.filter((a) => duColis.includes(a.orderId));
+      // The shop's place (founder, 2026-12-24). Optional; REFUSED, NOT IGNORED
+      // when malformed, or the rider would leave without a place nobody knows
+      // was meant. A package has one supplier, so one place.
+      const ramassage = lireRamassage(body['ramassage']);
+      if (ramassage === 'malformed') {
+        return Response.json({ ok: false, reason: 'ramassage_malformed' }, { status: 400 });
+      }
       /**
        * VERIFIER MAJOR 3 — ONE OPEN TASK PER ORDER, at this door. A second
        * compose for an order that already has a live task is an accident (the
@@ -4559,6 +4603,7 @@ export class LogisticsDO {
         ...(isMediaRef(audioRaw) ? { repereAudioRef: audioRaw } : {}),
         preuvePhotoRefs: Array.isArray(photosRaw) ? (photosRaw as string[]) : [],
         ...(articles !== undefined ? { articles } : {}),
+        ...(ramassage !== undefined ? { ramassage } : {}),
       };
       return Response.json({
         ok: true,
@@ -6315,6 +6360,15 @@ export class LogisticsDO {
                * relay once he accepted. Nothing is removed from storage.
                */
               location: acceptee ? (queued?.task.location ?? null) : zoneSeule(queued?.task.location),
+              /**
+               * The supplier's shop, on the same rule as her place: its area
+               * alone on an offer, the whole place and the phone once he
+               * accepted — kept to the course's end, because a return goes
+               * back there. `null` when none was sent: honest, never invented.
+               */
+              ramassage: ((lieu) => (lieu === undefined ? null : acceptee ? lieu : { location: zoneSeule(lieu.location) }))(
+                this.briefs[assignment.taskId]?.ramassage,
+              ),
               /**
                * COURSE-BRIEF — the founder's order: « nowhere to listen the
                * repère audio … it has to carry as well the proof photos ».

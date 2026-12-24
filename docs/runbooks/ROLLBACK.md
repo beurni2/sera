@@ -34,6 +34,7 @@ Each service has a **floor**: the oldest release that reads everything the servi
   - Asking for the whole alert history, the closed alerts too, a page at a time, gets only the open alerts. Nothing stored changes.
   - « Retirer » writes an order's retired mark in two places again, as release 60 did, and reads the marks batch 25 kept in the one record as they are. When logistics moves forward, a mark written in the old place is copied into the one record, once.
   - The limit on knocks at the rider door counts an IPv6 caller by the smaller block again, as for custody above. The SOS count per address is unchanged. Nothing about either is stored.
+  - The supplier's shop place and phone on a course (since 2026-12-24) are not shown: the rider app says the place is not given yet and the rider asks Séra, as before. A course composed meanwhile carries none, even when Boutik+ sends one. Those already stored stay as they are and show again when logistics moves forward. On a course that ended, the older release's 30-day clean-up removes the buyer's place and leaves the shop's; it leaves within 30 days of moving forward.
 
 **Batch 23 ships custody first, then logistics.** Custody already reads the « on the list » answer logistics adds, and treats it as « not on the list » while logistics has not moved; and the one alert the older logistics cannot read waits at custody, sent again until logistics reads it.
 

@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createManualConnectivity } from '../src/offline/connectivity';
 import { httpRiderSession } from '../src/net/httpRiderSession';
 import { demoRiderSession, isWired, resolveRiderSession } from '../src/net/resolveRiderSession';
-import { riderSessionFromBody } from '../src/net/rider-session';
+import { riderSessionFromBody, zoneDuLieu } from '../src/net/rider-session';
 
 /**
  * SE-LIVE-4c-i · the rider session port.
@@ -474,5 +474,39 @@ describe('the answer-by time is bounded like every other time from Séra', () =>
       expect(a?.assignmentId, `the course stays with ${JSON.stringify(bad)}`).toBe('asg-1');
       expect(a?.ackDeadline, JSON.stringify(bad)).toBeNull();
     }
+  });
+});
+
+describe('the supplier’s shop (founder, 2026-12-24) — its place and phone reach the rider, bounded', () => {
+  const vue = (ramassage: unknown) =>
+    riderSessionFromBody({
+      ok: true,
+      rider: { ...MOI.rider, assignment: { ...MOI.rider.assignment, ...(ramassage === undefined ? {} : { ramassage }) } },
+    })?.assignment?.boutique;
+  const LIEU = { landmark: 'Kiosque orange', directions: '', zone: 'Zogona', maskedRelay: '', pin: { lat: 12.38, lng: -1.49 } };
+
+  it('the whole place and the phone; the area alone on an offer, with no phone', () => {
+    expect(vue({ location: LIEU, telephone: '+226 70 00 11 22' })).toEqual({ location: LIEU, telephone: '+226 70 00 11 22' });
+    expect(vue({ location: { zone: 'Zogona' } })).toEqual({ location: { zone: 'Zogona' }, telephone: '' });
+  });
+
+  it('none sent, an older service that does not know it, or bytes that are no place: null, never an invented shop', () => {
+    for (const rien of [null, undefined, 'Zogona', 7, [], {}, { location: null }, { location: 'Zogona' }]) {
+      expect(vue(rien), JSON.stringify(rien)).toBeNull();
+    }
+  });
+
+  it('a number the phone cannot dial is dropped, and costs the rider the call, never the place', () => {
+    for (const bad of ['0', '12345', 'tel:70001122', '70001122;ext=1', '70 00 11 22 #31#', '*144#', '70 - - - 0', '7'.repeat(33), '++22670001122', 70001122, null, undefined]) {
+      expect(vue({ location: LIEU, telephone: bad }), JSON.stringify(bad)).toEqual({ location: LIEU, telephone: '' });
+    }
+    for (const bon of ['70001122', '70 00 11 22', '+226 70-00-11.22', '(226) 70001122']) {
+      expect(vue({ location: LIEU, telephone: bon })?.telephone, bon).toBe(bon);
+    }
+  });
+
+  it('the area is read clean, and a blank one is no area', () => {
+    expect(zoneDuLieu({ zone: ' Zogona ' })).toBe('Zogona');
+    for (const rien of [null, undefined, 'Zogona', {}, { zone: '  ' }, { zone: 7 }]) expect(zoneDuLieu(rien), JSON.stringify(rien)).toBeNull();
   });
 });

@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Linking } from './doubles/react-native';
 import { mountRider, wire, wiredEnv, type Route } from './rendu';
 import { __resetFiles } from './doubles/expo-file-system';
 import { __modeChargement } from './doubles/expo-audio';
-import { accepte, affectation, fenetreExpiree, fenetreOuverte, moi, scelle, trajet } from './doubles/reponses-sera';
+import { accepte, affectation, fenetreExpiree, fenetreOuverte, moi, scelle, trajet, type Lieu } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RETOUR — the §6.4 ladder and the §6.5 road home on the WIRED
@@ -87,6 +88,8 @@ interface CourseState {
   /** REPROGRAMMATION-2 — the dispatcher decided the package goes home
    *  (custody accepted first); logistics carries the instant on `/rider/moi`. */
   retourDecideAt: string | null;
+  /** The supplier's shop, when Boutik+ sent it with the course. */
+  boutique?: { location: Lieu; telephone: string };
 }
 
 function logistics(state: CourseState): Route {
@@ -103,7 +106,7 @@ function logistics(state: CourseState): Route {
               // The Worker's rule (certified in logistics' prise-en-charge test): nothing
               // to say or present at the stall before he accepts the course.
               codeRamassage: state.status === 'acknowledged' ? 'ABC-DEF' : null,
-              ramassageConfirmeAt: '2026-09-17T08:00:00.000Z',
+              ramassageConfirmeAt: state.status === 'acknowledged' ? '2026-09-17T08:00:00.000Z' : null,
               codeVerification: state.status === 'acknowledged' ? PICKUP : null,
               codeScelle: state.status === 'acknowledged' ? SEAL : null,
               codeScelleRetour: state.status === 'acknowledged' ? RETSEAL : null,
@@ -115,6 +118,7 @@ function logistics(state: CourseState): Route {
               ...(state.window === null ? {} : { window: state.window }),
               chaine: state.chaine,
               retourDecideAt: state.retourDecideAt,
+              ramassage: state.boutique ?? null,
             }),
       });
     }
@@ -1152,6 +1156,54 @@ describe('Séra R4 · the road home, page by page (pack R54–R59)', () => {
     await s.press('Revenir en service');
     expect(s.shows(SILENCE), vu(s)).toBe(true);
   }, 20_000);
+
+  it.each([
+    ['with the supplier’s shop on the course: where to bring it back, its map and the call; at the shop the call stays, the place leaves', true],
+    ['with no shop sent: neither page speaks of a place or a call, and both go on', false],
+  ])('R56 → R57 %s', async (_quoi, la) => {
+    const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
+    if (la) {
+      state.boutique = {
+        location: { landmark: 'Kiosque orange', directions: '', zone: 'Zogona, Ouagadougou', pin: { lat: 12.3801, lng: -1.4902 } },
+        telephone: '70 00 11 22',
+      };
+    }
+    const world = freshWorld();
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
+    await s.press('La cliente refuse le colis');
+    await s.press('Non, abîmé');
+    await s.press('Enregistrer le constat');
+    expect(s.shows('Kiosque orange'), 'before the return is opened, nothing yet of the shop').toBe(false);
+    await s.press('Enregistrer le retour');
+
+    expect(s.texts(), vu(s)).toContain('Rendre au vendeur');
+    expect(s.shows("Rapportez le sac de retour au vendeur qui vous l'a remis."), vu(s)).toBe(true);
+    expect(s.shows('La pharmacie du marché'), 'her place is not on the road home').toBe(false);
+    expect(s.shows('Repère de la boutique'), vu(s)).toBe(la);
+    expect(s.shows('Kiosque orange'), vu(s)).toBe(la);
+    expect(s.shows('Téléphone de la boutique : 70\u00a000\u00a011\u00a022'), vu(s)).toBe(la);
+    expect(s.canPress('Itinéraire vers la boutique')).toBe(la);
+    expect(s.canPress('Appeler la boutique')).toBe(la);
+    const envois = w.calls.length;
+    const avant = Linking.opened.length;
+    if (la) {
+      await s.press('Itinéraire vers la boutique');
+      await s.press('Appeler la boutique');
+    }
+    await s.press('Je suis chez le vendeur');
+    expect(w.calls.length, 'a map, a call, turning the page: none is an act').toBe(envois);
+    state.codeRetour = CLE_COURSIER;
+    await s.poll();
+    expect(s.shows(CLE_COURSIER), vu(s)).toBe(true);
+    expect(s.shows('Kiosque orange'), 'he is there: the place leaves').toBe(false);
+    expect(s.canPress('Appeler la boutique'), 'the call stays while he waits for the supplier').toBe(la);
+    if (la) await s.press('Appeler la boutique');
+    expect(Linking.opened.slice(avant)).toEqual(
+      la ? ['https://www.google.com/maps/dir/?api=1&destination=12.3801,-1.4902', 'tel:70001122', 'tel:70001122'] : [],
+    );
+    expect(s.canPress('Actualiser'), 'the page’s own act stays').toBe(true);
+    s.unmount();
+  });
 
   it('R55 refused by name: no « Réessayer » (it would replay the refusal) — « Actualiser » reads Séra, and nothing is sent again', async () => {
     const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');

@@ -208,6 +208,8 @@ const hex12 = (n: number): string => n.toString(16).padStart(12, '0');
 /** Her place, as the founder's console composes it — every value a test value. */
 const lieu = (n: number) => ({ pin: { lat: 0, lng: 0 }, zone: `zone-essai-${n}`, landmark: `repere-essai-${n}`, directions: `chemin-essai-${n}`, maskedRelay: `relais-essai-${n}` });
 const voix = (n: number): string => `media/00000000-0000-4000-8000-${hex12(0xa000 + n)}`;
+/** The shop's own place and phone, as Boutik+ sends them with the course (founder, 2026-12-24). */
+const boutique = (n: number) => ({ location: { pin: { lat: 0, lng: 0 }, zone: `zone-boutique-${n}`, landmark: `repere-boutique-${n}`, directions: '', maskedRelay: '' }, telephone: '000000' });
 const photos = (n: number): string[] => [`media/00000000-0000-4000-8000-${hex12(0xb000 + n)}`, `media/00000000-0000-4000-8000-${hex12(0xc000 + n)}`];
 
 async function riderEnService(d: Doors, riderId: string): Promise<string> {
@@ -263,19 +265,22 @@ type Fiche = {
 
 const CHAMPS_LIEU = ['pin', 'landmark', 'directions', 'maskedRelay'] as const;
 
-/** What of her exact place and voice a stored record still holds, named. */
+/** What of her exact place and voice — and of the shop's place — a stored record still holds, named. */
 function ceQuiReste(fiche: Fiche): string[] {
   const reste: string[] = [];
   for (const [taskId, q] of fiche.tasks) for (const c of CHAMPS_LIEU) if (c in q.task.location) reste.push(`${taskId}.location.${c}`);
-  for (const [taskId, b] of Object.entries(fiche.briefs)) if ('repereAudioRef' in b) reste.push(`${taskId}.repereAudioRef`);
+  for (const [taskId, b] of Object.entries(fiche.briefs)) for (const c of ['repereAudioRef', 'ramassage']) if (c in b) reste.push(`${taskId}.${c}`);
   return reste;
 }
 
-/** The record as the rule leaves it: the same record, without those five. */
+/** The record as the rule leaves it: the same record, without those five and the shop's place. */
 function sansElle(fiche: Fiche): Fiche {
   const copie = structuredClone(fiche);
   for (const [, q] of copie.tasks) for (const c of CHAMPS_LIEU) delete q.task.location[c];
-  for (const b of Object.values(copie.briefs)) delete b['repereAudioRef'];
+  for (const b of Object.values(copie.briefs)) {
+    delete b['repereAudioRef'];
+    delete b['ramassage'];
+  }
   return copie;
 }
 
@@ -370,7 +375,7 @@ describe('her exact place and voice note leave the course record 30 days after t
     const code = await riderEnService(d, RIDER);
     const O = 'ord-e1';
     await faits(d, O);
-    const taskId = await composer(d, O, 1);
+    const taskId = await composer(d, O, 1, { ramassage: boutique(1) });
     const tenue = custody.retenir((p, c) => p === '/produce/order/open' && c.includes(`"${S}"`));
     const assignmentId = await confier(d, taskId, RIDER, O);
     await tenue.arrivee();
@@ -386,8 +391,8 @@ describe('her exact place and voice note leave the course record 30 days after t
     expect(Date.now(), 'custody’s drop was saved before the course was 30 days closed').toBeLessThan(echeance);
 
     const avant = lu<Fiche>(dir, `course:v1:${O}`)!;
-    expect(ceQuiReste(avant), 'the record holds her place and voice note when the course closes').toEqual([
-      `${taskId}.location.pin`, `${taskId}.location.landmark`, `${taskId}.location.directions`, `${taskId}.location.maskedRelay`, `${taskId}.repereAudioRef`,
+    expect(ceQuiReste(avant), 'the record holds her place and voice note, and the shop’s place, when the course closes').toEqual([
+      `${taskId}.location.pin`, `${taskId}.location.landmark`, `${taskId}.location.directions`, `${taskId}.location.maskedRelay`, `${taskId}.repereAudioRef`, `${taskId}.ramassage`,
     ]);
     const lignesAvant = new Map([...lignes(dir)].filter(([k]) => k === `course:v1:${O}` || k.startsWith('course-efface')));
 
@@ -420,7 +425,7 @@ describe('her exact place and voice note leave the course record 30 days after t
     // what finds it too: the next run erases it again.
     await arreter(encore.mf);
     remettre(dir, lignesAvant);
-    expect(ceQuiReste(lu<Fiche>(dir, `course:v1:${O}`)!).length).toBe(5);
+    expect(ceQuiReste(lu<Fiche>(dir, `course:v1:${O}`)!).length).toBe(6);
     encore = spawn({ dir, custody: custody.binding });
     await uneCourseDonnee(doors(encore.mf), 'e1-trois');
     await attendre(() => ceQuiReste(lu<Fiche>(dir, `course:v1:${O}`)!).length === 0);

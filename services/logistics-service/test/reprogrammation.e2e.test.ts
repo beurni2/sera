@@ -179,11 +179,13 @@ const WIN = { start: T, end: '2026-09-17T16:00:00.000Z' };
 const ALL_PASS = { produit_conforme: true, quantite_complete: true, emballage_intact: true };
 const plus16 = (): string => new Date(Date.now() + 16 * 60_000).toISOString();
 const AUDIO = 'media/5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+/** The shop's place Boutik+ sends with the course (founder, 2026-12-24): it rides the next passage too. */
+const BOUTIQUE = { location: { zone: 'Gounghin', landmark: 'Derrière la mosquée verte', directions: '', maskedRelay: '' }, telephone: '70 00 11 22' };
 
-async function courseConfiee(mf: Miniflare, orderId: string, riderId: string, prefix: string) {
+async function courseConfiee(mf: Miniflare, orderId: string, riderId: string, prefix: string, boutique?: typeof BOUTIQUE) {
   await intake(mf, '/intake/funding', { orderId, status: 'funded', paymentMode: 'FULL_PREPAY', asOf: T });
   await intake(mf, '/intake/readiness', { orderId, ready: true, asOf: T, supplierRef: SUPPLIER });
-  const composed = await ops(mf, '/ops/task', { command_id: `${prefix}-t`, orderId, location: LOC, window: WIN, repereAudioRef: AUDIO });
+  const composed = await ops(mf, '/ops/task', { command_id: `${prefix}-t`, orderId, location: LOC, window: WIN, repereAudioRef: AUDIO, ...(boutique === undefined ? {} : { ramassage: boutique }) });
   expect(composed['ok'], JSON.stringify(composed)).toBe(true);
   const roster = (await ops(mf, '/ops/riders')) as { riders?: { riderId: string }[] };
   if (!(roster.riders ?? []).some((r) => r.riderId === riderId)) {
@@ -288,7 +290,7 @@ describe('REPROGRAMMATION-1 — the next passage crosses BOTH real Workers, the 
 
     const O = 'ord-reprog-1';
     const RIDER = 'rider-reprog-1';
-    const { code, assignmentId, taskId: T1 } = await courseConfiee(logistics, O, RIDER, 'rp1');
+    const { code, assignmentId, taskId: T1 } = await courseConfiee(logistics, O, RIDER, 'rp1', BOUTIQUE);
     const { codeScelle, drop } = await jusquaLaPorte(custody, logistics, O, code, 'rp1');
 
     // BEFORE: passage 1, the chain ids logistics opened custody with, no
@@ -352,7 +354,7 @@ describe('REPROGRAMMATION-1 — the next passage crosses BOTH real Workers, the 
     expect(apres).toMatchObject({
       assignmentId, taskId: T2, status: 'acknowledged', passage: 2,
       window: { start, end }, location: LOC,
-      codeScelle, chaine: { taskId: T1, packageId: `pkg-${O}` }, repereAudioRef: AUDIO,
+      codeScelle, chaine: { taskId: T1, packageId: `pkg-${O}` }, repereAudioRef: AUDIO, ramassage: BOUTIQUE,
     });
     expect(apres?.['codeVerification']).toBe(avant?.['codeVerification']);
     // …and through the app's own parser, the fields the screen turns on.
