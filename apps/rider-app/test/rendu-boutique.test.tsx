@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mountRider, wire, wiredEnv, type Route, type Screen, type Wire } from './rendu';
 import { Linking } from './doubles/react-native';
-import { accepte, affectation, moi, type Lieu } from './doubles/reponses-sera';
+import { LIEU, accepte, affectation, moi, type Lieu } from './doubles/reponses-sera';
 
 /**
  * ═══ RENDU-RÉEL — WHERE THE SUPPLIER'S SHOP IS, AND THE PHONE THERE ═══
@@ -45,6 +45,8 @@ afterEach(() => {
 interface Monde {
   status: 'active_unacknowledged' | 'acknowledged';
   boutique: { location: Lieu; telephone: string } | null;
+  /** Her place, when a test needs its map point too. */
+  cliente?: Lieu;
 }
 
 function logistics(m: Monde): Route {
@@ -55,6 +57,7 @@ function logistics(m: Monde): Route {
           assignmentId: 'as-boutique-1', taskId: 'task-boutique-1', orderId: ORDER, status: m.status,
           codeRamassage: 'ABC-DEF',
           ramassage: m.boutique,
+          ...(m.cliente === undefined ? {} : { location: m.cliente }),
         }),
       });
     }
@@ -83,6 +86,9 @@ async function ouvertPar(w: Wire, f: () => Promise<void>): Promise<string[]> {
   expect(w.calls.length, 'a map or a call is not an act on Séra').toBe(envois);
   return Linking.opened.slice(avant);
 }
+
+/** Her place and her point, distinct from the shop's. */
+const CLIENTE: Lieu = { ...LIEU, pin: { lat: 12.3611, lng: -1.5402 } };
 
 describe('before he accepts: the shop’s area alone', () => {
   it('the offer names the area of the pickup and of the delivery — never the landmark, the number, the map or a call', async () => {
@@ -146,6 +152,14 @@ describe('once he accepted: the shop’s place, its map and the call', () => {
     await s.press('Continuer le ramassage');
     expect(s.shows('Code de ramassage'), ecran(s)).toBe(true);
     expect(s.canPress('Appeler la boutique')).toBe(false);
+    s.unmount();
+  });
+
+  it('two places on the map, two itineraries: the shop’s row leads to the shop, hers to her', async () => {
+    const { s, w } = await ouvrir({ status: 'active_unacknowledged', boutique: BOUTIQUE, cliente: CLIENTE });
+    await s.press('Accepter la course');
+    expect(await ouvertPar(w, () => s.press('Itinéraire vers la boutique'))).toEqual([ITINERAIRE]);
+    expect(await ouvertPar(w, () => s.press('Itinéraire — ouvrir le GPS'))).toEqual(['https://www.google.com/maps/dir/?api=1&destination=12.3611,-1.5402']);
     s.unmount();
   });
 

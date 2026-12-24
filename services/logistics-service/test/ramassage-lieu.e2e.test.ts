@@ -115,6 +115,15 @@ describe('the shop’s place, on the rider’s own read', () => {
     expect((await course(b, code2))['ramassage']).toEqual({ location: sansPoint, telephone: '' });
   }, 60_000);
 
+  it('two points on the map, hers and the shop’s: each stays with its own place', async () => {
+    const b = spawn();
+    const code = await coursier(b, 'rider-lieu-7', 'l7');
+    const chezElle = { ...LOC, pin: { lat: 12.3841, lng: -1.4968 } };
+    const a = await confier(b, await composer(b, 'ord-lieu-deux', BOUTIQUE, { location: chezElle }), 'rider-lieu-7', 'l7');
+    expect((await appPorts(b).acts.accepterCourse(code, a)).ok).toBe(true);
+    expect(await course(b, code)).toMatchObject({ location: chezElle, ramassage: BOUTIQUE });
+  }, 60_000);
+
   it('the course sealed, then on its way home: the place stays with him, because a return needs it', async () => {
     const b = spawn();
     const code = await coursier(b, 'rider-lieu-5', 'l5');
