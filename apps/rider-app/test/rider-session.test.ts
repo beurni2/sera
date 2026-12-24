@@ -476,3 +476,32 @@ describe('the answer-by time is bounded like every other time from Séra', () =>
     }
   });
 });
+
+describe('the supplier’s shop (founder, 2026-12-24) — its place and phone reach the rider, bounded', () => {
+  const vue = (ramassage: unknown) =>
+    riderSessionFromBody({
+      ok: true,
+      rider: { ...MOI.rider, assignment: { ...MOI.rider.assignment, ...(ramassage === undefined ? {} : { ramassage }) } },
+    })?.assignment?.boutique;
+  const LIEU = { landmark: 'Kiosque orange', directions: '', zone: 'Zogona', maskedRelay: '', pin: { lat: 12.38, lng: -1.49 } };
+
+  it('the whole place and the phone; the area alone on an offer, with no phone', () => {
+    expect(vue({ location: LIEU, telephone: '+226 70 00 11 22' })).toEqual({ location: LIEU, telephone: '+226 70 00 11 22' });
+    expect(vue({ location: { zone: 'Zogona' } })).toEqual({ location: { zone: 'Zogona' }, telephone: '' });
+  });
+
+  it('none sent, an older service that does not know it, or bytes that are no place: null, never an invented shop', () => {
+    for (const rien of [null, undefined, 'Zogona', 7, [], {}, { location: null }, { location: 'Zogona' }]) {
+      expect(vue(rien), JSON.stringify(rien)).toBeNull();
+    }
+  });
+
+  it('a number the phone cannot dial is dropped, and costs the rider the call, never the place', () => {
+    for (const bad of ['0', '12345', 'tel:70001122', '70001122;ext=1', '70 00 11 22 #31#', '*144#', '7'.repeat(33), '++22670001122', 70001122, null, undefined]) {
+      expect(vue({ location: LIEU, telephone: bad }), JSON.stringify(bad)).toEqual({ location: LIEU, telephone: '' });
+    }
+    for (const bon of ['70001122', '70 00 11 22', '+226 70-00-11.22', '(226) 70001122']) {
+      expect(vue({ location: LIEU, telephone: bon })?.telephone, bon).toBe(bon);
+    }
+  });
+});

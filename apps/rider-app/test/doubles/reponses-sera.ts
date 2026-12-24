@@ -66,7 +66,13 @@ export interface Course {
   readonly chaine?: { readonly taskId: string; readonly packageId: string } | null;
   /** The bag this course carries (logistics' `colisVue`), as the walk composes it. */
   readonly colis?: Json | null;
+  /** The supplier's shop, as Boutik+ sent it with the course; none on a course composed without it. */
+  readonly ramassage?: { readonly location: Lieu; readonly telephone: string } | null;
 }
+
+const lieuEntier = (l: Lieu): Json => ({
+  landmark: l.landmark ?? '', directions: l.directions ?? '', zone: l.zone ?? '', maskedRelay: l.maskedRelay ?? RELAIS, ...(l.pin === undefined ? {} : { pin: l.pin }),
+});
 
 /**
  * `/rider/moi`'s assignment, every key of it. Her place follows the real
@@ -90,8 +96,10 @@ export function affectation(c: Course): Json {
     window: c.window ?? FENETRE,
     location:
       c.status === 'acknowledged'
-        ? { landmark: lieu.landmark ?? '', directions: lieu.directions ?? '', zone: lieu.zone ?? '', maskedRelay: lieu.maskedRelay ?? RELAIS, ...(lieu.pin === undefined ? {} : { pin: lieu.pin }) }
+        ? lieuEntier(lieu)
         : { zone: lieu.zone ?? '' },
+    // The shop's place, on the same rule as hers: its area alone before he accepts.
+    ramassage: c.ramassage == null ? null : acceptee ? { location: lieuEntier(c.ramassage.location), telephone: c.ramassage.telephone } : { location: { zone: c.ramassage.location.zone ?? '' } },
     repereAudioRef: acceptee ? (c.repereAudioRef ?? null) : null,
     preuvePhotoRefs: [...(c.preuvePhotoRefs ?? [])],
     codeRamassage: acceptee ? (c.codeRamassage ?? null) : null,

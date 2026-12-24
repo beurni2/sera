@@ -164,6 +164,19 @@ export interface RiderAssignment {
    * carrying one order — the road is exactly as it was.
    */
   readonly colis: RiderColis | null;
+  /**
+   * The supplier's shop (founder, 2026-12-24): its area alone on an offer, the
+   * whole place and the phone once he accepted. `null` on a course sent
+   * without one — the screen says so, never an invented address.
+   */
+  readonly boutique: RiderBoutique | null;
+}
+
+export interface RiderBoutique {
+  /** Opaque like the buyer's: read through `landmarkLines`, `pinItineraire` and `zoneDuLieu`. */
+  readonly location: unknown;
+  /** '' when there is none to call. */
+  readonly telephone: string;
 }
 
 /**
@@ -223,6 +236,19 @@ function colisOrNull(v: unknown, orderId: string): RiderColis | null {
   }
   if (articles[0]?.orderId !== orderId) return null;
   return { packageId, articles };
+}
+
+/** A number the phone can dial — logistics' own bound on it, because this value
+ *  becomes a `tel:` link. Anything else costs the call, never the place. */
+function telephoneOuVide(v: unknown): string {
+  return typeof v === 'string' && v.length >= 6 && v.length <= 32 && /^\+?[0-9 .()-]+$/.test(v) && v.replace(/\D/g, '').length >= 6 ? v : '';
+}
+
+function boutiqueOrNull(v: unknown): RiderBoutique | null {
+  if (v === null || typeof v !== 'object') return null;
+  const b = v as Record<string, unknown>;
+  if (b['location'] === null || typeof b['location'] !== 'object') return null;
+  return { location: b['location'], telephone: telephoneOuVide(b['telephone']) };
 }
 
 function passageOrOne(v: unknown): number {
@@ -470,6 +496,7 @@ export function riderSessionFromBody(body: unknown): RiderSession | null {
         chaine: chaineOrNull(a['chaine']),
         retourDecideAt: isoOrNull(a['retourDecideAt']),
         colis: colisOrNull(a['colis'], a['orderId']),
+        boutique: boutiqueOrNull(a['ramassage']),
       };
     }
   }
@@ -519,6 +546,12 @@ export function landmarkLines(location: unknown): readonly [string, string, stri
   // The landmark is the one line that must exist — it is what leads.
   if (landmark === '') return null;
   return [landmark, text(l['directions']), text(l['zone'])];
+}
+
+/** The area alone — all an offered course carries of a place. */
+export function zoneDuLieu(location: unknown): string | null {
+  const zone = location !== null && typeof location === 'object' ? (location as Record<string, unknown>)['zone'] : undefined;
+  return typeof zone === 'string' && zone.trim() !== '' ? zone.trim() : null;
 }
 
 /**

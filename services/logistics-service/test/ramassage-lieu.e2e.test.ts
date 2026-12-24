@@ -88,9 +88,10 @@ describe('the shop’s place, on the rider’s own read', () => {
     for (const mot of SECRETS) expect(ailleurs, mot).not.toContain(mot);
 
     // The desk takes the course back: it leaves his phone with the place.
-    const reprise = await ops(b, '/ops/assignment/take-back', { command_id: 'l1-reprise', assignmentId });
+    const reprise = await ops(b, '/ops/assignment/take-back', { command_id: 'l1-reprise', assignmentId, custodyNotBegun: true });
     expect(reprise.status, JSON.stringify(reprise.json)).toBe(200);
     expect(await course(b, code)).toBeNull();
+    // The desk composes it again, the place sent again with it.
     const T2 = (await ops(b, '/ops/task', corps(O, BOUTIQUE, 't2'))).json['taskId'] as string;
     await confier(b, T2, 'rider-lieu-2', 'l1-bis');
     expect((await course(b, autre))['ramassage']).toEqual({ location: { zone: 'Gounghin' } });
