@@ -1108,7 +1108,7 @@ export default function App() {
           label={t('boutique.appeler')}
           onPress={() => void Linking.openURL(`tel:${boutique.telephone.replace(/[^+\d]/g, '')}`)}
         />
-        {/* On a narrow phone the number moves to the next line whole, never cut in two. */}
+        {/* On a narrow phone a number written with spaces moves to the next line whole. */}
         <FasoBody>{`${t('boutique.telephone')} ${boutique.telephone.replace(/ /g, '\u00a0')}`}</FasoBody>
       </>
     );
@@ -4149,6 +4149,9 @@ export default function App() {
               : photosOuvertes === liveAssignment.assignmentId
                 ? 'photos'
                 : 'verif';
+  /** The code page leads back to « Aller au ramassage », where the shop's
+   *  place is. With no way back, the page carries the place itself. */
+  const retourAuLieu = etatRamassage === 'code' && passageCourant === 1 && colisGardes === 0;
   /** The stall's screens draw no voice row: the note stops when he steps
    *  onto them, as it does whenever the control that governs it leaves the
    *  screen. */
@@ -5168,6 +5171,7 @@ export default function App() {
                         </>
                       ) : null}
                       {etatRamassage === 'code' ? <FasoNotice tone="info" lines={[t('ramassage.confirme_espace')]} /> : null}
+                      {retourAuLieu ? null : BoutiqueLieu()}
                       {BoutiqueAppel()}
                       <FasoPrimaryButton
                         label={t(relecture ? 'acts.sending' : 'service.actualiser')}
@@ -5177,7 +5181,7 @@ export default function App() {
                           relireAvec(() => setAttenteRelue(id));
                         }}
                       />
-                      {etatRamassage === 'code' && liveAssignment.passage === 1 && colisGardes === 0 ? (
+                      {retourAuLieu ? (
                         <FasoSecondaryButton label={t('course.retour_course')} onPress={() => setRamassageOuvert(null)} />
                       ) : null}
                     </>

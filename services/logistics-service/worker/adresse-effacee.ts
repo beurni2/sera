@@ -28,7 +28,8 @@
  * `course-efface-reprise:v1`, and when it ends, the instant it ended. The
  * pass runs again 30 days after it last ended, so a record an older version
  * wrote without a finder (a release rolled back, then forward) is reached
- * by its own thirtieth day.
+ * by its own thirtieth day; one it had already erased, leaving a shop's place
+ * it did not know, is reached by the next pass.
  *
  * HOW MUCH ONE RUN DOES. Each write is held to the storage's own 128 keys
  * per write: a due erase puts the record and deletes its finder — two keys —

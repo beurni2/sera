@@ -91,13 +91,13 @@ async function ouvertPar(w: Wire, f: () => Promise<void>): Promise<string[]> {
 const CLIENTE: Lieu = { ...LIEU, pin: { lat: 12.3611, lng: -1.5402 } };
 
 describe('before he accepts: the shop’s area alone', () => {
-  it('the offer names the area of the pickup and of the delivery — never the landmark, the number, the map or a call', async () => {
+  it('the offer names the area of the pickup and of the delivery, and offers neither a map nor a call', async () => {
+    // What Séra sends on an offer (the area alone) is proven on the real
+    // Worker, not here: this stand-in already holds to it.
     const { s } = await ouvrir({ status: 'active_unacknowledged', boutique: BOUTIQUE });
     expect(s.shows('Nouvelle course'), ecran(s)).toBe(true);
     expect(s.shows('Ramassage à Zogona, Ouagadougou'), ecran(s)).toBe(true);
     expect(s.shows('Livraison à Gounghin, Ouagadougou'), ecran(s)).toBe(true);
-    expect(s.shows('Kiosque orange')).toBe(false);
-    expect(ecran(s)).not.toContain('70 00');
     expect(s.canPress('Appeler la boutique')).toBe(false);
     expect(s.canPress('Itinéraire vers la boutique')).toBe(false);
     expect(s.canPress('Accepter la course')).toBe(true);
@@ -138,6 +138,23 @@ describe('once he accepted: the shop’s place, its map and the call', () => {
     expect(s.shows('Code de ramassage'), ecran(s)).toBe(true);
     expect(s.shows('ABC-DEF'), ecran(s)).toBe(true);
     expect(s.shows('Téléphone de la boutique : +226\u00a070\u00a000-11.22'), ecran(s)).toBe(true);
+    expect(await ouvertPar(w, () => s.press('Appeler la boutique'))).toEqual([APPEL]);
+    expect(s.canPress('Actualiser'), 'the page’s own act stays').toBe(true);
+    s.unmount();
+  });
+
+  it('opened early, before the supplier confirms: the waiting page has no way back, so it carries the place and its map itself', async () => {
+    const { s, w } = await ouvrir({ status: 'acknowledged', boutique: BOUTIQUE });
+    await s.press('Continuer le ramassage');
+    expect(s.canPress('Retour à la course'), ecran(s)).toBe(true);
+    expect(s.shows('Kiosque orange'), 'the place is one press back').toBe(false);
+
+    await s.press('Actualiser');
+    for (let i = 0; i < 4; i += 1) await s.settle();
+    expect(s.shows('Ramassage en attente'), ecran(s)).toBe(true);
+    expect(s.canPress('Retour à la course'), ecran(s)).toBe(false);
+    expect(s.shows('Kiosque orange'), ecran(s)).toBe(true);
+    expect(await ouvertPar(w, () => s.press('Itinéraire vers la boutique'))).toEqual([ITINERAIRE]);
     expect(await ouvertPar(w, () => s.press('Appeler la boutique'))).toEqual([APPEL]);
     expect(s.canPress('Actualiser'), 'the page’s own act stays').toBe(true);
     s.unmount();
