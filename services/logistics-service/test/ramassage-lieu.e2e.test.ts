@@ -47,9 +47,9 @@ const corps = (orderId: string, ramassage?: unknown, tag = 't'): Json => ({
   command_id: `${orderId}-${tag}`, orderId, location: LOC, window: WIN, ...(ramassage === undefined ? {} : { ramassage }),
 });
 
-async function composer(b: Banc, orderId: string, ramassage?: unknown): Promise<string> {
+async function composer(b: Banc, orderId: string, ramassage?: unknown, plus: Json = {}): Promise<string> {
   await prete(b, orderId);
-  const r = await ops(b, '/ops/task', corps(orderId, ramassage));
+  const r = await ops(b, '/ops/task', { ...corps(orderId, ramassage), ...plus });
   expect(r.status, JSON.stringify(r.json)).toBe(200);
   return r.json['taskId'] as string;
 }
@@ -135,6 +135,15 @@ describe('the shop’s place, on the rider’s own read', () => {
     const enRetour = await course(b, code);
     expect(enRetour['codeRetour']).toMatch(/^[A-Z0-9]{3}-[A-Z0-9]{3}$/);
     expect(enRetour['ramassage']).toEqual(BOUTIQUE);
+
+    // A course sent without a shop, her voice on it: still `null` once sealed.
+    const code2 = await coursier(b, 'rider-lieu-6', 'l6');
+    const O2 = 'ord-lieu-scelle-sans';
+    const VOIX = 'media/5a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
+    const a2 = await confier(b, await composer(b, O2, undefined, { repereAudioRef: VOIX }), 'rider-lieu-6', 'l6');
+    await accepter(b, code2, a2, O2, 'l6');
+    await prisEnCharge(b, [O2], code2);
+    expect(await course(b, code2)).toMatchObject({ repereAudioRef: VOIX, ramassage: null });
   }, 90_000);
 });
 

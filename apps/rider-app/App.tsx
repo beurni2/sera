@@ -72,7 +72,7 @@ import { SosButton, SosSheet, SOS_HOLD_MS, type SosPage, type SosState } from '.
 import { FasoSignIn } from './src/ui/faso-signin';
 import { IDLE, refusalKeys, submit as submitSignIn, type SignInState } from './src/net/signin-model';
 import { isWired, resolveRiderSession } from './src/net/resolveRiderSession';
-import { assignmentStateKey, etapeKey, fenetreLisible, landmarkLines, numeroNotice, onShiftFromSession, pinItineraire } from './src/net/rider-session';
+import { assignmentStateKey, etapeKey, fenetreLisible, landmarkLines, numeroNotice, onShiftFromSession, pinItineraire, zoneDuLieu } from './src/net/rider-session';
 import { refusServiceKey, resolveShiftActs, type RefusService } from './src/net/shift-acts';
 
 /** How often a signed-in wired build re-asks `/rider/moi`. The ack window is
@@ -468,6 +468,11 @@ const KIND_ICON: Record<CourseKind, (p: IconProps) => React.JSX.Element> = {
 
 /** The bottom hubs (WO-4.2R): Service · Courses — waypoint resets only. */
 const HUBS: readonly Screen[] = ['service', 'courses'];
+
+/** Directions to one point, in the phone's own GPS (Law 5: Séra computes no route). */
+const ouvrirGps = (pin: { lat: number; lng: number }): void => {
+  void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${pin.lat},${pin.lng}`);
+};
 
 /** WO-4.3 — the demo's answer window for a proposed course (« Réponds
  * avant : HH:MM »). ⚠ CTO safest default: reuses WO-1.2's founder-reviewed
@@ -1060,11 +1065,7 @@ export default function App() {
   const colisPorteDue = colis !== null && (articlesIndecis.length > 0 || aRemettreIds.length > 0);
   const assignmentLines = liveAssignment === null ? null : landmarkLines(liveAssignment.location);
   /** The area alone — what an offered course carries of her place. */
-  const zoneProposee = ((): string | null => {
-    const l = liveAssignment?.location;
-    const zone = l !== null && typeof l === 'object' ? (l as Record<string, unknown>)['zone'] : undefined;
-    return typeof zone === 'string' && zone.trim() !== '' ? zone.trim() : null;
-  })();
+  const zoneProposee = zoneDuLieu(liveAssignment?.location);
   /**
    * GEO-SERA-1 (founder, 2026-08-31) — the buyer's confirmed point becomes
    * the ONE « Itinéraire » act on the landmark card: it opens the phone's
@@ -1082,14 +1083,53 @@ export default function App() {
             label: t('assignment.itineraire'),
             nom: t('assignment.itineraire_ouvrir'),
             aide: t('assignment.itineraire_aide'),
-            onPress: () => {
-              void Linking.openURL(
-                `https://www.google.com/maps/dir/?api=1&destination=${pinCourse.lat},${pinCourse.lng}`,
-              );
-            },
+            onPress: () => ouvrirGps(pinCourse),
           },
     [pinCourse === null ? null : `${pinCourse.lat},${pinCourse.lng}`],
   );
+
+  /**
+   * ═══ THE SUPPLIER'S SHOP (founder, 2026-12-24) ═══
+   *
+   * Where the parcel is fetched — and brought back to on a return: the same
+   * landmark card as hers, its own itinerary, and one call to the phone on the
+   * supplier's card. The number is shown too, for a phone that cannot dial.
+   * Not the masked relay: that promise is the buyer's, and stays hers.
+   * Called as functions, like `RepereVoix`, so a poll never remounts them.
+   */
+  const boutique = liveAssignment?.boutique ?? null;
+  const lignesBoutique = boutique === null ? null : landmarkLines(boutique.location);
+  const pinBoutique = boutique === null ? null : pinItineraire(boutique.location);
+  const zoneBoutique = zoneDuLieu(boutique?.location);
+  const BoutiqueAppel = (): React.JSX.Element | null =>
+    boutique === null || boutique.telephone === '' ? null : (
+      <>
+        <FasoSecondaryButton
+          label={t('boutique.appeler')}
+          onPress={() => void Linking.openURL(`tel:${boutique.telephone.replace(/[^+\d]/g, '')}`)}
+        />
+        <FasoBody>{`${t('boutique.telephone')} ${boutique.telephone}`}</FasoBody>
+      </>
+    );
+  const BoutiqueLieu = (): React.JSX.Element | null =>
+    lignesBoutique === null ? null : (
+      <FasoLandmarkCard
+        zone={lignesBoutique[2]}
+        lines={lignesBoutique}
+        repereLabel={t('boutique.repere')}
+        indicationsLabel={t('repere.indications')}
+        itineraire={
+          pinBoutique === null
+            ? undefined
+            : {
+                label: t('boutique.itineraire'),
+                nom: t('boutique.itineraire_ouvrir'),
+                aide: t('boutique.itineraire_aide'),
+                onPress: () => ouvrirGps(pinBoutique),
+              }
+        }
+      />
+    );
 
   /**
    * ═══ COURSE-BRIEF — what the rider SEES and HEARS about this course ═══
@@ -4988,6 +5028,7 @@ export default function App() {
                         ? [`${t('colis.un_colis')} ${articlesPortes.length} ${t(articlesPortes.length === 1 ? 'colis.article_un' : 'colis.articles')}`]
                         : []),
                       t('course.ramassage_puis'),
+                      ...(zoneBoutique !== null ? [`${t('course.ramassage_a')} ${zoneBoutique}`] : []),
                     ]}
                   />
                   {/* Her exact place, her landmark, « Itinéraire » and her voice
@@ -5023,10 +5064,11 @@ export default function App() {
                 </>
               ) : allerAuRamassage ? (
                 /* R16 « Aller au ramassage » (R17 when her repère has not
-                   arrived): the pickup first — Séra's course read carries no
-                   supplier place, so none is drawn — then her place, labelled
-                   as the delivery that follows, with her voice. « Continuer
-                   le ramassage » opens the pickup; it records nothing. */
+                   arrived): the pickup first, with the supplier's shop — or
+                   the plain word that its place was not sent — then her
+                   place, labelled as the delivery that follows, with her
+                   voice. « Continuer le ramassage » opens the pickup; it
+                   records nothing. */
                 <>
                   <FasoFactCard
                     title={t('course.chez_fournisseur')}
@@ -5037,6 +5079,8 @@ export default function App() {
                       t('course.pas_sous_garde'),
                     ]}
                   />
+                  {BoutiqueLieu() ?? <FasoBody>{t('boutique.lieu_absent')}</FasoBody>}
+                  {BoutiqueAppel()}
                   {assignmentLines !== null ? (
                     <>
                       <FasoBody>{t('course.livraison_ensuite')}</FasoBody>
@@ -5123,6 +5167,7 @@ export default function App() {
                         </>
                       ) : null}
                       {etatRamassage === 'code' ? <FasoNotice tone="info" lines={[t('ramassage.confirme_espace')]} /> : null}
+                      {BoutiqueAppel()}
                       <FasoPrimaryButton
                         label={t(relecture ? 'acts.sending' : 'service.actualiser')}
                         disabled={relecture}
@@ -5780,6 +5825,7 @@ export default function App() {
                                 </>
                               )}
                               <FasoQuoteRule accent>{t('retour.custodian')}</FasoQuoteRule>
+                              {BoutiqueAppel()}
                               {suiteLue === `${cleIntro}|retour` ? <FasoNotice tone="info" live lines={[t('retour.rien_nouveau')]} /> : null}
                               <FasoPrimaryButton
                                 label={t(relecture ? 'acts.sending' : 'service.actualiser')}
@@ -5793,14 +5839,16 @@ export default function App() {
                           ) : (
                             /* Pack R56 « Rendre au fournisseur » — what goes
                                back, in its bag, to the supplier who handed it
-                               over. No address is invented (the read carries
-                               none); the page turns on his word, nothing sent. */
+                               over, and where their shop is when Séra has it;
+                               the page turns on his word, nothing sent. */
                             <>
                               {colis === null ? null : (
                                 <FasoFactCard title={t('retour.portee_titre')} lines={colis.articles.filter((a) => enRetourIds.includes(a.orderId)).map(nom)} />
                               )}
                               {scelleRetour === null ? null : <FasoSealMark code={scelleRetour} label={t('retour.scelle_titre')} />}
                               <FasoBody>{t('retour.destination')}</FasoBody>
+                              {BoutiqueLieu()}
+                              {BoutiqueAppel()}
                               <FasoPrimaryButton label={t('retour.chez_vendeur')} onPress={() => setRetourVu(cleIntro)} />
                             </>
                           )

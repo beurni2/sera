@@ -10,12 +10,12 @@ import { describe, expect, it } from 'vitest';
  * THE LAW THIS FIXTURE PROTECTS — the « masqué » promise, and mock-honesty
  * (failure mode #8: no mock may look healthier than it is). At the walking-
  * skeleton stage there is NO telephony backend, so the affordance is a LOCAL
- * toggle: no number is ever dialed or exposed (no `tel:`, no phone literal;
- * Linking exists for exactly ONE non-telephony act — GEO-SERA-1's maps
- * itinerary — and this file counts its call sites), which is
- * exactly how « les deux numéros restent privés » is kept by construction — there
- * is no number to leak. The relais rides the three repère screens: affectation
- * (R4) · en_route (R8) · door (R9).
+ * toggle: no number of hers is ever dialed or exposed (no phone literal; Linking
+ * exists for exactly TWO acts, counted here — the maps itinerary, and since
+ * 2026-12-24 the one call to the SUPPLIER's shop, whose number the founder has
+ * the rider see), which is exactly how « les deux numéros restent privés » is
+ * kept by construction — there is no number of hers to leak. The relais rides
+ * the three repère screens: affectation (R4) · en_route (R8) · door (R9).
  */
 
 const appDir = join(new URL('.', import.meta.url).pathname, '..');
@@ -42,17 +42,21 @@ describe('R4/R8 relais — the affordance rides all three repère screens', () =
 });
 
 describe('R4/R8 relais — masked by construction: a local toggle, NO telephony', () => {
-  it('no number is ever dialed or exposed — no tel: URL, no phone literal, and Linking has EXACTLY ONE act: the maps itinerary', () => {
-    expect(app).not.toMatch(/tel:/);
+  it('no number of hers is ever dialed or exposed — no phone literal, and Linking has EXACTLY TWO acts: the maps itinerary, and the call to the supplier’s shop', () => {
+    // The one dial is the shop's own number (founder, 2026-12-24), read off
+    // `boutique` and nothing else: her side of the wire has no phone at all.
+    expect(app.match(/tel:/g) ?? []).toHaveLength(1);
+    expect(app).toContain("Linking.openURL(`tel:${boutique.telephone.replace(/[^+\\d]/g, '')}`)");
     // no bare phone-number literal anywhere in the app surface
     expect(app).not.toMatch(/\+?\d[\d ]{7,}\d/);
     // GEO-SERA-1 (founder, 2026-08-31) opened ONE Linking road: the phone's
-    // GPS on the buyer's confirmed point. « Les deux numéros restent privés »
-    // stays kept by construction — this pin now COUNTS the call sites
-    // instead of banning the module, so a second use (a dial, a share)
-    // goes red here before it ships.
-    expect(app.match(/Linking\.openURL\(/g) ?? []).toHaveLength(1);
-    expect(app).toContain('`https://www.google.com/maps/dir/?api=1&destination=${pinCourse.lat},${pinCourse.lng}`');
+    // GPS on a confirmed point — hers, and the shop's. « Les deux numéros
+    // restent privés » stays kept by construction — this pin COUNTS the call
+    // sites instead of banning the module, so a third use (another dial, a
+    // share) goes red here before it ships.
+    expect(app.match(/Linking\.openURL\(/g) ?? []).toHaveLength(2);
+    expect(app).toContain('`https://www.google.com/maps/dir/?api=1&destination=${pin.lat},${pin.lng}`');
+    expect(app.match(/ouvrirGps\(/g) ?? []).toHaveLength(2);
   });
 
   it('the calling state is a local toggle, reset when a course opens or the demo resets', () => {
