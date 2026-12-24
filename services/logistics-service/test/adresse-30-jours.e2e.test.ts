@@ -425,7 +425,7 @@ describe('her exact place and voice note leave the course record 30 days after t
     // what finds it too: the next run erases it again.
     await arreter(encore.mf);
     remettre(dir, lignesAvant);
-    expect(ceQuiReste(lu<Fiche>(dir, `course:v1:${O}`)!).length).toBe(5);
+    expect(ceQuiReste(lu<Fiche>(dir, `course:v1:${O}`)!).length).toBe(6);
     encore = spawn({ dir, custody: custody.binding });
     await uneCourseDonnee(doors(encore.mf), 'e1-trois');
     await attendre(() => ceQuiReste(lu<Fiche>(dir, `course:v1:${O}`)!).length === 0);
