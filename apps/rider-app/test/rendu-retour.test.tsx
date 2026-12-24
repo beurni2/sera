@@ -1181,7 +1181,7 @@ describe('Séra R4 · the road home, page by page (pack R54–R59)', () => {
     expect(s.shows('La pharmacie du marché'), 'her place is not on the road home').toBe(false);
     expect(s.shows('Repère de la boutique'), vu(s)).toBe(la);
     expect(s.shows('Kiosque orange'), vu(s)).toBe(la);
-    expect(s.shows('Téléphone de la boutique : 70 00 11 22'), vu(s)).toBe(la);
+    expect(s.shows('Téléphone de la boutique : 70\u00a000\u00a011\u00a022'), vu(s)).toBe(la);
     expect(s.canPress('Itinéraire vers la boutique')).toBe(la);
     expect(s.canPress('Appeler la boutique')).toBe(la);
     const envois = w.calls.length;

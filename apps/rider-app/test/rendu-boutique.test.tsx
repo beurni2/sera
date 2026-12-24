@@ -123,7 +123,7 @@ describe('once he accepted: the shop’s place, its map and the call', () => {
     expect(s.shows('Le GPS mène au point exact de la boutique. Le repère reste votre guide.'), ecran(s)).toBe(true);
     expect(s.shows(LIEU_ABSENT)).toBe(false);
     // The number is on screen too: a phone that cannot dial still shows it.
-    expect(s.shows('Téléphone de la boutique : +226 70 00-11.22'), ecran(s)).toBe(true);
+    expect(s.shows('Téléphone de la boutique : +226\u00a070\u00a000-11.22'), ecran(s)).toBe(true);
 
     expect(await ouvertPar(w, () => s.press('Itinéraire vers la boutique'))).toEqual([ITINERAIRE]);
     expect(await ouvertPar(w, () => s.press('Appeler la boutique'))).toEqual([APPEL]);
@@ -131,7 +131,7 @@ describe('once he accepted: the shop’s place, its map and the call', () => {
     await s.press('Continuer le ramassage');
     expect(s.shows('Code de ramassage'), ecran(s)).toBe(true);
     expect(s.shows('ABC-DEF'), ecran(s)).toBe(true);
-    expect(s.shows('Téléphone de la boutique : +226 70 00-11.22'), ecran(s)).toBe(true);
+    expect(s.shows('Téléphone de la boutique : +226\u00a070\u00a000-11.22'), ecran(s)).toBe(true);
     expect(await ouvertPar(w, () => s.press('Appeler la boutique'))).toEqual([APPEL]);
     expect(s.canPress('Actualiser'), 'the page’s own act stays').toBe(true);
     s.unmount();

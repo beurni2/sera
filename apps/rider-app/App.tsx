@@ -1108,7 +1108,8 @@ export default function App() {
           label={t('boutique.appeler')}
           onPress={() => void Linking.openURL(`tel:${boutique.telephone.replace(/[^+\d]/g, '')}`)}
         />
-        <FasoBody>{`${t('boutique.telephone')} ${boutique.telephone}`}</FasoBody>
+        {/* On a narrow phone the number moves to the next line whole, never cut in two. */}
+        <FasoBody>{`${t('boutique.telephone')} ${boutique.telephone.replace(/ /g, '\u00a0')}`}</FasoBody>
       </>
     );
   const BoutiqueLieu = (): React.JSX.Element | null =>
