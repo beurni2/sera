@@ -3,9 +3,10 @@ import {
   CODES_IDLE,
   actSettled,
   actStart,
-  annulerRemplace,
+  annulerQuestion,
   codesView,
   demanderRemplace,
+  demanderRetrait,
   dismissCode,
   mintAvis,
   mintAvisKey,
@@ -143,7 +144,7 @@ describe('⚠ a live code is replaced only on a second word', () => {
   beforeEach(() => {
     // Asserted, not assumed: a desk without these steps fails on this sentence.
     expect(demanderRemplace, 'the row asks before replacing a live code').toBeTypeOf('function');
-    expect(annulerRemplace, 'and the question has its « Annuler »').toBeTypeOf('function');
+    expect(annulerQuestion, 'and the question has its « Annuler »').toBeTypeOf('function');
   });
 
   it('« Donner un code » on a rider whose code is live opens the question, and nothing starts', () => {
@@ -161,14 +162,14 @@ describe('⚠ a live code is replaced only on a second word', () => {
   it('« Annuler » mints nothing and gives the row back as it was', () => {
     const question = demanderRemplace(CODES_IDLE, issa);
     expect(question).not.toBeNull();
-    expect(annulerRemplace(question as never)).toEqual(CODES_IDLE);
+    expect(annulerQuestion(question as never)).toEqual(CODES_IDLE);
   });
 
   it('« Oui, remplacer » starts the one mint, and nothing on the desk can act again until it answers', () => {
     const started = actStart(demanderRemplace(CODES_IDLE, issa) as never, 'mint');
     expect(started?.busy).toBe('mint');
     expect(actStart(started as never, 'mint'), 'one mint, never two').toBeNull();
-    expect(annulerRemplace(started as never), 'nothing to call back once the mint is on the wire').toEqual(started);
+    expect(annulerQuestion(started as never), 'nothing to call back once the mint is on the wire').toEqual(started);
     expect(demanderRemplace(started as never, issa), 'no new question while it runs').toEqual(started);
     const done = actSettled(started as never, 'mint', { ok: true, riderId: 'rider-issa', code: 'SR-ISSA-NOUV-CODE' });
     expect(done.remplace, 'the question closes with the answer').toBeUndefined();
@@ -186,5 +187,23 @@ describe('⚠ a live code is replaced only on a second word', () => {
   it('no question opens over a code still on screen', () => {
     const showing = actSettled(actStart(CODES_IDLE, 'mint') as never, 'mint', { ok: true, riderId: 'rider-awa', code: 'SR-AWAA-PREM-CODE' });
     expect(demanderRemplace(showing, issa)).toEqual(showing);
+    expect(demanderRetrait(showing, issa)).toEqual(showing);
+  });
+
+  it('SECOND-TAP-1 — « Retirer le code » asks too: nothing starts, « Annuler » gives the row back, « Oui, retirer » starts the one cut and its answer closes the question', () => {
+    const question = demanderRetrait(CODES_IDLE, issa);
+    expect(question).toEqual({ ...CODES_IDLE, retrait: 'rider-issa' });
+    expect(annulerQuestion(question)).toEqual(CODES_IDLE);
+    expect(t('codes.avis_retrait')).toBe('Attention : sans code, ce coursier ne peut plus entrer dans Séra. Vous pourrez lui en donner un nouveau.');
+    expect(t('codes.retirer_confirmer')).toBe('Oui, retirer');
+
+    const started = actStart(question, 'revoke:rider-issa');
+    expect(started, 'the question stays in his row, locked').toEqual({ busy: 'revoke:rider-issa', nouveau: null, echec: null, retrait: 'rider-issa' });
+    expect(annulerQuestion(started as never), 'nothing to call back once it is on the wire').toEqual(started);
+    expect(demanderRetrait(started as never, awa), 'no new question while it runs').toEqual(started);
+    expect(actSettled(started as never, 'revoke:rider-issa', { ok: true, riderId: 'rider-issa' })).toEqual(CODES_IDLE);
+    const refused = actSettled(started as never, 'revoke:rider-issa', { ok: false, reason: 'rider_carrying' });
+    expect(refused.retrait).toBeUndefined();
+    expect(refused.porte).toBe(true);
   });
 });

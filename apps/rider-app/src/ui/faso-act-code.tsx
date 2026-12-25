@@ -3,6 +3,7 @@ import { AccessibilityInfo, Pressable, StyleSheet, Text, TextInput, View } from 
 import { C, GEO, L, rad, ty } from './faso';
 import { displayFace, textFace } from './faso-fonts';
 import { Body, Card, Notice, PrimaryButton, ScreenTitle } from './faso-kit';
+import { useGardeTape } from './garde-tape';
 
 /**
  * ═══ SE-LIVE-4c-vi · TYPING A CUSTODY SECRET ═══
@@ -299,6 +300,7 @@ export function FasoChoix({
   readonly choix: string | null;
   readonly onChoisir: (id: string) => void;
 }) {
+  const garde = useGardeTape(label);
   return (
     <View style={styles.checkRow}>
       <Text style={styles.checkLabel}>{label}</Text>
@@ -308,6 +310,7 @@ export function FasoChoix({
           return (
             <Pressable
               key={o.id}
+              pointerEvents={garde ? 'none' : 'auto'}
               accessibilityRole="radio"
               accessibilityState={{ checked: choisi }}
               onPress={() => onChoisir(o.id)}
@@ -368,6 +371,7 @@ export function FasoCheckAnswer({
   /** From the catalog — this component never spells a word. */
   readonly labels: { readonly yes: string; readonly no: string };
 }) {
+  const garde = useGardeTape(label);
   // Séra R4 (pack R20): the question above, its two answers below as one
   // radio group; the chosen one carries a filled mark AND the cobalt of a
   // selection, so it reads without colour too. Neither is chosen until he
@@ -381,6 +385,7 @@ export function FasoCheckAnswer({
           return (
             <Pressable
               key={String(value)}
+              pointerEvents={garde ? 'none' : 'auto'}
               accessibilityRole="radio"
               accessibilityState={{ checked: choisi, disabled: locked }}
               disabled={locked}

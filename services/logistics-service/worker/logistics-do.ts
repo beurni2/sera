@@ -254,13 +254,20 @@ const MEDIA_AUDIO_MS = 30_000;
 /**
  * Custody calls one board read may make, the wire revivals first, the
  * buyer's code-lock reads with what is left, then the fresh custodian reads
- * with what those leave, each in board order (coordinator rulings,
- * 2026-11-26 and 2026-12-02). The platform allows 32 Worker invocations per
- * request and every service-binding call counts, later ones throw: 32, minus
- * this Worker's own, minus one spare. A cut is said (`codesBloquesPartiel`,
- * `gardiensPartiel`).
+ * with what those leave, in board order (coordinator rulings, 2026-11-26 and
+ * 2026-12-02); the lock reads go round (`CLE_TOUR_VERROUS`). The platform
+ * allows 32 Worker invocations per request and every service-binding call
+ * counts, later ones throw: 32, minus this Worker's own, minus one spare. A
+ * cut is said (`codesBloquesPartiel`, `gardiensPartiel`).
  */
 const CUSTODY_CALLS_PER_BOARD = 30;
+/**
+ * TOUR-DES-VERROUS-1 — when a board read cannot ask custody about every live
+ * article, where the next one takes up: its place among the live articles. A
+ * number that no longer fits a list that changed only starts the round
+ * elsewhere, so nothing else guards it.
+ */
+const CLE_TOUR_VERROUS = 'tour-verrous:v1';
 /**
  * Custody calls one alarm run may make, the pickup road first, the return
  * keys with what it leaves, as one board read does (`CUSTODY_CALLS_PER_BOARD`):
@@ -620,6 +627,7 @@ interface AlerteAck {
   acknowledgedBy: string;
 }
 type AlerteStockee = AlerteVue & { recuAt: string } & Partial<AlerteAck>;
+const VERROUS_ALERTE: readonly AlerteVue['scenario'][] = ['pickup_check_locked', 'drop_code_locked', 'return_handover_locked'];
 
 /**
  * Custody's alert, read strictly: the canonical event, its name, and for each
@@ -1093,6 +1101,8 @@ export class LogisticsDO {
    */
   private sosOuverts = new Map<string, SosIncident>();
   private alertesStockeesOuvertes = new Map<string, AlerteStockee>();
+  /** The orders custody ever told the founder are locked, closed alert or not, and those a board read found so. */
+  private verrousNommes = new Set<string>();
   /** The instant the 30-day sweep last set the alarm to (`CLE_REVEIL`, read at load). */
   private reveilBalayage: number | null = null;
   private queue!: ReadyQueue;
@@ -1463,9 +1473,9 @@ export class LogisticsDO {
     this.sosOuverts = new Map(
       [...(await this.state.storage.list<SosIncident>({ prefix: SOS_PREFIX })).values()].filter((i) => i.state === 'open').map((i) => [i.commandId, i]),
     );
-    this.alertesStockeesOuvertes = new Map(
-      [...(await this.state.storage.list<AlerteStockee>({ prefix: ALERTE_PREFIX })).entries()].filter(([, a]) => a.acknowledgedAt === undefined),
-    );
+    const alertes = [...(await this.state.storage.list<AlerteStockee>({ prefix: ALERTE_PREFIX })).entries()];
+    this.alertesStockeesOuvertes = new Map(alertes.filter(([, a]) => a.acknowledgedAt === undefined));
+    this.verrousNommes = new Set(alertes.filter(([, a]) => VERROUS_ALERTE.includes(a.scenario)).map(([, a]) => a.orderId));
     this.loaded = true;
     // Records stored before the 30-day rule are reached without waiting for other alarm work.
     await this.armerBalayage();
@@ -2130,6 +2140,14 @@ export class LogisticsDO {
    * in parallel, each read on the custodian read's own timeout; a read that
    * fails or is cut by the cap makes the list `partiel`, never quietly short.
    *
+   * TOUR-DES-VERROUS-1 — past the cap, the articles custody named to the
+   * founder as locked are asked on EVERY read (its alert sent him to this
+   * list, and it stands until custody says unlocked, even once he closed the
+   * alert), and so are those an earlier read found locked: every desk that
+   * reads the board moves the turn, and only one shows the locks. The others
+   * are asked in turn, each read taking up where the last stopped, so none
+   * waits for ever behind the first ones.
+   *
    * PORTE-TABLEAU-1 — the same read gives the pickup check's and the return
    * handover's locks: one `verrousBloques` row per course and kind, naming
    * its lock. A custody that does not say them gives no such row, and that
@@ -2149,8 +2167,18 @@ export class LogisticsDO {
     const custody = this.env.CUSTODY;
     const key = this.env.SERA_PRODUCE_SECRET ?? '';
     if (custody === undefined || key === '') return { codesBloques: [], verrousBloques: [], codesBloquesPartiel: true };
-    const lus = articles.slice(0, Math.max(0, budget));
-    let partiel = articles.length > lus.length;
+    const plafond = Math.max(0, budget);
+    let lus = articles;
+    let partiel = articles.length > plafond;
+    if (partiel) {
+      const depart = ((await this.state.storage.get<number>(CLE_TOUR_VERROUS)) ?? 0) % articles.length;
+      const tour = [...articles.slice(depart), ...articles.slice(0, depart)];
+      const nomme = ({ orderId }: { orderId: string }): boolean => this.verrousNommes.has(orderId);
+      const ordre = [...tour.filter(nomme), ...tour.filter((a) => !nomme(a))];
+      const laisses = new Set(ordre.slice(plafond));
+      await this.state.storage.put(CLE_TOUR_VERROUS, articles.indexOf(ordre[plafond]!));
+      lus = articles.filter((a) => !laisses.has(a));
+    }
     const answers = await Promise.all(lus.map(async ({ orderId }) => {
       try {
         const res = await custody.fetch(
@@ -2191,6 +2219,7 @@ export class LogisticsDO {
         return;
       }
       if (answer === undefined) return;
+      if (answer.cliente !== null || answer.verrous.length > 0) this.verrousNommes.add(orderId);
       const { assignmentId, riderId } = course;
       if (answer.cliente !== null) ranger(rows, assignmentId, { assignmentId, riderId, orderIds: [], depuis: answer.cliente }, orderId, answer.cliente);
       for (const [verrou, depuis] of answer.verrous) {
@@ -4931,6 +4960,7 @@ export class LogisticsDO {
       const ligne = { ...alerte, recuAt: now } satisfies AlerteStockee;
       await this.state.storage.put(key, ligne);
       this.alertesStockeesOuvertes.set(key, ligne);
+      if (VERROUS_ALERTE.includes(ligne.scenario)) this.verrousNommes.add(ligne.orderId);
       return Response.json({ ok: true, duplicate: false });
     }
 

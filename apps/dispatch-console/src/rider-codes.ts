@@ -106,6 +106,10 @@ export interface CodesUi {
    *  nothing is minted until « Oui, remplacer ». The question stays, locked,
    *  while that mint runs, and its answer closes it. */
   readonly remplace?: string;
+  /** The rider whose code « Retirer le code » is asking about: without one he
+   *  no longer enters Séra, so nothing is cut until « Oui, retirer ». The
+   *  same question, the same lock; never open together with the other one. */
+  readonly retrait?: string;
 }
 
 export const CODES_IDLE: CodesUi = { busy: null, nouveau: null, echec: null };
@@ -120,9 +124,15 @@ export function refuseAct(ui: CodesUi): string | null {
 
 export function actStart(ui: CodesUi, act: 'mint' | `revoke:${string}`): CodesUi | null {
   if (refuseAct(ui) !== null) return null;
-  // From an open question the only act that can start is its own « Oui,
-  // remplacer »; the question stays on screen, locked, until the answer.
-  return { busy: act, nouveau: null, echec: null, ...(ui.remplace !== undefined ? { remplace: ui.remplace } : {}) };
+  // From an open question the only act that can start is its own « Oui »; the
+  // question stays on screen, locked, until the answer.
+  return {
+    busy: act,
+    nouveau: null,
+    echec: null,
+    ...(ui.remplace !== undefined ? { remplace: ui.remplace } : {}),
+    ...(ui.retrait !== undefined ? { retrait: ui.retrait } : {}),
+  };
 }
 
 /**
@@ -136,11 +146,17 @@ export function demanderRemplace(ui: CodesUi, rider: RiderRow): CodesUi | null {
   return { ...ui, remplace: rider.riderId };
 }
 
-/** « Annuler »: nothing minted, the row as it was. Once the mint is on the
- *  wire there is nothing left to call back. */
-export function annulerRemplace(ui: CodesUi): CodesUi {
+/** « Retirer le code » on a row: it always asks first, on the same terms. */
+export function demanderRetrait(ui: CodesUi, rider: RiderRow): CodesUi {
+  if (refuseAct(ui) !== null) return ui;
+  return { ...ui, retrait: rider.riderId };
+}
+
+/** « Annuler »: nothing done, the row as it was. Once the act is on the wire
+ *  there is nothing left to call back. */
+export function annulerQuestion(ui: CodesUi): CodesUi {
   if (ui.busy !== null) return ui;
-  const { remplace: _gone, ...row } = ui;
+  const { remplace: _r, retrait: _t, ...row } = ui;
   return row;
 }
 
@@ -152,8 +168,8 @@ export function actSettled(ui: CodesUi, act: 'mint' | `revoke:${string}`, result
   // A late answer for an act that is no longer the one in flight changes
   // nothing — it must not resurrect a card the founder already dismissed.
   if (ui.busy !== act) return ui;
-  // Both answers build a fresh state: the « Oui, remplacer » question closes
-  // with the answer it was waiting for, and the row can ask again.
+  // Both answers build a fresh state: the open question closes with the
+  // answer it was waiting for, and the row can ask again.
   if (!result.ok) return { busy: null, nouveau: null, echec: act, ...(result.reason === 'rider_carrying' ? { porte: true as const } : {}) };
   const code = result.code;
   return {

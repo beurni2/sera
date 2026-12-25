@@ -2,6 +2,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'react-test-renderer';
 import { ENREGISTREMENTS, refusDuSubstitut } from '@platform/recorded-answers';
 import { afterEach, expect, vi } from 'vitest';
+import { GARDE_MS } from '../src/ui/garde-tape';
 
 /**
  * ═══ RENDU-RÉEL — mount the rider's real screen and USE it ═══
@@ -117,9 +118,16 @@ export interface Screen {
   shows(fragment: string): boolean;
   /** Press the control whose label is exactly this. Throws — loudly, naming
    *  what IS on screen — when nothing carries it, because « the button is not
-   *  there » and « the button did nothing » must never look the same. */
+   *  there » and « the button did nothing » must never look the same.
+   *  A button that has just arrived is given its second first, as a person
+   *  who reads the screen gives it (SECOND-TAP-1). */
   press(label: string, nth?: number): Promise<void>;
-  /** Is a control with this label present AND enabled? */
+  /** The second tap of one gesture: it comes at once and does not look. False
+   *  when it fell on nothing — no such control, or one that does not answer
+   *  yet. */
+  tapeAveugle(label: string): Promise<boolean>;
+  /** Is a control with this label present AND enabled? One in its first second
+   *  is: it is offered, and `press` proves that it then answers. */
   canPress(label: string): boolean;
   /**
    * Type into the ONE field on screen. When several are present, `match` picks
@@ -233,10 +241,11 @@ export async function mountRider(): Promise<Screen> {
    * remains outside this harness by its stated bound; the double has no
    * layout to consult.)
    */
-  const unreachable = (n: ReactTestInstance): boolean => {
+  const unreachable = (n: ReactTestInstance, saufLui = false): boolean => {
     let cur: ReactTestInstance | null = n;
     while (cur !== null) {
-      if (cur.props['pointerEvents'] === 'none') return true;
+      // The host element is what the phone draws: a component above it only hands the prop down.
+      if (typeof cur.type === 'string' && cur.props['pointerEvents'] === 'none' && !(saufLui && cur === n)) return true;
       cur = (cur.parent as ReactTestInstance | null) ?? null;
     }
     return false;
@@ -273,15 +282,39 @@ export async function mountRider(): Promise<Screen> {
   const findByLabel = (label: string, nth = 0): ReactTestInstance | null =>
     allByLabel(label)[nth] ?? null;
 
+  /** SECOND-TAP-1 — the pause sits on the button itself; nothing else in this
+   *  app puts `pointerEvents` on a control (`ui-kit.test.ts` pins it). */
+  const enPause = (n: ReactTestInstance): boolean => n.props['pointerEvents'] === 'none';
+  const laisserPoser = (): Promise<void> =>
+    act(async () => {
+      const passe = new Promise<void>((r) => { setTimeout(r, GARDE_MS); });
+      // A walk may hold the clock, or not: whichever `setTimeout` it left in
+      // place is the one the app used too.
+      if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(GARDE_MS);
+      await passe;
+    });
+
   const screen: Screen = {
     tree,
     texts: () => tree.root.findAllByType('Text' as never).map(textOf).filter((t) => t !== ''),
     shows: (fragment) => screen.texts().some((t) => t.includes(fragment)),
     canPress: (label) => {
       const p = findByLabel(label);
-      return p !== null && p.props['disabled'] !== true && !unreachable(p);
+      return p !== null && p.props['disabled'] !== true && !unreachable(p, enPause(p));
+    },
+    tapeAveugle: async (label) => {
+      const p = findByLabel(label);
+      if (p === null || p.props['disabled'] === true || unreachable(p)) return false;
+      await act(async () => {
+        (p.props['onPress'] as () => void)();
+        await Promise.resolve();
+      });
+      await settle();
+      return true;
     },
     press: async (label, nth) => {
+      const vise = findByLabel(label, nth ?? 0);
+      if (vise !== null && enPause(vise)) await laisserPoser();
       const controls = allByLabel(label);
       if (controls.length === 0) {
         // ⚠ RENDERED BUT NOT PRESSABLE is its own diagnosis, and it is the

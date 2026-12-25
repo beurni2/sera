@@ -422,6 +422,27 @@ const LIVRES_SHOP: readonly (readonly [message: 'livraison' | 'refus' | 'transit
   ['transit', TRANSIT_OUTBOX_KEY],
   ['perdu', LOST_OUTBOX_KEY],
 ];
+/** The wires to logistics, the founder's alerts apart (`LIVRES_SHOP` holds Shop+'s). */
+const FILS_LOGISTIQUE: readonly string[] = [
+  COURSE_LIVREE_OUTBOX_KEY, RETOUR_OUVERT_OUTBOX_KEY, COURSE_RETOURNEE_OUTBOX_KEY, REPROGRAMMATION_OUTBOX_KEY,
+];
+
+/**
+ * DEUX-FILES-1 — both neighbours' lines wait to try again and one alarm serves
+ * them: it wakes for the sooner, and this row names the other and the time its
+ * own retry is due, so the sooner wake leaves it alone. A pass that finds none
+ * tries both lines.
+ */
+interface ReposFile {
+  file: 'shop' | 'logistique';
+  jusqua: number;
+}
+const REPOS_FILE_KEY = 'custody:repos-file:v1';
+
+/** When a line whose worst row counts `attempts` failed tries goes again: 1 min, 2 min… 1 h. */
+const prochainEssai = (attempts: number): number =>
+  attempts > 0 ? Date.now() + Math.min(30_000 * 2 ** Math.min(attempts, 7), 3_600_000) : Infinity;
+
 const alerteMessageKey = (message: string): string => `custody:alerte-message-${message}-outbox:v1`;
 
 /** The « not delivered » window: the hour, or a SHORTER value a test sets
@@ -434,8 +455,8 @@ export function fenetreMessageMs(raw: string | undefined): number {
 /**
  * How long one send to another app may take before it counts as one failed
  * try — Shop+'s own flusher and Boutik+'s readiness call keep the same ten
- * seconds. Every send leaves from the one alarm pass, so a receiver that
- * never answers must not hold the order's other messages.
+ * seconds. The sends to one neighbour leave one after the other, so a receiver
+ * that never answers must not hold the order's next message to it.
  */
 const ENVOI_LIMITE_MS = 10_000;
 
@@ -1043,6 +1064,8 @@ export class CustodyDO {
   private chain: OrderChain | null = null;
   /** True while an alarm pass runs: the slot then reads empty, yet the pass will set the next wake itself. */
   private passeEnCours = false;
+  /** Set while the pass waits on Shop+ alone: sends logistics' line again (see `passe`). */
+  private sonner: (() => void) | null = null;
   private log: LoggedCommand[] = [];
   /** The fold of `this.log` (`foldLogHash`), kept beside it so an act hashes
    *  its own row only; set wherever the log is set. */
@@ -1487,9 +1510,13 @@ export class CustodyDO {
     // waits unsent, a free slot is taken again at once, never a later one. A
     // detector's wake counts as free only for a row never sent — once sent,
     // that wake is the row's own retry, and taking it would undo its backoff.
-    // A pass in flight is sending the row and will set its retry itself.
-    if (this.passeEnCours) return;
     const stored = await this.state.storage.get<AlerteOutbox>(ALERTE_GARDE_KEY);
+    // A pass in flight sends the row and sets its retry itself; one written
+    // after logistics' line had gone rings for it.
+    if (this.passeEnCours) {
+      if (stored?.attempts === 0) this.sonner?.();
+      return;
+    }
     // A row resting for want of the key goes back to pending, as
     // `healAlerteRows` does; here because a file that fails its check stops
     // before the route-top heals.
@@ -1675,57 +1702,112 @@ export class CustodyDO {
   }
 
   private async passe(): Promise<void> {
-    // VRAI-ROUTE → COURSE-LIVRÉE — THREE wires, one alarm, independent state
-    // (the storefront worker's own three-outbox precedent): the eligibility
-    // signal, the transit facts and the course-livrée confirmation each keep
-    // their own status and attempt count, so one being down never marks
-    // another delivered or re-sends it. The alarm re-arms while ANY is
-    // pending, on the highest attempt count's rung.
+    // DEUX-FILES-1 — one line per neighbour, side by side: a message to one
+    // never waits for the other's answer. An act saved while Shop+ still has a
+    // message out rings, and logistics' line goes again: his course must not
+    // end at Shop+'s pace.
+    const repos = await this.state.storage.get<ReposFile>(REPOS_FILE_KEY);
+    let shopEnRoute = true;
+    const versShop = this.fileShop(repos?.file === 'shop' ? repos.jusqua : 0).finally(() => {
+      shopEnRoute = false;
+    });
+    // Its failure is read below, once logistics' line is home.
+    versShop.catch(() => {});
+    let logistique = { fils: repos?.file === 'logistique' ? repos.jusqua : 0, alertes: 0 };
+    try {
+      while (shopEnRoute) {
+        const sonnette = new Promise<void>((resolve) => {
+          this.sonner = resolve;
+        });
+        logistique = await this.fileLogistique(logistique.fils);
+        await Promise.race([versShop, sonnette]);
+      }
+    } finally {
+      this.sonner = null;
+      // Its rows are written before the pass ends, whatever befell the other line.
+      await versShop;
+    }
+    const shop = await versShop;
+    const fils = Math.min(shop, logistique.fils);
+    const plusTard = Math.max(shop, logistique.fils);
+    if (plusTard !== Infinity && plusTard !== fils) {
+      await this.state.storage.put(REPOS_FILE_KEY, { file: plusTard === shop ? 'shop' : 'logistique', jusqua: plusTard } satisfies ReposFile);
+    } else if (repos !== undefined) {
+      await this.state.storage.delete(REPOS_FILE_KEY);
+    }
+    // THE DETECTORS — apart from the wires' own time: an alert that keeps
+    // failing must never push a wire's retry later. The next wake is the
+    // earliest of the wires' and the detectors' own; with no detector row it
+    // is the wires' exactly. The messages' hour is judged once Shop+'s line is
+    // home: a message it just delivered raises nothing.
+    const heureMessage = await this.veillerMessages();
+    let alertes = logistique.alertes;
+    for (const [message] of LIVRES_SHOP) alertes = Math.max(alertes, await this.flushLogisticsWire(alerteMessageKey(message), '/produce/alerte'));
+    const veille = await this.state.storage.get<VeillePreuve>(VEILLE_PREUVE_KEY);
+    const detecteur = Math.min(
+      prochainEssai(alertes),
+      veille !== undefined && veille.close !== true ? veille.due : Infinity,
+      heureMessage,
+    );
+    if (detecteur < fils) await this.reveilDetecteur(detecteur);
+    else if (fils !== Infinity) {
+      // An act that armed its wire while this pass waited on a send keeps
+      // its wake: the backoff never pushes it back (logistics' alarm, same rule).
+      const deja = await this.state.storage.getAlarm().catch(() => null);
+      if (deja !== null && deja <= fils) await this.garderReveil(deja);
+      else await this.state.storage.setAlarm(fils).catch((e) => this.rearmeEchoue(e));
+    }
+  }
+
+  /**
+   * Shop+'s line — the eligibility signal, the transit facts, the refused
+   * course, the lost parcel, one after the other: two messages of one order
+   * never reach Shop+ side by side. Each wire keeps its own status and attempt
+   * count, so one being down never marks another delivered or re-sends it.
+   * Returns when the line goes again, on its highest pending attempt count's
+   * rung; `repos` is that time when an earlier pass set it (`ReposFile`).
+   */
+  private async fileShop(repos: number): Promise<number> {
+    if (await this.auRepos(repos, LIVRES_SHOP.map(([, key]) => key))) return repos;
     const eligibilityPending = await this.flushEligibility();
     const transitPending = await this.flushTransit();
-    const livreePending = await this.flushCourseLivree();
-    // STOCK-VENDU-1b — the FOURTH wire, same terms: own state, shared alarm.
+    // STOCK-VENDU-1b
     const refusPending = await this.flushRefus();
-    // RETOUR-VIVANT-1 — the fifth and sixth wires, same terms.
-    const retourOuvertPending = await this.flushLogisticsWire(RETOUR_OUVERT_OUTBOX_KEY, '/produce/retour-ouvert');
-    const retourneePending = await this.flushLogisticsWire(COURSE_RETOURNEE_OUTBOX_KEY, '/produce/course-retournee');
-    // REPROGRAMMATION-1 — the seventh wire, same terms.
-    const reprogPending = await this.flushLogisticsWire(REPROGRAMMATION_OUTBOX_KEY, '/produce/reprogrammation');
     const lostPending = await this.flushLost();
-    const attempts = Math.max(eligibilityPending, transitPending, livreePending, refusPending, retourOuvertPending, retourneePending, reprogPending, lostPending);
-    // THE DETECTORS — after every existing wire and OUTSIDE its max: an alert
-    // that keeps failing must never push another wire's retry later. The
-    // next wake is the earliest of the wires' own backoff (today's, unchanged)
-    // and the detectors' own; with no detector row it is today's exactly.
+    return prochainEssai(Math.max(eligibilityPending, transitPending, refusPending, lostPending));
+  }
+
+  /** Logistics' line, on the same terms: the course's end, the return's two
+   *  wires (RETOUR-VIVANT-1), the next passage (REPROGRAMMATION-1), then the
+   *  founder's alerts, which keep no rest and are counted apart (see `passe`). */
+  private async fileLogistique(repos: number): Promise<{ fils: number; alertes: number }> {
+    const fils = (await this.auRepos(repos, FILS_LOGISTIQUE)) ? repos : prochainEssai(Math.max(
+      await this.flushCourseLivree(),
+      await this.flushLogisticsWire(RETOUR_OUVERT_OUTBOX_KEY, '/produce/retour-ouvert'),
+      await this.flushLogisticsWire(COURSE_RETOURNEE_OUTBOX_KEY, '/produce/course-retournee'),
+      await this.flushLogisticsWire(REPROGRAMMATION_OUTBOX_KEY, '/produce/reprogrammation'),
+    ));
     await this.veillerPreuve();
-    const heureMessage = await this.veillerMessages();
     let alertes = Math.max(
       await this.flushLogisticsWire(ALERTE_GARDE_KEY, '/produce/alerte'),
       await this.flushLogisticsWire(ALERTE_PREUVE_KEY, '/produce/alerte'),
     );
     for (const [key] of ALERTES_PORTE_PAYEE) alertes = Math.max(alertes, await this.flushLogisticsWire(key, '/produce/alerte'));
     for (const [key] of ALERTES_VERROU) alertes = Math.max(alertes, await this.flushLogisticsWire(key, '/produce/alerte'));
-    for (const [message] of LIVRES_SHOP) alertes = Math.max(alertes, await this.flushLogisticsWire(alerteMessageKey(message), '/produce/alerte'));
-    const veille = await this.state.storage.get<VeillePreuve>(VEILLE_PREUVE_KEY);
-    const detecteur = Math.min(
-      alertes > 0 ? Date.now() + Math.min(30_000 * 2 ** Math.min(alertes, 7), 3_600_000) : Infinity,
-      veille !== undefined && veille.close !== true ? veille.due : Infinity,
-      heureMessage,
-    );
-    if (attempts > 0) {
-      const backoffMs = Math.min(30_000 * 2 ** Math.min(attempts, 7), 3_600_000);
-      if (detecteur < Date.now() + backoffMs) await this.reveilDetecteur(detecteur);
-      else {
-        // An act that armed its wire while this pass waited on a send keeps
-        // its wake: the backoff never pushes it back (logistics' alarm, same rule).
-        const deja = await this.state.storage.getAlarm().catch(() => null);
-        const at = Date.now() + backoffMs;
-        if (deja !== null && deja <= at) await this.garderReveil(deja);
-        else await this.state.storage.setAlarm(at).catch((e) => this.rearmeEchoue(e));
-      }
-    } else if (detecteur !== Infinity) {
-      await this.reveilDetecteur(detecteur);
+    return { fils, alertes };
+  }
+
+  /** A line whose retry is not due yet stays home, unless it holds a message never tried. */
+  private async auRepos(jusqua: number, cles: readonly string[]): Promise<boolean> {
+    if (jusqua <= Date.now()) return false;
+    for (const key of cles) {
+      const stored = await this.state.storage.get<EligibilityOutbox | TransitOutbox>(key);
+      if (stored === undefined) continue;
+      const rows: { status: string; attempts: number }[] =
+        key === TRANSIT_OUTBOX_KEY ? Object.values(stored as TransitOutbox) : [stored as EligibilityOutbox];
+      if (rows.some((r) => r.status === 'pending' && r.attempts === 0)) return false;
     }
+    return true;
   }
 
   /**
@@ -2562,7 +2644,10 @@ export class CustodyDO {
     await this.state.storage.put(puts);
     this.log = next;
     this.logHash = logHash;
-    if (armRefus || armRetour || armDrop || armLost || armAlerte) await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+    if (armRefus || armRetour || armDrop || armLost || armAlerte) {
+      await this.state.storage.setAlarm(Date.now()).catch((e) => this.rearmeEchoue(e));
+      this.sonner?.();
+    }
     if (prendReveil && veille !== undefined) await this.state.storage.setAlarm(veille.due).catch((e) => this.rearmeEchoue(e));
   }
 

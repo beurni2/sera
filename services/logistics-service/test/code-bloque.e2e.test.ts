@@ -78,12 +78,12 @@ function spawnCustody(hold: Hold): Miniflare {
   return mf;
 }
 
-function spawnLogistics(hold: Hold): Miniflare {
+function spawnLogistics(hold: Hold, persist: string = mkdtempSync(join(tmpdir(), 'lock-logistics-'))): Miniflare {
   const mf = new Miniflare({
     modules: true,
     scriptPath: 'dist-worker/worker.mjs',
     durableObjects: { LOGISTICS: 'LogisticsDO' },
-    durableObjectsPersist: mkdtempSync(join(tmpdir(), 'lock-logistics-')),
+    durableObjectsPersist: persist,
     serviceBindings: {
       CUSTODY: (async (request: Request) => {
         if (hold.stub !== undefined) return hold.stub(request);
@@ -211,6 +211,13 @@ async function colisConfie(logistics: Miniflare, orderIds: string[], riderId: st
   return { code, assignmentId };
 }
 
+/** Custody's own lock alert, in the form `alertes-verrous.e2e.test.ts` takes off its real wire. */
+const alerteVerrou = (orderId: string): Json => ({
+  name: 'reconciliation.alert.v1',
+  envelope: { command_id: `drop-lock-${orderId}`, correlation_id: `corr-${orderId}`, aggregateVersion: 7, actor: 'custody-service:e1', serverTime: T, version: '1' },
+  payload: { scenario: 'drop_code_locked', order_id: orderId, refusals: 5 },
+});
+
 describe('the buyer\'s code locks after five wrong tries, and the founder unlocks it from the console — both real Workers', () => {
   it('five wrong gestures lock both articles → the board lists the course with both orders → the console unlocks both → the right code delivers both → the course closes delivered and the list empties', async () => {
     const hold: Hold = {};
@@ -306,11 +313,12 @@ describe('the buyer\'s code locks after five wrong tries, and the founder unlock
     expect(await desk(logistics).codesBloques()).toEqual({ kind: 'ok', value: { rows: [], partiel: false } });
   }, 120_000);
 
-  it('one board read makes at most 30 custody calls: the wire revivals first, the code-lock reads with what is left, in board order, and any cut or failed read is said', async () => {
+  it('one board read makes at most 30 custody calls: the wire revivals first, the code-lock reads with what is left, each article in its turn, those known locked every time, and any cut or failed read is said', async () => {
     const hold: Hold = {};
     // Every call the stand-in custody receives, in order, by path.
     const calls: { path: string; orderId: string }[] = [];
     const armed = new Set<string>();
+    const verrouilles = new Set<string>();
     let failOne: string | null = null;
     // A stand-in for custody's produce door, answering exactly the shapes the
     // real Worker answers (`{ok:true, status}` on acts, `{ok, locked, since}`
@@ -324,7 +332,7 @@ describe('the buyer\'s code locks after five wrong tries, and the founder unlock
       if (url.pathname === '/produce/secrets/arm') armed.add(orderId);
       if (url.pathname === '/produce/drop-code/lock') {
         if (orderId === failOne) return Response.json({ ok: false, reason: 'unavailable' }, { status: 503 });
-        return Response.json({ ok: true, locked: true, since: T });
+        return Response.json(verrouilles.has(orderId) ? { ok: true, locked: true, since: T } : { ok: true, locked: false });
       }
       // The real answer for an opened file nobody has checked or sealed yet.
       if (url.pathname === '/produce/custodian') {
@@ -332,8 +340,8 @@ describe('the buyer\'s code locks after five wrong tries, and the founder unlock
       }
       return Response.json({ ok: true, status: 'recorded' });
     };
-    spawnLogistics(hold);
-    const logistics = hold.logistics!;
+    const persist = mkdtempSync(join(tmpdir(), 'lock-logistics-'));
+    let logistics = spawnLogistics(hold, persist);
     // Four packages of ten articles: forty articles on live courses, each
     // with its custody file opened, so each one's wires are due a revival.
     for (let p = 0; p < 4; p += 1) {
@@ -358,28 +366,78 @@ describe('the buyer\'s code locks after five wrong tries, and the founder unlock
     expect(busy.total, 'never more than 30 custody calls per board read').toBeLessThanOrEqual(30);
     expect(busy.lockReads.length, 'the lock reads take what the revivals left').toBe(30 - busy.revivals);
     // The reads go out together, so they reach custody in any order: what the
-    // budget decides is WHICH articles are read (the first ones in board
-    // order), and the list it gives back is in board order.
-    expect([...busy.lockReads].sort(), 'the first articles in board order are the ones read').toEqual(allIds.slice(0, busy.lockReads.length).sort());
-    expect(busy.answer.kind === 'ok' && busy.answer.value.partiel, 'the cut is said').toBe(true);
-    if (busy.answer.kind !== 'ok') return;
-    expect(busy.answer.value.rows.flatMap((r) => r.orderIds), 'only what was read is listed, in board order').toEqual(allIds.slice(0, busy.lockReads.length));
+    // budget and the turn decide is WHICH articles are read, and the list the
+    // board gives back is in board order.
+    const enTete = (ids: string[]): string[] => allIds.filter((id) => ids.includes(id));
+    const demandes = (read: Awaited<ReturnType<typeof oneRead>>): string[] => {
+      if (read.answer.kind !== 'ok') throw new Error('the board did not answer');
+      expect(read.answer.value.partiel, 'the cut is said').toBe(true);
+      const lus = enTete(read.lockReads);
+      expect(read.answer.value.rows.flatMap((r) => r.orderIds), 'every lock read is listed, in board order').toEqual(lus.filter((id) => verrouilles.has(id)));
+      return lus;
+    };
+    expect(demandes(busy), 'the first articles in board order').toEqual(allIds.slice(0, 10));
 
-    // The other twenty are revived on the next read, inside the minute.
+    // The other twenty are revived on the next read, inside the minute; the
+    // lock reads take up where the last ones stopped.
     const busyAgain = await oneRead();
     expect(busyAgain.revivals).toBe(20);
     expect(busyAgain.total).toBeLessThanOrEqual(30);
-    expect(busyAgain.lockReads.length).toBe(10);
+    expect(demandes(busyAgain)).toEqual(allIds.slice(10, 20));
 
     // No revival due (all were asked within the minute): 30 lock reads, the
-    // cap is still hit on forty articles, and it is said.
+    // cap is still hit on forty articles, and it is said. The turn goes
+    // round: no article waits for ever behind the first thirty.
     const quiet = await oneRead();
     expect(quiet.revivals).toBe(0);
     expect(quiet.total).toBe(30);
-    expect([...quiet.lockReads].sort()).toEqual(allIds.slice(0, 30).sort());
-    expect(quiet.answer.kind === 'ok' && quiet.answer.value.partiel, 'the cap is said').toBe(true);
-    if (quiet.answer.kind !== 'ok') return;
-    expect(quiet.answer.value.rows.flatMap((r) => r.orderIds)).toEqual(allIds.slice(0, 30));
+    expect(demandes(quiet)).toEqual(enTete([...allIds.slice(20), ...allIds.slice(0, 10)]));
+
+    // A lock whose alert never came: once one read has found it, every read
+    // asks for it, or the desk that shows the locks could keep missing it.
+    verrouilles.add('ord-cap-2-5');
+    for (const read of [await oneRead(), await oneRead(), await oneRead()]) {
+      expect(demandes(read)).toContain('ord-cap-2-5');
+    }
+
+    // Custody names two locked articles to the founder, on its own wire. Each
+    // stands in EVERY list from then on, wherever the turn is: he went to
+    // unlock it because the alert told him to.
+    const NOMMES = ['ord-cap-1-3', 'ord-cap-3-9'];
+    for (const orderId of NOMMES) {
+      verrouilles.add(orderId);
+      const res = await logistics.dispatchFetch('http://logistics/produce/alerte', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${LIVREE_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(alerteVerrou(orderId)),
+      });
+      expect(res.status, await res.clone().text()).toBe(200);
+      await res.text();
+    }
+    const vus = new Set<string>();
+    const nommes = [await oneRead(), await oneRead()];
+    for (const read of nommes) {
+      expect(read.lockReads.length).toBe(30);
+      expect(demandes(read)).toEqual(expect.arrayContaining(NOMMES));
+      for (const id of read.lockReads) vus.add(id);
+    }
+    expect([...vus].sort(), 'two reads of thirty have asked all forty').toEqual([...allIds].sort());
+
+    // He closes the alert before he unlocks, and the service restarts: the
+    // two stay in every list while custody still says locked, and the turn
+    // goes on from where it was.
+    const ouvertes = (await ops(logistics, '/ops/alertes')).json['alertes'] as { id: string }[];
+    for (const { id } of ouvertes) expect((await ops(logistics, '/ops/alertes/ack', { id, by: 'fondateur' })).status).toBe(200);
+    await logistics.dispose();
+    live = live.filter((m) => m !== logistics);
+    logistics = spawnLogistics(hold, persist);
+    vus.clear();
+    for (const read of [await oneRead(), await oneRead(), await oneRead()]) {
+      expect(read.total).toBeLessThanOrEqual(30);
+      expect(demandes(read)).toEqual(expect.arrayContaining(NOMMES));
+      for (const id of read.lockReads) vus.add(id);
+    }
+    expect([...vus].sort()).toEqual([...allIds].sort());
 
     // One read failing, under the budget: the list is partial too. Two bags
     // leave the board first; a paid order stays until its road ends
@@ -391,6 +449,7 @@ describe('the buyer\'s code locks after five wrong tries, and the founder unlock
     }
     await ops(logistics, '/ops/order/retirer', { command_id: 'cap-r3', orderId: 'ord-cap-3-0', colisEntier: true });
     await ops(logistics, '/ops/order/retirer', { command_id: 'cap-r2', orderId: 'ord-cap-2-0', colisEntier: true });
+    for (const id of allIds) verrouilles.add(id);
     failOne = 'ord-cap-1-4';
     const failed = await oneRead();
     expect(failed.revivals).toBe(0);

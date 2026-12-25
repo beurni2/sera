@@ -52,7 +52,7 @@ interface Hold {
   logistics?: Miniflare;
 }
 
-function spawnCustody(hold: Hold, dir: string, opts: { livreeWired?: boolean } = {}): Miniflare {
+function spawnCustody(hold: Hold, dir: string, opts: { livreeWired?: boolean; shop?: (request: Request) => Promise<Response> } = {}): Miniflare {
   const mf = new Miniflare({
     // Handed over as contents, not a path: workerd refuses a scriptPath that
     // climbs out of the starting directory (the vrai-produce precedent).
@@ -65,15 +65,18 @@ function spawnCustody(hold: Hold, dir: string, opts: { livreeWired?: boolean } =
       // THE REAL LOGISTICS WORKER answers this binding — the new wire's
       // target, and the rider-code directory both.
       LOGISTICS: (request: Request) => hold.logistics!.dispatchFetch(request.url, request as never) as never,
+      ...(opts.shop !== undefined ? { SHOP_PROGRESS: opts.shop as never } : {}),
     },
     bindings: {
       SERA_CUSTODY_OPS_SECRET: CUSTODY_OPS,
       SERA_PRODUCE_SECRET: PRODUCE_KEY,
       SHOP_ARM_SECRET: SHOP_ARM_KEY,
       SERA_RIDER_VERIFY_SECRET: VERIFY,
-      // SHOP_PROGRESS is deliberately UNWIRED: the eligibility wire rests
-      // no_config while the course-livrée wire delivers — its own key, so
-      // neither wire can mask the other's fate.
+      // SHOP_PROGRESS is deliberately UNWIRED, but in the one test where
+      // Shop+ is silent: the eligibility wire rests no_config while the
+      // course-livrée wire delivers — its own key, so neither wire can mask
+      // the other's fate.
+      ...(opts.shop !== undefined ? { SHOP_PROGRESS_SECRET: 'test-shop-progress-livree-0001' } : {}),
       ...(opts.livreeWired !== false ? { SERA_COURSE_LIVREE_SECRET: LIVREE_KEY } : {}),
     },
   });
@@ -359,6 +362,35 @@ describe('COURSE-LIVRÉE — the seam, end to end, and the rider walks free', ()
     expect(repris['ok'], JSON.stringify(repris)).toBe(true);
     const removed = await ops(logistics, '/ops/riders/remove', { riderId: RIDER, custodyNotBegun: true });
     expect(removed).toMatchObject({ ok: true, status: 'removed' });
+  }, 120_000);
+
+  it('Shop+ takes every message and never answers: the rider is free within seconds of her code, not after Shop+’s ten seconds a message', async () => {
+    const hold: Hold = {};
+    spawnLogistics(hold);
+    // Down from the departure on, so her code lands while a message is already
+    // out at Shop+: the wait the course's end must not share.
+    const recus: string[] = [];
+    let rendre: () => void = () => {};
+    const silence = new Promise<void>((r) => { rendre = r; });
+    spawnCustody(hold, mkdtempSync(join(tmpdir(), 'course-livree-custody-')), {
+      shop: async (request) => {
+        recus.push(new URL(request.url).pathname);
+        await silence;
+        return Response.json({ ok: false, reason: 'unavailable' }, { status: 503 });
+      },
+    });
+    const logistics = hold.logistics!;
+    try {
+      const { code } = await courseConfiee(logistics, 'ord-livree-muet', 'rider-livree-muet', 'mu');
+      await routeJusquAuDrop(hold.custody!, logistics, 'ord-livree-muet', code, 'mu', 'DROP-LIVREE-MUET');
+      const remis = Date.now();
+      expect(recus, 'the departure is out at Shop+, unanswered').toEqual(['/fulfillment/transit']);
+      while ((await moiAssignment(logistics, code)) !== null && Date.now() - remis < 40_000) await new Promise((r) => setTimeout(r, 100));
+      expect(Date.now() - remis, 'he waits for his next course').toBeLessThan(5_000);
+      expect(recus, 'Shop+’s other messages still leave one after the other').toEqual(['/fulfillment/transit']);
+    } finally {
+      rendre();
+    }
   }, 120_000);
 
   it('the rider’s requests claim 2020: the course closes on Séra’s clock, on the logistics ledger and in the fleet count', async () => {

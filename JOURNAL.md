@@ -3,6 +3,38 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-24 · Five repairs from the whole-app stress test, and two display repairs for narrow phones
+
+**Why.** The founder asked for an intensive stress test of the whole Séra app (2026-12-24 09:10 UTC), run on a private local copy, never on the live services. Custody, payment and records passed every check; five things were worth repairing. His card (17:15 UTC): « Build all five ». Two small display repairs for narrow phones, seen while testing, go with them, announced to him.
+
+**What changed.**
+- Rider app, SECOND-TAP-1 (`ui/garde-tape.ts`): a button, an answer or « Itinéraire » that has just appeared under the finger waits one second before it answers, so the end of a double tap falls on nothing. The pause sits on the shared buttons, never on a screen, and starts again when a page laid on top goes. On the SOS page nothing ever waits, and the SOS button itself has no pause.
+- Dispatch console, « Codes coursiers »: the same second on what the desk brings up (a question's two answers, the levers when it closes, « C'est noté »). « Retirer le code » now asks first, in his row: « Attention : sans code, ce coursier ne peut plus entrer dans Séra. Vous pourrez lui en donner un nouveau. » / « Oui, retirer ». Two new strings.
+- Dispatch console, a phone's width: each fleet table slides inside its own frame, so the page keeps the width of the phone.
+- Delivery service, TOUR-DES-VERROUS-1 (« Codes bloqués »): one read of the board may still ask custody about at most 30 articles. Past that, the articles known locked (named by custody's alert, or found so by an earlier read) are asked on every read, the others in turn, and the list still says it is partial. The place in the round is one small stored number that an older release ignores.
+- Custody service, DEUX-FILES-1: one line of messages per neighbour, side by side. Within a line, still one message at a time, in the same order. An act saved while Shop+ has a message out sends the delivery service's line again at once. Each line keeps its own retry time (one small stored note, ignored by an older release); the steps from one minute to one hour are the same. A line that fails to write lets the other finish before the pass fails and is run again.
+- Rider app, narrow phones: the four steps of a course share the row by the length of their words, so « Ramassage » stays whole at 320 px; the return seal's code is never cut, its caption goes under it.
+- No money, custody rule, permission, answer form, message shape or migration change; canon stays 3.44.0; no new dependency.
+
+**Evidence.**
+- Red first for each, then green. Screens: walks on the real rider app (`rendu-route-porte-r4`, `rendu-retour`) and the real built console in a browser (`codes-double-tape` 20, `largeur-telephone` at 320, 360 and 412 px, `codes-porte`, `relecture`). 72 double taps on the rider app in a real browser: no act nobody asked for. Looked at at 360 px.
+- Services against each other, both shipped Workers: Shop+ takes every message and never answers, the buyer's code is given, the rider is free within seconds (10 s before) (`course-livree.e2e`); the course's end leaves in under 2 s beside a silent Shop+ (`envoi-borne.e2e`); forty live articles, thirty calls at most, those known locked in every list, also once the alert is closed and the service restarted, all forty asked in turn (`code-bloque.e2e`). `detecteurs-reveil` (13) holds the alarm's own rules on a storage double.
+- Full suites after the last change: rider app 1,082, console 167 and its browser walks 95, delivery service 1,045, custody service 709; typecheck and the gates green. The full board runs on the pull request.
+- Mutations, each anchor matched once and restored byte for byte: 32 (5 console, 6 delivery service, 13 custody, 8 rider app). Three stayed green at first (the hour of a message judged too early, a rest kept after its reason was gone, a failure nobody was waiting for yet); each got its test and then turned red. One stays green in Chromium (`min-width: 0` on the fleet card); it is kept for browsers that size a flex or grid item by its content.
+- One fresh-context verifier, given the order, the rules, the diff and the definition of done: no blocker, one major, five minor, five nits. Handled once, not inspected again. The major was there before this change and is corrected in it: one retry time served both neighbours, so a long outage at one held the other's next try; each line now keeps its own (its test written first, red). Also corrected: « Annuler » and « Retirer le code » wait their second too; the rider's answers and « Itinéraire » wait theirs; a lock found by any read stays asked; an alert written while the pass waits on Shop+ leaves in that pass even when its own wake was refused; a failure in Shop+'s line is caught while the other line is still out; a walk's title says what it proves.
+
+**Left as it is.**
+- With the keyboard, the question of « Codes coursiers » opens with the focus back at the top of the page, as every redraw of that desk did before.
+- « Retour » keeps its name and its place on two pages in a row: a double tap goes back two pages. Nothing is sent.
+- With the phone's text set very large, « Ramassage » can still break at 320 px.
+
+**Release order.** After the merge and main's green board: the delivery service, then the custody service, each on the founder's tap, then the live check. The two can go in either order. The rider app publishes by itself with the merge; the dispatch console has no deploy of its own, its changes arrive with the merge.
+
+**Still open.**
+- His eyes on a real phone: the pause under a real finger, and the two repairs on a narrow screen.
+
+---
+
 ## 2026-12-24 · The rider sees where the supplier's shop is, and can call it; the custody test fix released
 
 **Why.** The founder's card (2026-12-24 09:36:05 UTC): « Show the rider where the supplier's shop is? » → « Yes, before the first customer » (each shop's landmark, map point and phone entered once on the Boutik+ console; the rider sees them with the course). Until now the rider app said « Ramassage chez le fournisseur » and nothing more: the rider had to ask Séra where to go. This is Séra's half; Boutik+ sends the place in its own pull request, after this one is live.

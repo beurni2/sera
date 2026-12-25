@@ -12,13 +12,14 @@ import { objetCustody } from './objet-custody';
  * ═══ A SEND TO ANOTHER APP WAITS A BOUNDED TIME ═══
  *
  * Every message custody sends to Shop+ or to logistics leaves from the one
- * alarm pass, one after the other. A receiver that takes the request and
- * never answers is a real outage shape (Execution Contract §3: « simulate
- * timeouts »): Shop+'s delivery door awaits its accounts book inside the
- * order's own lock. So each send is given ten seconds — the same bound
- * Shop+'s own flusher and Boutik+'s readiness call keep — and a send that
- * runs past it is one failed try: the row stays pending, its attempts count
- * it, and the pass goes on to the order's next message.
+ * alarm pass, in one line per neighbour (DEUX-FILES-1), one after the other
+ * within a line. A receiver that takes the request and never answers is a
+ * real outage shape (Execution Contract §3: « simulate timeouts »): Shop+'s
+ * delivery door awaits its accounts book inside the order's own lock. So each
+ * send is given ten seconds — the same bound Shop+'s own flusher and
+ * Boutik+'s readiness call keep — and a send that runs past it is one failed
+ * try: the row stays pending, its attempts count it, and its line goes on to
+ * the next message for the same neighbour. Logistics' line never waits for it.
  *
  * Driven on the REAL bundled custody Worker. Shop+'s progress door and
  * logistics' course-closed door are stood in, each answering exactly what
@@ -231,7 +232,7 @@ const world = (): World => ({ orders: new Set(), eligible: new Set(), shop: [], 
 const of = (hits: Hit[], orderId: string) => hits.filter((h) => h.orderId === orderId);
 
 describe('a send that is never answered is one failed try, inside ten seconds', () => {
-  it('Shop+ takes the delivery message and never answers: the course-closed message leaves about ten seconds later, the delivery row stays pending on one try, and another order is delivered meanwhile', async () => {
+  it('Shop+ takes the delivery message and never answers: the course-closed message leaves at once, the delivery row stays pending on one try after ten seconds, and another order is delivered meanwhile', async () => {
     const w = world();
     const dir = freshDir('silence');
     const A = 'ord-borne-silence';
@@ -251,8 +252,10 @@ describe('a send that is never answered is one failed try, inside ten seconds', 
 
     await waitFor('A\'s course-closed message at logistics', () => of(w.livree, A).length === 1, 25_000);
     const gap = of(w.livree, A)[0]!.at - sentAt;
-    expect(gap, `the next message left +${gap} ms after the unanswered send`).toBeGreaterThanOrEqual(LIMIT_MS - 500);
-    expect(gap).toBeLessThanOrEqual(LIMIT_MS + 2_500);
+    expect(gap, `logistics heard +${gap} ms after the unanswered send`).toBeLessThan(2_000);
+    // Custody journals the failed try once the ten seconds have run: its row
+    // is read after that, never while the send is still out.
+    await new Promise((r) => setTimeout(r, sentAt + LIMIT_MS + 1_500 - Date.now()));
     expect(w.eligible.has(A), 'Shop+ recorded nothing for A').toBe(false);
     await stop(mf);
 

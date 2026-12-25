@@ -23,14 +23,16 @@ import { deriveDeskRow } from './exceptions';
 import { SANDBOX_DESK_ROUTINE, SANDBOX_DESK_WITH_INCIDENT, type DeskEntry } from './sandbox-exceptions';
 import { deriveBreakGlassBoard } from './break-glass';
 import { SANDBOX_BREAK_GLASS, SANDBOX_BREAK_GLASS_RIDER } from './sandbox-break-glass';
+import { gardeTape } from './garde-tape';
 import { t } from './i18n';
 import {
   CODES_IDLE,
   actSettled,
   actStart,
-  annulerRemplace,
+  annulerQuestion,
   codesView,
   demanderRemplace,
+  demanderRetrait,
   dismissCode,
   mintAvis,
   mintAvisKey,
@@ -579,6 +581,10 @@ style.textContent = `
      is one course, one window, one act. */
   .reprog-desk { display: grid; gap: var(--space-sm); }
   .manifeste-desk, .flotte-desk { display: grid; gap: var(--space-sm); }
+  /* A four-column table does not shrink to a phone: it slides in its own
+     frame, and the page stays as wide as the screen. */
+  .flotte-cout { min-width: 0; }
+  .flotte-defile { overflow-x: auto; }
   .reprog-state { margin: 0; font-size: var(--type-body); color: var(--ink); }
   .reprog-hint { margin: 0; font-size: var(--type-label); color: var(--muted); }
   .reprog-notice { margin: 0; font-size: var(--type-body); color: var(--danger); }
@@ -1292,8 +1298,25 @@ if (app) {
     });
   };
 
+  /** « Oui, retirer »: his code stops opening Séra. */
+  const retirerCode = (riderId: string): void => {
+    void runAct(`revoke:${riderId}`, riderId, async () => {
+      const a = await port().revoke(riderId);
+      return { ok: a.kind === 'ok', badKey: a.kind === 'bad_key', reason: a.kind === 'refused' ? a.reason : undefined };
+    });
+  };
+
+  const gardeCodes = gardeTape();
+
   function renderCodes(): void {
     codesSection.replaceChildren();
+    // SECOND-TAP-1 — what a tap brings up here can open right under the finger.
+    gardeCodes.repere(
+      codesUi.nouveau !== null ? `note:${codesUi.nouveau.riderId}`
+      : codesUi.remplace !== undefined ? `remplace:${codesUi.remplace}`
+      : codesUi.retrait !== undefined ? `retrait:${codesUi.retrait}`
+      : null,
+    );
 
     // Not configured — an honest state, never an empty desk that reads as
     // « no riders yet ».
@@ -1391,6 +1414,7 @@ if (app) {
         notice = null;
         renderCodes();
       });
+      gardeCodes.retenir(noted);
       card.appendChild(noted);
       codesSection.appendChild(card);
     }
@@ -1398,9 +1422,9 @@ if (app) {
     if (notice !== null) codesSection.appendChild(line('codes-notice', notice));
     if (codesUi.echec !== null) codesSection.appendChild(line('codes-notice', codesUi.porte === true ? t('codes.porte_encore') : t('codes.acte_echoue')));
 
-    // An open « Oui, remplacer » question is the only thing on the desk that
-    // can act: a mint started anywhere else would be taken for its answer.
-    const bloque = codesUi.busy !== null || codesUi.nouveau !== null || codesUi.remplace !== undefined;
+    // An open question is the only thing on the desk that can act: an act
+    // started anywhere else would be taken for its answer.
+    const bloque = codesUi.busy !== null || codesUi.nouveau !== null || codesUi.remplace !== undefined || codesUi.retrait !== undefined;
 
     const view = codesView(codesRead);
     if (view === null) return;
@@ -1433,27 +1457,31 @@ if (app) {
               : t('codes.pas_de_code'),
           ),
         );
-        if (codesUi.remplace === r.riderId) {
+        if (codesUi.remplace === r.riderId || codesUi.retrait === r.riderId) {
           // His two levers give way to the question until it is answered;
-          // while its mint runs, neither answer can be pressed again.
+          // while its act runs, neither answer can be pressed again.
+          const retrait = codesUi.retrait === r.riderId;
           const question = document.createElement('div');
           question.className = 'codes-remplace';
           const oui = document.createElement('button');
           oui.className = 'codes-remplacer';
-          oui.textContent = t('codes.remplacer_confirmer');
+          oui.textContent = t(retrait ? 'codes.retirer_confirmer' : 'codes.remplacer_confirmer');
           oui.disabled = codesUi.busy !== null;
+          gardeCodes.retenir(oui);
           oui.addEventListener('click', () => {
-            donner(r.riderId);
+            if (retrait) retirerCode(r.riderId);
+            else donner(r.riderId);
           });
           const non = document.createElement('button');
           non.className = 'codes-remplace-annuler';
           non.textContent = t('courses.annuler');
           non.disabled = codesUi.busy !== null;
+          gardeCodes.retenir(non);
           non.addEventListener('click', () => {
-            codesUi = annulerRemplace(codesUi);
+            codesUi = annulerQuestion(codesUi);
             renderCodes();
           });
-          question.append(line('codes-avis', t('codes.avis_remplace')), oui, non);
+          question.append(line('codes-avis', t(retrait ? 'codes.avis_retrait' : 'codes.avis_remplace')), oui, non);
           row.appendChild(question);
           codesSection.appendChild(row);
           continue;
@@ -1462,6 +1490,9 @@ if (app) {
         give.className = 'codes-give';
         give.textContent = t('codes.donner');
         give.disabled = bloque;
+        // It comes back where « Oui, retirer » stood, and with no live code it
+        // makes one at once.
+        gardeCodes.retenir(give);
         give.addEventListener('click', () => {
           const question = demanderRemplace(codesUi, r);
           if (question === null) {
@@ -1477,11 +1508,10 @@ if (app) {
           take.className = 'codes-revoke';
           take.textContent = t('codes.retirer');
           take.disabled = bloque;
+          gardeCodes.retenir(take);
           take.addEventListener('click', () => {
-            void runAct(`revoke:${r.riderId}`, r.riderId, async () => {
-              const a = await port().revoke(r.riderId);
-              return { ok: a.kind === 'ok', badKey: a.kind === 'bad_key', reason: a.kind === 'refused' ? a.reason : undefined };
-            });
+            codesUi = demanderRetrait(codesUi, r);
+            renderCodes();
           });
           row.appendChild(take);
         }
@@ -2586,6 +2616,13 @@ if (app) {
     b.addEventListener('click', onClick);
     return b;
   };
+  /** The frame a wide table slides in. */
+  const defile = (table: HTMLTableElement): HTMLDivElement => {
+    const cadre = document.createElement('div');
+    cadre.className = 'flotte-defile';
+    cadre.appendChild(table);
+    return cadre;
+  };
   /** The way back to the book — after a failed read too, since a read on his
    *  return fires by itself and must leave him a way to ask again. */
   const relireFlotte = (): HTMLButtonElement =>
@@ -2802,7 +2839,7 @@ if (app) {
       }
       table.appendChild(tr);
     }
-    cout.appendChild(table);
+    cout.appendChild(defile(table));
     cout.appendChild(
       bouton('reprog-fixer flotte-hyp-btn', t('flotte.hyp_enregistrer'), () => {
         const composed = hypothesesDepuisSaisie(hypSaisie);
@@ -2874,7 +2911,7 @@ if (app) {
           }
           res.appendChild(tr);
         }
-        cout.appendChild(res);
+        cout.appendChild(defile(res));
       }
     }
     flotteSection.appendChild(cout);

@@ -537,6 +537,37 @@ async function relaunch(s: Awaited<ReturnType<typeof mountRider>>, routes: reado
   return { s: s2, w };
 }
 
+/** SECOND-TAP-1 — `tapeAveugle` is the second tap of one gesture: it comes at once and does not look. */
+describe('a double tap does one thing, on the refusal and the wait', () => {
+  it('« Enregistrer le constat » twice: her refusal is recorded, and the parcel does not start its way back by itself', async () => {
+    const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
+    const world = freshWorld();
+    const { s, w } = await toTheDoor([logistics(state), custody(world, state)]);
+    await s.press('La cliente refuse le colis');
+    await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
+    expect(s.canPress('Enregistrer le retour'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(await s.tapeAveugle('Enregistrer le retour')).toBe(false);
+    expect(w.calls.filter((c) => c.path === '/rider/return/open')).toHaveLength(0);
+    await s.press('Enregistrer le retour');
+    expect(w.calls.filter((c) => c.path === '/rider/return/open')).toHaveLength(1);
+  });
+
+  it('« Enregistrer la situation » twice: the waiting page stays, with its hour', async () => {
+    const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
+    const world = freshWorld();
+    const { s } = await toTheDoor([logistics(state), custody(world, state)]);
+    await s.press('Un souci ?');
+    await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
+    expect(s.shows('On attend un peu'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(await s.tapeAveugle('Réessayer')).toBe(false);
+    expect(s.shows('On attend un peu'), 'the wait is still said').toBe(true);
+    await s.press('Réessayer');
+    expect(s.shows('On attend un peu')).toBe(false);
+  });
+});
+
 describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER, closed)', () => {
   it('killed AFTER the return opened: relaunch lands on the return screen with the rider’s key — never the code card — and the handover still finishes', async () => {
     // A pay-at-door course: « Argent pas prêt » is a reason only where money is owed at her door.
