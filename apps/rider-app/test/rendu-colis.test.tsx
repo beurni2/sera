@@ -527,10 +527,16 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     expect(s.shows('Livré. Merci.'), 'a return is never called a delivery').toBe(false);
     expect(s.shows('Garde confirmée : vous'), 'nothing of this course is his now').toBe(false);
 
-    // Logistics closed the course once both articles ended.
+    // Logistics closed the course once both articles ended, and a read says so
+    // before he pressed anything: the end he made stays said until he closes it.
     state.closed = true;
-    await s.press('Revenir en service');
-    expect(s.shows('Commencer le service') || s.texts().length > 0, 'the tree survived to the waiting state').toBe(true);
+    await s.poll();
+    expect(s.shows("En attente d'une course"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows("Plus aucun article de cette course n'est avec vous."), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Livré. Merci.') || s.shows('Colis rendu au vendeur.'), 'neither word is the whole package\u2019s').toBe(false);
+    await s.press('Fermer');
+    expect(s.shows("Plus aucun article de cette course n'est avec vous.")).toBe(false);
+    expect(s.shows("En attente d'une course"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
   }, 20_000); // the whole course in one walk — 2.4 s here, over 5 s on the shared CI runner (ci #206, attempt 2 timed out)
 
   it('RETOUR-CHANGEMENT-AVIS — pay at the door: she keeps the pagne and CHANGES HER MIND on the sandals: final at once, no seal question, no window — into the return bag, and ONE code for the pagne', async () => {
@@ -564,6 +570,15 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     expect(world.ledgers[A]!.delivered).toBe(true);
     expect(actes(w.calls, '/rider/delivery/drop').map((f) => f.orderId)).toEqual([A]);
     expect(s.shows('Les articles gardés sont remis. Il reste le retour chez le vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+
+    // The course leaves while the sandals still ride home: it did not end on this phone.
+    state.closed = true;
+    await s.poll();
+    expect(s.texts().length, 'the tree survived the poll').toBeGreaterThan(0);
+    expect(s.shows('Il reste le retour chez le vendeur.'), `the page went: ${JSON.stringify(s.texts())}`).toBe(false);
+    expect(s.shows('Livré. Merci.') || s.shows("Plus aucun article de cette course n'est avec vous."), `on screen: ${JSON.stringify(s.texts())}`).toBe(false);
+    expect(s.shows('Séra a fermé cette course.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Si vous avez encore le colis, gardez-le et appelez Séra.')).toBe(true);
   });
 
   it('RETOUR-CHANGEMENT-AVIS — custody cannot take it as final (a file opened before the rule): the refusal is shown, nothing moved, and the rider is not stranded', async () => {
@@ -684,7 +699,9 @@ describe('COLIS-FOURNISSEUR-1 — the rider carries one package of several order
     await s.press('La cliente le garde');
     expect(s.shows('2 articles à remettre.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
     if (s.canPress('Continuer la course')) await s.press('Continuer la course');
-    await s.type(DROP);
+    // Typed with a space inside, as her page writes it in two groups.
+    expect(s.tree.root.findByType('TextInput' as never).props['keyboardType'], 'the number pad').toBe('number-pad');
+    await s.type(`${DROP.slice(0, 4)} ${DROP.slice(4)}`);
     await s.press('Valider le code');
     expect(world.ledgers[A]!.delivered && world.ledgers[B]!.delivered).toBe(true);
     expect(actes(w.calls, '/rider/delivery/drop').map((f) => f.orderId)).toEqual([A, B]);
@@ -1021,6 +1038,31 @@ describe('Séra R4 phase 6 — « Articles du colis », « Article n sur m », �
     expect(s.canPress('Actualiser'), ecran(s)).toBe(true);
     await s.press('Actualiser');
     expect(w.calls.slice(avant).map((c) => c.path), 'the one way on reads Séra again and sends no act').toEqual(['/rider/moi']);
+  });
+
+  it('one article cancelled after the seal, the other handed over, and the course leaves: never told as delivered; he keeps what he holds and calls Séra', async () => {
+    const state = course('FULL_PREPAY');
+    const world = freshWorld();
+    world.ledgers[A]!.annulee = true;
+    const { s } = await toTheDoor(state, world);
+    await s.press('Vérifier le premier article');
+    await s.press('La cliente le garde');
+    await s.press('La cliente le garde');
+    await s.press('Continuer la course');
+    await s.type(DROP);
+    await s.press('Valider le code');
+    expect(world.ledgers[B]!.delivered, ecran(s)).toBe(true);
+    expect(s.texts().includes('Commande annulée, gardez-le'), ecran(s)).toBe(true);
+
+    state.closed = true;
+    await s.poll();
+    expect(s.texts().length, 'the tree survived the poll').toBeGreaterThan(0);
+    expect(s.shows("En attente d'une course"), ecran(s)).toBe(true);
+    expect(s.shows('Livré. Merci.') || s.shows("Plus aucun article de cette course n'est avec vous."), `the pagne is still his: ${ecran(s)}`).toBe(false);
+    expect(s.shows('Séra a fermé cette course.'), ecran(s)).toBe(true);
+    expect(s.shows('Si vous avez encore le colis, gardez-le et appelez Séra.'), ecran(s)).toBe(true);
+    await s.press('Fermer');
+    expect(s.shows('Séra a fermé cette course.'), 'the card closed').toBe(false);
   });
 
   it('R45 before her code: each article’s outcome, what is left to hand over, no field until « Continuer la course », which sends nothing; then her code hands both over', async () => {

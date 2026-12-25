@@ -20,7 +20,9 @@ import { affectation, moi } from './doubles/reponses-sera';
  *    each followed by « Si vous avez encore le colis, gardez-le et appelez
  *    Séra. » and a « Fermer » that clears it — on the taken-back card (R15)
  *    the way on is « Actualiser », and the read that lands clears it;
- *  · a course this phone saw end (handed to the buyer) leaves with no card.
+ *  · a course this phone saw end (handed to the buyer) keeps its own word,
+ *    « Livré. Merci. », when a read takes the course away before he closed the
+ *    page; closed by him first, it leaves with no card.
  *
  * These walks mount the REAL app and press the REAL controls; only
  * `globalThis.fetch` and the native doubles are faked.
@@ -69,6 +71,8 @@ const REPRISE = 'Séra a repris cette course.';
 const AIDE = 'Si vous avez encore le colis, gardez-le et appelez Séra.';
 const FIN_AUTORISEE = 'Séra vous autorise à passer hors ligne avec ce colis.';
 const AUCUNE = "En attente d'une course";
+const LIVRE = 'Livré. Merci.';
+const CONFIRME = 'Séra a confirmé la remise.';
 
 type Answer = { status: number; json: Record<string, unknown> };
 
@@ -78,6 +82,8 @@ const SCELLEE = { ok: true, status: 'custody_with_courier', riderId: RIDER, chai
 interface Monde {
   /** The rider logistics names for the code typed (another rider on the same phone, for a control). */
   qui: string;
+  /** The code typed on this phone was taken back: his next read is refused. */
+  codeRepris?: boolean;
   /** Does the book still give him the course? */
   course: boolean;
   shift: 'on_shift' | 'off_shift';
@@ -103,6 +109,7 @@ const monde = (): Monde => ({
 
 function logistics(m: Monde): Route {
   return (path) => {
+    if (path === '/rider/moi' && m.codeRepris === true) return { status: 401, json: { error: 'unauthorized' } };
     if (path === '/rider/moi') {
       const tenu = m.gardien === `courier:${RIDER}`;
       const stops = !m.course
@@ -242,6 +249,20 @@ async function scelle(s: Screen, m: Monde): Promise<void> {
   expect(s.canPress('Confirmer le départ'), ecran(s)).toBe(true);
 }
 
+/** From the seal to the buyer's code taken by custody: « Livré. Merci. » is on screen. */
+async function remets(s: Screen, m: Monde): Promise<void> {
+  await scelle(s, m);
+  await s.press('Confirmer le départ');
+  await s.press('Je suis arrivé');
+  // Pack R33 « Arrivée chez la cliente », then R35 on a prepaid order.
+  await s.press("Continuer l'inspection");
+  if (s.canPress('Continuer la remise')) await s.press('Continuer la remise');
+  await s.type(DROP);
+  await s.press('Valider le code');
+  expect(m.livree).toBe(true);
+  expect(s.shows(LIVRE), ecran(s)).toBe(true);
+}
+
 const finDeService = (w: ReturnType<typeof wire>): number => w.calls.filter((c) => c.path === '/rider/shift/end' && c.method === 'POST').length;
 
 describe('a course that leaves the screen says why, and what to do next', () => {
@@ -373,6 +394,71 @@ describe('a course that leaves the screen says why, and what to do next', () => 
     expect(s.shows('Passer hors ligne ?'), `the end is asked once: ${JSON.stringify(s.texts())}`).toBe(true);
     await s.press('Passer hors ligne');
     expect(finDeService(w)).toBe(1);
+    s.unmount();
+  });
+});
+
+describe('the end he has just made stays said until he closes it', () => {
+  it('delivered, and the next read takes the course away before he pressed anything: « Livré. Merci. » stays, read after read; « Fermer » clears it and the day can end', async () => {
+    const m = monde();
+    const { s, w } = await ouvrir(m);
+    await remets(s, m);
+
+    m.course = false;
+    await s.poll();
+    expect(s.texts().length, 'the tree survived the poll').toBeGreaterThan(0);
+    expect(s.shows(LIVRE), `his delivery is still said: ${ecran(s)}`).toBe(true);
+    expect(s.shows(CONFIRME), `and who confirmed it: ${ecran(s)}`).toBe(true);
+    expect(s.shows(AUCUNE), `he is waiting for the next course: ${ecran(s)}`).toBe(true);
+    expect(s.shows(FERMEE) || s.shows(REPRISE) || s.shows(GARDE), 'one card, the one that is true').toBe(false);
+    expect(s.shows(AIDE), 'nothing asks him to keep a parcel he handed over').toBe(false);
+    expect(s.canPress('SOS')).toBe(true);
+    await s.poll(3);
+    expect(s.shows(LIVRE), `a minute later, still said: ${ecran(s)}`).toBe(true);
+
+    expect(s.canPress('Fermer'), ecran(s)).toBe(true);
+    await s.press('Fermer');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(s.shows(LIVRE), 'the card closed').toBe(false);
+    expect(s.shows(AUCUNE), ecran(s)).toBe(true);
+    await s.poll();
+    expect(s.shows(LIVRE), 'closed for good').toBe(false);
+    await s.press('Passer hors ligne');
+    await s.press('Passer hors ligne');
+    expect(finDeService(w)).toBe(1);
+    s.unmount();
+  });
+
+  it('« Revenir en service » pressed, and that very read takes the course away: he has read it, no card comes back', async () => {
+    const m = monde();
+    const { s } = await ouvrir(m);
+    await remets(s, m);
+    m.course = false;
+    await s.press('Revenir en service');
+    expect(s.texts().length, 'the tree survived the tap').toBeGreaterThan(0);
+    expect(s.shows(AUCUNE), ecran(s)).toBe(true);
+    expect(s.shows(LIVRE), `closed by his own tap: ${ecran(s)}`).toBe(false);
+    await s.poll();
+    expect(s.shows(LIVRE) || s.shows(FERMEE) || s.shows(REPRISE), ecran(s)).toBe(false);
+    s.unmount();
+  });
+
+  it('control — delivered, then another rider signs in on the same phone: the end of a course that was not his is not said', async () => {
+    const m = monde();
+    const { s } = await ouvrir(m);
+    await remets(s, m);
+    m.course = false;
+    await s.poll();
+    expect(s.shows(LIVRE), ecran(s)).toBe(true);
+    m.codeRepris = true;
+    await s.poll();
+    expect(s.shows('Me reconnecter'), `back to the sign-in: ${ecran(s)}`).toBe(true);
+    m.codeRepris = false;
+    m.qui = 'rider-autre-telephone';
+    await s.type('SR-BBBB-BBBB-BBBB');
+    await s.press('Me reconnecter');
+    expect(s.shows(LIVRE), `another rider's delivery: ${ecran(s)}`).toBe(false);
+    expect(s.shows(AUCUNE), ecran(s)).toBe(true);
     s.unmount();
   });
 });

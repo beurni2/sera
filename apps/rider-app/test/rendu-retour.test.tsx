@@ -568,6 +568,49 @@ describe('a double tap does one thing, on the refusal and the wait', () => {
   });
 });
 
+describe("the parcel given back stays said until he closes it", () => {
+  /** From her door to the two keys taken by custody: « Colis rendu au vendeur. » is on screen. */
+  async function rendu() {
+    const state = courseInMode('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
+    const world = freshWorld();
+    const { s } = await toTheDoor([logistics(state), custody(world, state)]);
+    await s.press('La cliente refuse le colis');
+    await s.press('Non, abîmé');
+    await s.press('Enregistrer le constat');
+    await s.press('Enregistrer le retour');
+    state.codeRetour = CLE_COURSIER;
+    state.retourConfirmeAt = '2026-09-17T09:30:00.000Z';
+    state.codeRetourFournisseur = CLE_VENDEUR;
+    world.armed = { seller: CLE_VENDEUR, rider: CLE_COURSIER };
+    await s.poll();
+    await s.press('Valider la remise au vendeur');
+    expect(world.returned).toBe(true);
+    expect(s.shows('Colis rendu au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    return { s, state };
+  }
+
+  it('the next read takes the course away before he pressed anything: « Colis rendu au vendeur. » stays, « Fermer » clears it, never « Livré »', async () => {
+    const { s, state } = await rendu();
+    state.closed = true;
+    await s.poll(2);
+    expect(s.texts().length, 'the tree survived the poll').toBeGreaterThan(0);
+    expect(s.shows('Colis rendu au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Livré. Merci.'), 'a return is never called a delivery').toBe(false);
+    expect(s.shows("En attente d'une course"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await s.press('Fermer');
+    expect(s.shows('Colis rendu au vendeur.')).toBe(false);
+    expect(s.shows("En attente d'une course")).toBe(true);
+  });
+
+  it('« Revenir en service » pressed, and that very read takes the course away: no card comes back', async () => {
+    const { s, state } = await rendu();
+    state.closed = true;
+    await s.press('Revenir en service');
+    expect(s.shows("En attente d'une course"), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('Colis rendu au vendeur.'), 'closed by his own tap').toBe(false);
+  });
+});
+
 describe('⚠ RETOUR-VIVANT — the road home survives a kill (verifier BLOCKER, closed)', () => {
   it('killed AFTER the return opened: relaunch lands on the return screen with the rider’s key — never the code card — and the handover still finishes', async () => {
     // A pay-at-door course: « Argent pas prêt » is a reason only where money is owed at her door.
