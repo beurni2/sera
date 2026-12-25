@@ -38,7 +38,14 @@ export interface CourseRow {
    *  has the stop at the stall: the board derives that stop only when
    *  custody, as last heard, places none of the course's articles with him. */
   readonly reprise?: { readonly assignmentId: string } | undefined;
+  /** How the last offer of this waiting course ended. Absent when it was
+   *  never offered, or when the board does not say it whole. */
+  readonly derniereOffre?: { readonly riderName: string; readonly issue: IssueOffre; readonly at: string } | undefined;
 }
+
+/** He answered « Je ne peux pas », or the offer ran out before he had the
+ *  course: no answer, or an « Accepter » Séra could not take. */
+export type IssueOffre = 'refusee' | 'expiree';
 
 /**
  * The board's own JSON, read defensively: this crosses the network into the
@@ -71,8 +78,11 @@ export function boardCourses(body: unknown): readonly CourseRow[] {
     const orderId = str(pick(entry, 'orderId'));
     if (orderId === '') continue;
     const colis = articles(pick(pick(entry, 'colis'), 'orderIds'), orderId);
+    const derniereOffre = offreDe(pick(entry, 'derniereOffre'), riders);
     for (const id of colis ?? [orderId]) {
-      if (!rows.has(id)) rows.set(id, { orderId: id, etat: 'attente', ...(colis === undefined ? {} : { colis }) });
+      if (!rows.has(id)) {
+        rows.set(id, { orderId: id, etat: 'attente', ...(colis === undefined ? {} : { colis }), ...(derniereOffre === undefined ? {} : { derniereOffre }) });
+      }
     }
   }
   const enCourse = pick(board, 'colisEnCourse');
@@ -103,6 +113,15 @@ export function boardCourses(body: unknown): readonly CourseRow[] {
     }
   }
   return [...rows.values()].sort((a, b) => (a.orderId < b.orderId ? -1 : 1));
+}
+
+/** The board's word on the last offer, whole or not at all: who, how, when. */
+function offreDe(value: unknown, riders: ReadonlyMap<string, string>): CourseRow['derniereOffre'] {
+  const riderId = str(pick(value, 'riderId'));
+  const issue = pick(value, 'issue');
+  const at = str(pick(value, 'at'));
+  if (riderId === '' || (issue !== 'refusee' && issue !== 'expiree') || !Number.isFinite(Date.parse(at))) return undefined;
+  return { riderName: riders.get(riderId) ?? riderId, issue, at };
 }
 
 function pick(value: unknown, key: string | null): unknown {
@@ -164,6 +183,11 @@ export interface Appel {
   readonly colisEntier: boolean;
   /** Every row this call removes — named on screen if it fails. */
   readonly articles: readonly string[];
+}
+
+/** What a waiting course's last rider did, after his name. */
+export function offreKey(issue: IssueOffre): string {
+  return issue === 'refusee' ? 'courses.offre_refusee' : 'courses.offre_expiree';
 }
 
 /** What is being asked for — one article, a package a rider carries (whole),

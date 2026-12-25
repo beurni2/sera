@@ -176,6 +176,9 @@ describe('manual assignment — §2.3 step 10, refuse closed everywhere', () => 
     const { requeued, events } = book.expireUnacknowledged(PAST_ACK_DEADLINE);
     expect(requeued).toHaveLength(1);
     expect(requeued[0]!.status).toBe('returned_to_queue');
+    // Not accepted in time: dated from the offer's own limit, not from the sweep.
+    expect(requeued[0]!.lapsedAt).toBe(assigned.assignment.ackDeadline);
+    expect(requeued[0]!.declinedAt).toBeUndefined();
     expect(events[0]!.name).toBe('assignment.expired.v1');
     expect(events[0]!.envelope.correlation_id).toBe(CORR);
     expect(events[0]!.payload).toMatchObject({ delivery_task_id: 'task-1', assignment_id: 'as-1', requeued: true });
@@ -246,6 +249,8 @@ describe('manual assignment — §2.3 step 10, refuse closed everywhere', () => 
     expect(declined.event.envelope.correlation_id).toBe(CORR);
     expect(declined.event.payload).toMatchObject({ delivery_task_id: 'task-1', order_id: ORDER, assignment_id: 'as-1', rider_id: 'r-1', requeued: true });
     expect(queue.get('task-1')!.status).toBe('queued');
+    expect(book.get('as-1')).toMatchObject({ declinedAt: T });
+    expect(book.get('as-1')!.lapsedAt).toBeUndefined();
     // acknowledged = the course proceeds; decline refuses closed
     const w2 = world();
     w2.book.assign(assignCmd());

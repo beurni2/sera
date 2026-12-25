@@ -65,6 +65,8 @@ interface Course {
   change?: boolean;
   /** Sealed at the stall since his app last read: custody says the parcel is his, the board's last word still has the stop at the stall. */
   commencee?: boolean;
+  /** Waiting again: how its last offer ended, as the Worker's board says it. */
+  derniereOffre?: { riderId: string; issue: 'refusee' | 'expiree'; at: string };
 }
 
 /**
@@ -97,7 +99,9 @@ function monde() {
       };
     }
     return {
-      queued: courses.filter((c) => c.assignmentId === undefined).map((c) => ({ taskId: c.taskId, orderId: c.orderId })),
+      queued: courses.filter((c) => c.assignmentId === undefined).map((c) => ({
+        taskId: c.taskId, orderId: c.orderId, ...(c.derniereOffre === undefined ? {} : { derniereOffre: c.derniereOffre }),
+      })),
       riders: [
         { riderId: 'rider-boss', displayName: 'Boss', certified: true, assignable: !enCourse.some((c) => c.riderId === 'rider-boss') },
         { riderId: 'rider-awa', displayName: 'Awa', certified: true, assignable: !enCourse.some((c) => c.riderId === 'rider-awa') },
@@ -213,6 +217,28 @@ test('« Retirer » on a paid course Boss has not picked up yet: refused, the ro
   await expect(row.locator('button.courses-reprendre')).toBeEnabled();
   await expect(desk.locator('.courses-row')).toHaveCount(4);
   await expect(page.getByRole('heading', { name: 'Courses du tableau' })).toBeVisible();
+});
+
+test('a course back in the queue says who had it last, how it ended and when; one never offered says nothing, and its levers stay', async ({ page }) => {
+  const m = monde();
+  const at = new Date();
+  at.setHours(14, 5, 0, 0);
+  const jour = await page.evaluate((iso) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' }), at.toISOString());
+  m.courses.find((c) => c.orderId === 'ord-veut')!.derniereOffre = { riderId: 'rider-boss', issue: 'refusee', at: at.toISOString() };
+  await brancher(page, m);
+  const desk = page.locator('.courses-desk');
+  await expect(desk.locator('.courses-row')).toHaveCount(4);
+
+  const row = ligne(page, 'ord-veut');
+  await expect(row.locator('.courses-row-offre')).toHaveText(`Boss a répondu « Je ne peux pas » · ${jour} 14:05`);
+  await expect(ligne(page, 'ord-libre').locator('.courses-row-offre')).toHaveCount(0);
+  await expect(ligne(page, 'ord-paye').locator('.courses-row-offre')).toHaveCount(0);
+  await expect(row.locator('button.courses-retirer')).toBeEnabled();
+
+  // Given to Awa meanwhile, who did not take it: the next read says the last one only.
+  m.courses.find((c) => c.orderId === 'ord-veut')!.derniereOffre = { riderId: 'rider-awa', issue: 'expiree', at: at.toISOString() };
+  await desk.locator('button.courses-relire').click();
+  await expect(row.locator('.courses-row-offre')).toHaveText(`Awa n'a pas pris la course à temps · ${jour} 14:05`);
 });
 
 test('« Reprendre » asks first, sends nothing before the answer, and « Non, reprendre la course » takes it back: the desk says where it went and the row leaves on the board\'s own re-read', async ({ page }) => {

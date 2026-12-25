@@ -822,6 +822,18 @@
     "screenClass": "label"
   },
   {
+    "key": "courses.offre_refusee",
+    "fr": "a répondu « Je ne peux pas »",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
+    "key": "courses.offre_expiree",
+    "fr": "n'a pas pris la course à temps",
+    "register": "neutral",
+    "screenClass": "status"
+  },
+  {
     "key": "courses.retirer",
     "fr": "Retirer",
     "register": "neutral",

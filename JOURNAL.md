@@ -3,6 +3,34 @@ Continuity ledger per CTO charter §6/§6bis. Every entry is evidence-grounded.
 
 Format per entry:
 
+## 2026-12-25 · Two small repairs: no old visit on the road home, and how a waiting course's last offer ended; three batches released
+
+**Why.** Whole orders walked from Boutik+ to the buyer's door and back (2026-12-25) met two small things. When a parcel on its second visit went back to the supplier, the rider's return pages still showed « 2e passage · Prochain passage : … », a visit that will not happen. And when a rider answered « Je ne peux pas », or let the offer run out, the course came back to « En attente d'un coursier » with no word of it: the founder could give it to the same rider again without knowing.
+
+**What changed.**
+- Rider app: the visit lines leave as soon as the course is a return, whoever decided it (the rider's checked refusal or Séra), also on a phone that kept nothing, where the course's own current stop says so.
+- Delivery service: an offer that ends keeps how it ended, on its own record: `declinedAt`, the instant of « Je ne peux pas » once the service has it, or `lapsedAt`, the offer's own limit when he had not taken it by then, never the instant of the sweep that noticed it. GET /ops/board says the last one on a waiting course, `derniereOffre: { riderId, issue: 'refusee' | 'expiree', at }`. An additive field: a course never offered, or whose last offer ended before this release, has none and nothing is guessed for it.
+- Dispatch console, « Courses »: on a waiting course, one line, « Awa a répondu « Je ne peux pas » » or « Awa n'a pas pris la course à temps », with the day and the time; on each article of a package. Two new strings.
+- One fact, the last one. Nothing is counted, ranked or held against a rider, and nothing keeps the founder from giving the course to the same rider again.
+- No money, custody rule, event, contract shape, migration or dependency change. Canon stays 3.44.0.
+
+**Evidence.**
+- Red first for each, then green. Rider app, the real mounted app: `rendu-retour` (sent home by the founder after a second visit, the four return pages; a phone that kept nothing; her own checked refusal at the second visit). Delivery service and console: `derniere-offre.e2e` on both shipped Workers, the riders answering through the rider app's own port and the board read raw and through the console's own port (refused, given again, run out and dated from the limit though the sweep comes an hour later, accepted; an « Accepter » Séra could not take; a restart; an older record; taken back and composed again; a package on each article); `manual-assignment`; `courses` (a half-read field says nothing). In a browser, `courses-reprendre.wired`: the line on the right row only, « Retirer » still usable, the next read replacing it. Looked at at 360 px and 1100 px wide.
+- Delivery service 130 files / 1,049 tests (1,047 in the full run; the two added after the review ran with their file), rider app 112 / 1,097, console 168 and its 96 browser walks, typecheck, every gate green. The recorded forms of the board and of « Je ne peux pas » are still all given; the new board form is listed, not recorded. Custody's own suite was not run here (nothing of its folder changed); the full board runs on the pull request.
+- Mutations, each anchor matched once and restored byte for byte: 10 of 10 caught.
+- One fresh-context verifier, given the order, the rules, the diff and the definition of done: no blocker, no major, two minor, two nits. Handled once, not inspected again. Corrected: « n'a pas répondu à temps » could be said of a rider who pressed « Accepter » in time and whom Séra refused because the founder had just taken the certification back; the words and the field now say only that the offer ran out (`expiree`, « n'a pas pris la course à temps »), true in both cases. Added: that case, the restart, the older record with no word, and the course taken back then composed again. A comment completed.
+
+**Left as it is.**
+- A package at its second visit whose last article is refused at the door keeps the visit lines on that door page until the return is recorded; he is still at that visit, and the next answer from Séra removes them.
+
+**Release order.** After the merge and main's green board: the delivery service, on the founder's tap, then the live check. Custody does not change. The rider app publishes by itself with the merge; the console's change arrives with it. No rollback floor to raise: an older release keeps the two new instants on the records and only does not show them.
+
+**Released (2026-12-25), each deploy on the founder's tap.**
+- The supplier's shop place for the rider and the five stress-test repairs, together, on his cards « Go: merge and release » (2026-12-24 17:14 UTC and 2026-12-25 17:57 UTC): canon 3.44.0 merged (platform-contracts main 49b87a1), main a2278c4, delivery service live (logistics-deploy 72) and custody service live (custody-deploy 59), both with provenance OK at a2278c4 and canon 3.44.0; live-watch 51 green, 19:18 UTC.
+- The two small repairs on the rider's phone, on his card « Go: merge and publish » (19:05 UTC): main 14b276e, main ci 379 green, rider app published at 14b276e (expo-preview 258); live-watch 52 green for custody, delivery and the rider app, 19:48 UTC.
+
+---
+
 ## 2026-12-24 · Two small repairs on the rider's phone: the buyer's code typed with its space, and the end of a course that stays said
 
 **Why.** A practice delivery walked from Boutik+ to the buyer's door (2026-12-24) met two small things on the rider's phone. The buyer's page writes the code in two groups (« 799 818 »); typed that way it was refused as a wrong code and cost one of its five tries, on a letter keyboard. And « Livré. Merci. » or « Colis rendu au vendeur. » went away by itself within 20 seconds, at the next read, because Séra had closed the course.
