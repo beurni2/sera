@@ -1088,6 +1088,71 @@ describe('⚠ REPROGRAMMATION-2 — the dispatcher sends a rescheduled package h
     await routeDuRetour(s, w, state, world);
   });
 
+  /** The visit fixed for the buyer will not happen: no page of the road home
+   *  may name it. The four pages are read, up to « Retour prêt à valider ». */
+  const sansVisite = (s: Awaited<ReturnType<typeof mountRider>>, page: string): void => {
+    expect(s.shows(page), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows('2e passage'), `« ${page} »: ${JSON.stringify(s.texts())}`).toBe(false);
+    expect(s.shows('Prochain passage'), `« ${page} »: ${JSON.stringify(s.texts())}`).toBe(false);
+  };
+  async function retourSansVisite(s: Awaited<ReturnType<typeof mountRider>>, state: CourseState, world: RetourWorld) {
+    sansVisite(s, 'Enregistrer le retour');
+    await s.press('Enregistrer le retour');
+    sansVisite(s, 'Rendre au vendeur');
+    await s.press('Je suis chez le vendeur');
+    sansVisite(s, 'Retour au vendeur');
+    state.codeRetour = CLE_COURSIER;
+    state.retourConfirmeAt = '2026-09-17T10:30:00.000Z';
+    state.codeRetourFournisseur = CLE_VENDEUR;
+    world.armed = { seller: CLE_VENDEUR, rider: CLE_COURSIER };
+    await s.poll();
+    sansVisite(s, 'Retour prêt à valider');
+    await s.press('Valider la remise au vendeur');
+    expect(s.shows('Colis rendu au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+  }
+  async function auDeuxiemePassage(mode: string) {
+    const state = courseInMode(mode);
+    const world = freshWorld();
+    const { s } = await toTheDoor([logistics(state), custody(world, state)]);
+    await s.press('Un souci ?');
+    await s.press('Cliente absente');
+    await s.press('Enregistrer la situation');
+    world.expired = true;
+    await s.press('Vérifier la fin du délai');
+    passageFixe(state);
+    await s.poll();
+    expect(s.shows('2e passage'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    expect(s.shows(fenetreAttendue())).toBe(true);
+    return { s, state, world };
+  }
+
+  it('a 2e passage fixed, then the founder sends the parcel home: no page of the road home names the visit that will not happen', async () => {
+    const { s, state, world } = await auDeuxiemePassage('FULL_PREPAY');
+    retourDecide(state, world);
+    await s.poll();
+    expect(s.shows('Séra renvoie le colis au vendeur.'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+    await retourSansVisite(s, state, world);
+  });
+
+  it('…and on a phone that kept nothing of the course: Séra says « retour chez le vendeur », without the old visit, and the next act is there', async () => {
+    const { s: premier, state, world } = await auDeuxiemePassage('FULL_PREPAY');
+    retourDecide(state, world);
+    // The app under test holds its own copy of the double (vi.resetModules).
+    (await import('./doubles/expo-file-system')).__resetFiles();
+    const { s } = await relaunch(premier, [logistics(state), custody(world, state)]);
+    sansVisite(s, 'Étape en cours : retour chez le vendeur');
+    expect(s.canPress('Confirmer le départ'), `on screen: ${JSON.stringify(s.texts())}`).toBe(true);
+  });
+
+  it('she refuses at the 2e passage, as is her right: the road home does not name the visit that is over', async () => {
+    const { s, state, world } = await auDeuxiemePassage('DELIVERY_FEE_PREPAID_PRODUCT_AT_DOOR');
+    await s.press('Voir le prochain arrêt');
+    await s.press('La cliente refuse le colis');
+    await s.press('Oui, intact');
+    await s.press('Enregistrer le constat');
+    await retourSansVisite(s, state, world);
+  });
+
   it('killed after the decision: relaunch lands on « Séra renvoie le colis au vendeur » off the SESSION — never the code card, nothing re-opened', async () => {
     const state = courseInMode('FULL_PREPAY');
     const world = freshWorld();

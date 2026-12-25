@@ -6230,7 +6230,12 @@ export class LogisticsDO {
    * a button whose only possible outcome was that refusal. `assignable` now
    * means what the door will actually do: certified + on-shift + NOT carrying. */
   private board(): {
-    queued: { taskId: string; orderId: string; admittedAt: string; window: unknown; location: unknown; colis?: { orderIds: string[] } }[];
+    queued: {
+      taskId: string; orderId: string; admittedAt: string; window: unknown; location: unknown; colis?: { orderIds: string[] };
+      /** How the last offer of this course ended. Absent when it was never
+       * offered, and when its last offer kept no word of it (an older record). */
+      derniereOffre?: { riderId: string; issue: 'refusee' | 'expiree'; at: string };
+    }[];
     riders: (RiderRecord & { shift: unknown; assignable: boolean })[];
     assignments: AssignmentRecord[];
     aReprogrammer: { orderId: string; taskId: string; assignmentId: string; riderId: string; reasonCode: string; recordedAt: string }[];
@@ -6242,9 +6247,18 @@ export class LogisticsDO {
     /** COLIS-FOURNISSEUR-1 — live courses carrying a package, by assignmentId. */
     colisEnCourse: Record<string, ColisCourse>;
   } {
+    // The founder gives a course again by hand: a waiting one says who had it
+    // last. The book keeps its records in the order they were given, so the
+    // last one read per task is the last offer.
+    const offresFinies = new Map<string, AssignmentRecord>();
+    for (const [, record] of this.book.snapshot().assignments) {
+      if (record.status === 'returned_to_queue') offresFinies.set(record.taskId, record);
+    }
     const queued = this.queue.queuedTasks().map((q) => {
       // COLIS-FOURNISSEUR-1 — a queued package says what it carries.
       const voyage = this.voyageursDe(q.orderId);
+      const offre = offresFinies.get(q.task.id);
+      const finieAt = offre?.declinedAt ?? offre?.lapsedAt;
       return {
         taskId: q.task.id,
         orderId: q.orderId,
@@ -6252,6 +6266,9 @@ export class LogisticsDO {
         window: q.task.window,
         location: q.task.location,
         ...(Array.isArray(voyage) && voyage.length > 1 ? { colis: { orderIds: voyage } } : {}),
+        ...(offre !== undefined && finieAt !== undefined
+          ? { derniereOffre: { riderId: offre.riderId, issue: offre.declinedAt !== undefined ? ('refusee' as const) : ('expiree' as const), at: finieAt } }
+          : {}),
       };
     });
     const carrying = this.ridersCarrying();

@@ -5513,8 +5513,9 @@ export default function App() {
                   ) : null}
                   {/* REPROGRAMMATION-1 — the 2e passage the founder fixed: said
                       first, with its window in the rider's own words, above
-                      everything the door road shows again below. */}
-                  {liveAssignment.passage >= 2 ? (
+                      everything the door road shows again below. Never on the
+                      road home: that visit is over, or will not happen. */}
+                  {liveAssignment.passage >= 2 && etatRetour === null && liveSession?.manifest.currentStop?.kind !== 'retour' ? (
                     <>
                       <FasoStatusChip tone="info" label={t('reschedule.passage_titre')} />
                       {liveAssignment.fenetre !== null ? (

@@ -96,6 +96,13 @@ export interface AssignmentRecord {
   returnedAt?: string;
   /** The declaration's own instant. Absent unless status is 'lost'. */
   lostAt?: string;
+  /** How an offer went back to the queue: his « Je ne peux pas », at its own
+   * instant, or never accepted before its own limit (`ackDeadline`), dated
+   * from that limit and never from the sweep that noticed it. At most one of
+   * the two, and only on 'returned_to_queue' — a record ended before these
+   * fields existed has neither, and nothing is guessed for it. */
+  declinedAt?: string;
+  lapsedAt?: string;
 }
 
 export type AssignOutcome =
@@ -279,7 +286,7 @@ export class AssignmentBook {
     if (confirmation === 'queued_offline') {
       return { ok: true, pending: true, status: assignment.status };
     }
-    const returned: AssignmentRecord = { ...assignment, status: 'returned_to_queue' };
+    const returned: AssignmentRecord = { ...assignment, status: 'returned_to_queue', declinedAt: at };
     this.assignments.set(assignmentId, returned);
     this.queue.requeue(assignment.taskId);
     this.aggregateVersion += 1;
@@ -487,7 +494,7 @@ export class AssignmentBook {
       const awaitingAck =
         assignment.status === 'active_unacknowledged' || assignment.status === 'ack_pending_offline';
       if (!awaitingAck || nowIso <= assignment.ackDeadline) continue;
-      const returned: AssignmentRecord = { ...assignment, status: 'returned_to_queue' };
+      const returned: AssignmentRecord = { ...assignment, status: 'returned_to_queue', lapsedAt: assignment.ackDeadline };
       this.assignments.set(assignment.assignmentId, returned);
       this.queue.requeue(assignment.taskId);
       this.aggregateVersion += 1;
@@ -530,7 +537,7 @@ export class AssignmentBook {
     const expiredTasks = new Set(taskIds);
     for (const assignment of this.assignments.values()) {
       if (!ACTIVE_STATUSES.includes(assignment.status) || !expiredTasks.has(assignment.taskId)) continue;
-      const returned: AssignmentRecord = { ...assignment, status: 'returned_to_queue' };
+      const returned: AssignmentRecord = { ...assignment, status: 'returned_to_queue', lapsedAt: assignment.ackDeadline };
       this.assignments.set(assignment.assignmentId, returned);
       this.queue.requeue(assignment.taskId);
       this.aggregateVersion += 1;

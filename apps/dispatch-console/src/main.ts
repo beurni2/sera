@@ -59,6 +59,7 @@ import {
   enVol,
   etatKey,
   garderCourse,
+  offreKey,
   refusLigne,
   repriseAideKey,
   repriseEchouee,
@@ -534,6 +535,7 @@ style.textContent = `
     margin: 0; color: var(--muted); font-size: var(--type-label);
     font-weight: ${typo.scale.label.wght}; letter-spacing: var(--ls-label); text-transform: uppercase;
   }
+  .courses-row-offre { margin: 0; font-size: var(--type-label); color: var(--ink); }
   .courses-actions { display: flex; gap: var(--space-lg); flex-wrap: wrap; padding-top: var(--space-sm); }
   button.courses-retirer, button.courses-tout, button.courses-relire, button.courses-annuler, button.courses-reprise-oui {
     min-height: var(--touch); border: 0; background: none; color: var(--accent-strong);
@@ -1800,6 +1802,12 @@ if (app) {
         row.append(line('courses-row-order', course.orderId), line('courses-row-etat', etat));
         if (course.colis !== undefined) {
           row.appendChild(line('courses-row-colis', `${t('courses.meme_colis')} ${course.colis.join(' · ')}`));
+        }
+        // Who had it last, so he does not give it to the same rider unknowingly.
+        if (course.derniereOffre !== undefined) {
+          const { riderName, issue, at } = course.derniereOffre;
+          const jour = new Date(at).toLocaleDateString([], { day: 'numeric', month: 'short' });
+          row.appendChild(line('courses-row-offre', `${riderName} ${t(offreKey(issue))} · ${jour} ${hhmm(at)}`));
         }
         // A course that did NOT leave says so on its own row — never a silent
         // skip, and never a whole-desk error that hides which one survived.

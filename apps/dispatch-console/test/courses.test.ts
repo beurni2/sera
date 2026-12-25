@@ -13,6 +13,7 @@ import {
   demander,
   enVol,
   etatKey,
+  offreKey,
   retirerKey,
   terminer,
   type Appel,
@@ -94,6 +95,29 @@ describe('what the board actually says', () => {
     expect(rows).toEqual([{ orderId: 'ord-x', etat: 'confiee', riderName: 'rider-fantome' }]);
   });
 
+  it('a waiting course says how its last offer ended — on each article of a package, never on a course a rider holds, and never half-read', () => {
+    const at = '2026-12-25T14:05:00.000Z';
+    const board = (derniereOffre: unknown, plus: Record<string, unknown> = {}) => ({
+      board: {
+        queued: [{ taskId: 't', orderId: 'ord-x', colis: { orderIds: ['ord-x', 'ord-y'] }, derniereOffre }],
+        riders: [{ riderId: 'rider-awa', displayName: 'Awa' }],
+        ...plus,
+      },
+    });
+    const refusee = { riderId: 'rider-awa', issue: 'refusee', at };
+    expect(boardCourses(board(refusee)).map((r) => r.derniereOffre)).toEqual([
+      { riderName: 'Awa', issue: 'refusee', at }, { riderName: 'Awa', issue: 'refusee', at },
+    ]);
+    // A rider the roster no longer names, by his id.
+    expect(boardCourses(board({ ...refusee, riderId: 'rider-parti', issue: 'expiree' }))[0]!.derniereOffre).toEqual({ riderName: 'rider-parti', issue: 'expiree', at });
+    // The stronger fact about the same order: a rider holds it.
+    const confiee = boardCourses(board(refusee, { assignments: [{ assignmentId: 'as', orderId: 'ord-x', riderId: 'rider-awa' }] }));
+    expect(confiee.find((r) => r.orderId === 'ord-x')).toEqual({ orderId: 'ord-x', etat: 'confiee', riderName: 'Awa' });
+    for (const faux of [undefined, null, 'x', { ...refusee, riderId: '' }, { ...refusee, issue: 'autre' }, { ...refusee, at: 'hier' }, { ...refusee, at: undefined }]) {
+      expect(boardCourses(board(faux))[0], JSON.stringify(faux)).not.toHaveProperty('derniereOffre');
+    }
+  });
+
   it('garbage on the wire empties the desk instead of throwing over it', () => {
     // A destructive desk that crashes on a malformed row is a desk that hides
     // a course the founder believes he retired.
@@ -126,6 +150,8 @@ describe('what the desk shows', () => {
     }
     expect(t(etatKey({ orderId: 'o', etat: 'attente' }))).toBeTruthy();
     expect(t(etatKey({ orderId: 'o', etat: 'confiee' }))).toBeTruthy();
+    expect(t(offreKey('refusee'))).toBe('a répondu « Je ne peux pas »');
+    expect(t(offreKey('expiree'))).toBe("n'a pas pris la course à temps");
     expect(t(demandeKey(demandeLigne(row)))).toBeTruthy();
     expect(t(demandeKey(demandeToutes([row])))).toBeTruthy();
     expect(t(demandeKey(demandeLigne(EN_MAINS)))).toBeTruthy();
